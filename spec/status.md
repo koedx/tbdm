@@ -1,6 +1,6 @@
 # Status
 
-Spec version 0.1.0 · Revision date 2026-11-27. Spec only; no code yet. TorBox fields for `user/me`, `mylist` and `requestdl`, and Range resume on the download server, confirmed against a real response on 2026-11-27. Next: v0.1 (`00-index.md`, Phases).
+Spec version 0.1.0 · Revision date 2026-11-27. v0.1 is built (app v0.0.5, 2026-11-27): onboarding, Keystore key storage, Room cache with background refresh, library tree. Next: v0.2 (filter, marking, queue). TorBox fields for `user/me`, `mylist` and `requestdl`, and Range resume on the download server, confirmed against a real response on 2026-11-27. Next: v0.1 (`00-index.md`, Phases).
 
 ## UNVERIFIED claims
 - `mylist` paging with `offset` / `limit` (default 1000) and `bypass_cache` applies to torrents.
@@ -13,4 +13,5 @@ Spec version 0.1.0 · Revision date 2026-11-27. Spec only; no code yet. TorBox f
 - On API 29, legacy storage plus `WRITE_EXTERNAL_STORAGE` is enough to write and resume files under `Download/torbox` on the tablet.
 
 ## Open questions
-- None from the user at present.
+- Room schema v1 JSON is uploaded by CI (`room-schemas` artifact) but not yet committed under `app/schemas/`; it must be committed before the first schema change (v0.2 adds marks and queue), or the migration can't be generated. This session can't download CI artifacts.
+- Not yet checked on the tablet: onboarding, storage access on API 29, refresh, tree.

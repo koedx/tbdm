@@ -25,7 +25,7 @@ TBxDM is the Android successor to tbx (fish function + Python Textual TUI). It b
 | `status.md` | UNVERIFIED claims and open questions |
 
 ## Phases
-- v0.1: API client, Room cache, onboarding and key storage, tree browsing (offline from cache), lazy refresh, HUD with version. CI builds and signs.
+- v0.1 (built, app v0.0.1 to v0.0.5): API client, Room cache, onboarding and key storage, tree browsing (offline from cache), lazy refresh, HUD with version. CI builds and signs.
 - v0.2: filter (fzf port with tests against real fzf rankings), marking, queue screen.
 - v0.3: download engine, resume, sidecars, interrupted-download scan, preflight, progress fill in the tree.
 - v0.4: add torrent screen, delete torrent, account profiles.
