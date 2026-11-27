@@ -6,7 +6,7 @@ plugins {
 
 // Version constants. APP_VERSION is semantic; REVISION_DATE is the ISO date of the
 // revision. They are separate on purpose and are shown together in the HUD.
-val appVersion = "0.0.2"
+val appVersion = "0.0.3"
 val revisionDate = "2026-11-27"
 
 // versionCode derived from APP_VERSION: major * 10000 + minor * 100 + patch.
@@ -80,6 +80,7 @@ dependencies {
     implementation(libs.androidx.compose.material3)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.okhttp)
+    implementation(libs.androidx.datastore.preferences)
     implementation(libs.kotlinx.serialization.json)
     debugImplementation(libs.androidx.compose.ui.tooling)
     testImplementation(libs.junit)
