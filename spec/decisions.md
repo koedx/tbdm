@@ -76,3 +76,8 @@ Supersedes: nothing.
 What: Local layout on the tablet follows the user's amvc setup: code projects under `~/dev`, signing keys under `~/dev/keys` (tbdm's at `~/dev/keys/tbdm-release.jks`), other project files in a per-project folder.
 Why: User request; one layout across projects.
 Supersedes: the `~/tbdm-release.jks` path in the first keystore instructions.
+
+## D-016 · 2026-11-27
+What: On the tablet, `~/dev/tbdm/` is the project folder; the git clone lives in `~/dev/tbdm/repo/`; everything outside git (APKs, captured output, test data) sits beside it in `~/dev/tbdm/`. Keys stay in `~/dev/keys/`.
+Why: User request: keep the clone clean and separate from local files (amvc keeps local test clips inside its clone).
+Supersedes: the per-project folder part of D-015.
