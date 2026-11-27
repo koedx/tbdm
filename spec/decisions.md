@@ -71,3 +71,8 @@ Supersedes: nothing.
 What: Torrents can be deleted from TorBox from the tree (online, confirmed, local files kept) and added through an Add torrent screen (magnet or `.torrent` file), which also opens from magnet links, `.torrent` files and shares.
 Why: User request.
 Supersedes: nothing.
+
+## D-015 · 2026-11-27
+What: Local layout on the tablet follows the user's amvc setup: code projects under `~/dev`, signing keys under `~/dev/keys` (tbdm's at `~/dev/keys/tbdm-release.jks`), other project files in a per-project folder.
+Why: User request; one layout across projects.
+Supersedes: the `~/tbdm-release.jks` path in the first keystore instructions.
