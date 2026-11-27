@@ -1,0 +1,73 @@
+# Decision log
+
+Append-only. Each entry: what, why, what it supersedes. Entries are never edited afterwards; a later entry supersedes an earlier one.
+
+## D-001 · 2026-11-27
+What: Build TBxDM, an Android (Kotlin + Compose) successor to tbx. Application id and root package `app.softfog.tbdm`; private repository `koedx/tbdm`; spec and workflow laid out like amvc (`CLAUDE.md` principles, `spec/` topic files, this log, `status.md`).
+Why: User choices; one workflow across the user's Android projects.
+Supersedes: the tbx fish function + Python Textual TUI (kept as reference).
+
+## D-002 · 2026-11-27
+What: Download engine is OkHttp in one sequential coroutine loop, run as a `dataSync` foreground service on API 29 to 33 and as a user-initiated data transfer job on API 34+. DownloadManager is not used.
+Why: Full control over order, per-file link resolution, progress and resume. Android 15 caps `dataSync` services at about 6 h per day; user-initiated jobs have no cap.
+Supersedes: aria2c in tbx.
+
+## D-003 · 2026-11-27
+What: Partial downloads are written at their final path with a `<file>.tbdm` JSON sidecar; resume uses HTTP Range and stops to ask if the server won't resume.
+Why: Same model as aria2's control files, so the interrupted-download scan works the same way; never restarts silently.
+Supersedes: aria2 `.aria2` control files.
+
+## D-004 · 2026-11-27
+What: Storage through plain file paths: legacy storage on API 29, All files access on API 30+. Default destination `Download/torbox`.
+Why: Same choice as amvc; fastest scans and simplest resume on a low-power chip; sideloaded, so Play policy doesn't apply.
+Supersedes: the SAF folder picker proposed in the first recommendations.
+
+## D-005 · 2026-11-27
+What: Fuzzy filter is a Kotlin port of fzf's matcher (V2 + V1 fallback, path scheme, extended syntax), tested against real fzf rankings.
+Why: No JVM library implements fzf's ranking or syntax; edit-distance libraries rank differently.
+Supersedes: nothing.
+
+## D-006 · 2026-11-27
+What: Library cache in Room, one database per profile, observed through Flow.
+Why: Marks, queue reorders and refreshes need keyed, transactional updates; a JSON file would be rewritten in full each time.
+Supersedes: nothing.
+
+## D-007 · 2026-11-27
+What: API keys are encrypted with a non-exportable AES-256-GCM Keystore key; only ciphertext and IV are stored, in DataStore, excluded from backup and transfer.
+Why: Keystore can't hold arbitrary strings directly; this keeps the plaintext key out of every file and backup. androidx security-crypto is deprecated.
+Supersedes: reading the key from `pass` in tbx.
+
+## D-008 · 2026-11-27
+What: First-run onboarding: welcome, API key (checked with `user/me`, or saved unchecked offline), storage access and destination, first library load. The key is editable later in Settings.
+Why: User requirement.
+Supersedes: nothing.
+
+## D-009 · 2026-11-27
+What: Several API keys can be saved as profiles, labelled by the account's email from `user/me`, switched from a dropdown. Each profile has its own cache, marks and queue.
+Why: User request, made possible by `user/me` returning the account's id and email (UNVERIFIED).
+Supersedes: the proposal to clear the cache and queue when the key changes to another account.
+
+## D-010 · 2026-11-27
+What: Launch draws the tree from cache at once and refreshes in the background, with a thin progress bar ("Refreshing library…") and a snackbar with the outcome.
+Why: User request: responsive launch, non-blocking refresh, transient status.
+Supersedes: nothing.
+
+## D-011 · 2026-11-27
+What: Toolchain, CI and signing follow amvc: AGP 9.5, Kotlin 2.4, Gradle 9.8, compile/target SDK 37, minSdk 29, Java 17; `android.yml` with dev pre-release and `v*` releases; tbdm's own PKCS12 keystore. The app must work on API 30+ as well as the API 29 tablet.
+Why: User request: same workflow as amvc and filen; the app will also run on newer Android versions.
+Supersedes: nothing.
+
+## D-012 · 2026-11-27
+What: Torrents only. Usenet and web downloads are out of scope for now.
+Why: Matches tbx; the data model stays generic enough to add them later.
+Supersedes: nothing.
+
+## D-013 · 2026-11-27
+What: Download progress is shown as a background fill of the tree row (file rows: that file; folder and torrent rows: aggregate of queued files below), plus a percentage in text.
+Why: User request; text keeps progress readable without colour.
+Supersedes: nothing.
+
+## D-014 · 2026-11-27
+What: Torrents can be deleted from TorBox from the tree (online, confirmed, local files kept) and added through an Add torrent screen (magnet or `.torrent` file), which also opens from magnet links, `.torrent` files and shares.
+Why: User request.
+Supersedes: nothing.
