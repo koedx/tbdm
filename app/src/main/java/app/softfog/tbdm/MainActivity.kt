@@ -43,7 +43,8 @@ class MainActivity : ComponentActivity() {
                         val vm: LibraryViewModel = viewModel(key = p.id, factory = viewModelFactory {
                             initializer { LibraryViewModel(LibraryRepository(applicationContext, p, graph.profiles, graph.http)) }
                         })
-                        LibraryScreen(vm, p)
+                        val destination by graph.profiles.destination.collectAsStateWithLifecycle(initialValue = "")
+                        LibraryScreen(vm, p, destination)
                     }
                 }
             }

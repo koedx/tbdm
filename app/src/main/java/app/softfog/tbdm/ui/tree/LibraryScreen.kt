@@ -1,17 +1,24 @@
 package app.softfog.tbdm.ui.tree
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -31,23 +38,25 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.softfog.tbdm.AppInfo
 import app.softfog.tbdm.data.Profile
-import app.softfog.tbdm.data.TorrentEntity
 import app.softfog.tbdm.download.formatBytes
 import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 
 /**
- * The library, drawn from the cache at once and refreshed in the background. A flat,
- * newest-first list for now; the tree (spec 05-tree-ui.md) replaces it in v0.1 step 5.
+ * The library tree (spec 05-tree-ui.md): drawn from the cache at once and refreshed in the
+ * background (D-010). Marking and the queue arrive in v0.2.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun LibraryScreen(vm: LibraryViewModel, profile: Profile) {
+fun LibraryScreen(vm: LibraryViewModel, profile: Profile, destination: String) {
+    val rows by vm.rows.collectAsStateWithLifecycle()
     val torrents by vm.torrents.collectAsStateWithLifecycle()
     val refresh by vm.refresh.collectAsStateWithLifecycle()
     val refreshedAt by vm.refreshedAt.collectAsStateWithLifecycle()
     val keyRejected by vm.keyRejected.collectAsStateWithLifecycle()
+    val order by vm.order.collectAsStateWithLifecycle()
+    val focused by vm.focused.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(vm) { vm.messages.collect { snackbar.showSnackbar(it) } }
 
@@ -62,6 +71,9 @@ fun LibraryScreen(vm: LibraryViewModel, profile: Profile) {
                         }
                     },
                     actions = {
+                        TextButton(onClick = vm::toggleOrder) {
+                            Text("alpha ⇄ new (now: ${if (order == RootOrder.Alpha) "alpha" else "new"})")
+                        }
                         TextButton(onClick = { vm.refresh(bypassCache = true) }, enabled = refresh == RefreshState.Idle) {
                             Text("Refresh")
                         }
@@ -79,7 +91,7 @@ fun LibraryScreen(vm: LibraryViewModel, profile: Profile) {
                 if (keyRejected) {
                     Surface(color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth()) {
                         Text(
-                            "TorBox rejected the API key. Replace it in Settings (coming in the next builds).",
+                            "TorBox rejected the API key. Replacing it in Settings arrives in a later build.",
                             color = MaterialTheme.colorScheme.onErrorContainer,
                             modifier = Modifier.padding(16.dp),
                         )
@@ -88,14 +100,24 @@ fun LibraryScreen(vm: LibraryViewModel, profile: Profile) {
             }
         },
         bottomBar = {
-            val list = torrents.orEmpty()
-            Surface(tonalElevation = 2.dp) {
-                Text(
-                    "all: ${list.size} torrents · ${list.sumOf { it.fileCount }} files · ${formatBytes(list.sumOf { it.size })}" +
-                        "   │   ${refreshedAt?.let { "cache: $it" } ?: "no cache yet"}   │   ${AppInfo.HUD}",
-                    style = MaterialTheme.typography.labelMedium,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                )
+            Surface(tonalElevation = 3.dp) {
+                Column(Modifier.fillMaxWidth()) {
+                    focused?.let { InfoPane(it, vm) }
+                    HorizontalDivider()
+                    val list = torrents.orEmpty()
+                    Text(
+                        "all: ${list.size} torrents · ${list.sumOf { it.fileCount }} files · ${formatBytes(list.sumOf { it.size })}" +
+                            "  │  queue: 0 files  │  $destination",
+                        style = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                    )
+                    Text(
+                        "${refreshedAt?.let { "cache: $it" } ?: "no cache yet"}  │  ${AppInfo.HUD}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp),
+                    )
+                }
             }
         },
         snackbarHost = { SnackbarHost(snackbar) },
@@ -105,7 +127,7 @@ fun LibraryScreen(vm: LibraryViewModel, profile: Profile) {
             onRefresh = { vm.refresh(bypassCache = true) },
             modifier = Modifier.fillMaxSize().padding(padding),
         ) {
-            val list = torrents
+            val list = rows
             when {
                 list == null -> Unit
                 list.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -115,9 +137,8 @@ fun LibraryScreen(vm: LibraryViewModel, profile: Profile) {
                     )
                 }
                 else -> LazyColumn(Modifier.fillMaxSize()) {
-                    items(list.sortedByDescending { it.createdAt ?: 0 }, key = { it.id }) { t ->
-                        TorrentRow(t)
-                        HorizontalDivider()
+                    items(list, key = { it.node.key }) { row ->
+                        TreeLine(row, focused = row.node.key == focused?.key, onTap = { vm.tap(row.node) }, onLongPress = { vm.expandAllBelow(row.node) })
                     }
                 }
             }
@@ -125,18 +146,58 @@ fun LibraryScreen(vm: LibraryViewModel, profile: Profile) {
     }
 }
 
+/**
+ * One tree line. The whole line is the touch target (at least 48 dp tall): tap to focus
+ * and expand, long-press to expand everything below. Long names wrap under the name.
+ */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun TorrentRow(t: TorrentEntity) {
-    ListItem(
-        // Long names wrap and are never cut off (spec 05-tree-ui.md, Rows).
-        headlineContent = { Text(t.name) },
-        supportingContent = {
+private fun TreeLine(row: TreeRow, focused: Boolean, onTap: () -> Unit, onLongPress: () -> Unit) {
+    val node = row.node
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .background(if (focused) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface)
+            .combinedClickable(onClick = onTap, onLongClick = onLongPress)
+            .padding(start = (8 + row.depth * 20).dp, end = 16.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Text(
+            when { node is Node.File -> " "; row.expanded -> "▾"; else -> "▸" },
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.width(24.dp),
+        )
+        Column(Modifier.weight(1f)) {
             Text(
-                "${t.fileCount} files · ${t.createdAt?.let(::formatDate) ?: "date unknown"} · ${formatBytes(t.size)}",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                node.name,
+                style = if (node is Node.Torrent) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyMedium,
             )
-        },
-    )
+            Text(secondLine(node), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun InfoPane(node: Node, vm: LibraryViewModel) {
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(node.path, style = MaterialTheme.typography.bodySmall)
+        Text(secondLine(node), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (node !is Node.File) {
+            // Each action is one chip, so a label never wraps away from its action.
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                AssistChip(onClick = { vm.expandAllBelow(node) }, label = { Text("Expand all below") })
+                AssistChip(onClick = { vm.collapseAllBelow(node) }, label = { Text("Collapse all below") })
+            }
+        }
+    }
+}
+
+private fun secondLine(node: Node): String = when (node) {
+    is Node.Torrent -> "${node.fileCount} files · ${node.createdAt?.let(::formatDate) ?: "date unknown"} · ${formatBytes(node.size)}"
+    is Node.Folder -> "${node.fileCount} files · ${formatBytes(node.size)}"
+    is Node.File -> formatBytes(node.size)
 }
 
 private val DATE = DateTimeFormatter.ofPattern("yyyy-MM-dd").withZone(ZoneOffset.UTC)

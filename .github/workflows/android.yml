@@ -81,6 +81,15 @@ jobs:
             fi
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
+      # Room writes its schema JSON during the build; it is committed so later versions can
+      # migrate the cache. A changed schema shows up here for committing.
+      - name: Upload Room schemas
+        uses: actions/upload-artifact@v5
+        with:
+          name: room-schemas
+          path: app/schemas
+          if-no-files-found: ignore
+
       - uses: actions/upload-artifact@v5
         with:
           name: ${{ steps.apk.outputs.name }}

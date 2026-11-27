@@ -1,0 +1,68 @@
+package app.softfog.tbdm.ui.tree
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class TreeModelTest {
+
+    @Test fun `natural order puts 1 before 02 before 2 before 10`() {
+        assertEquals(listOf("1", "02", "2", "10"), listOf("10", "2", "02", "1").sortedWith(NaturalOrder))
+        assertEquals(
+            listOf("Episode 2.mkv", "episode 9.mkv", "Episode 10.mkv"),
+            listOf("Episode 10.mkv", "Episode 2.mkv", "episode 9.mkv").sortedWith(NaturalOrder),
+        )
+        assertEquals(listOf("a", "a1", "b"), listOf("b", "a1", "a").sortedWith(NaturalOrder))
+    }
+
+    @Test fun `huge numbers don't overflow`() {
+        assertEquals(listOf("x99999999999999999999", "x100000000000000000000"),
+            listOf("x100000000000000000000", "x99999999999999999999").sortedWith(NaturalOrder))
+    }
+
+    private val torrents = listOf(
+        TreeTorrent(1, "Show S01", 0, createdAt = 100),
+        TreeTorrent(2, "Album", 0, createdAt = 300),
+        TreeTorrent(3, "single.iso", 0, createdAt = 200),
+    )
+    private val files = listOf(
+        TreeFile(1, 0, "Show S01/E10.mkv", 10),
+        TreeFile(1, 1, "Show S01/E2.mkv", 20),
+        TreeFile(1, 2, "Show S01/Subs/E2.srt", 1),
+        TreeFile(1, 3, "Show S01/Subs/Extra/notes.txt", 2),
+        TreeFile(2, 0, "Album/01 Song.flac", 5),
+        TreeFile(3, 0, "single.iso", 7),
+    )
+
+    @Test fun `folders first, natural file order, torrent prefix dropped`() {
+        val show = TreeBuilder.build(torrents, files, RootOrder.Alpha).first { it.id == 1L }
+        assertEquals(listOf("Subs", "E2.mkv", "E10.mkv"), show.children.map { it.name })
+        val subs = show.children[0] as Node.Folder
+        assertEquals("Show S01/Subs", subs.path)
+        assertEquals(listOf("Extra", "E2.srt"), subs.children.map { it.name })
+        assertEquals(33L, show.size)
+        assertEquals(4, show.fileCount)
+        assertEquals("Show S01/Subs/Extra/notes.txt", ((subs.children[0] as Node.Folder).children[0]).path)
+    }
+
+    @Test fun `single file torrent keeps its file`() {
+        val iso = TreeBuilder.build(torrents, files, RootOrder.Alpha).first { it.id == 3L }
+        assertEquals(listOf("single.iso"), iso.children.map { it.name })
+    }
+
+    @Test fun `root order alpha and newest`() {
+        assertEquals(listOf("Album", "Show S01", "single.iso"), TreeBuilder.build(torrents, files, RootOrder.Alpha).map { it.name })
+        assertEquals(listOf("Album", "single.iso", "Show S01"), TreeBuilder.build(torrents, files, RootOrder.Newest).map { it.name })
+    }
+
+    @Test fun `flatten follows expansion and expand all below`() {
+        val roots = TreeBuilder.build(torrents, files, RootOrder.Alpha)
+        assertEquals(3, TreeBuilder.flatten(roots, emptySet()).size)
+        val show = roots.first { it.id == 1L }
+        val rows = TreeBuilder.flatten(roots, TreeBuilder.allBelow(show))
+        val names = rows.map { "  ".repeat(it.depth) + it.node.name }
+        assertEquals(
+            listOf("Album", "Show S01", "  Subs", "    Extra", "      notes.txt", "    E2.srt", "  E2.mkv", "  E10.mkv", "single.iso"),
+            names,
+        )
+    }
+}
