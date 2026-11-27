@@ -81,3 +81,13 @@ Supersedes: the `~/tbdm-release.jks` path in the first keystore instructions.
 What: On the tablet, `~/dev/tbdm/` is the project folder; the git clone lives in `~/dev/tbdm/repo/`; everything outside git (APKs, captured output, test data) sits beside it in `~/dev/tbdm/`. Keys stay in `~/dev/keys/`.
 Why: User request: keep the clone clean and separate from local files (amvc keeps local test clips inside its clone).
 Supersedes: the per-project folder part of D-015.
+
+## D-017 · 2026-11-27
+What: Sub-packages under `app.softfog.tbdm`: `api` (TorBox client), `data` (Room cache, profiles), `secure` (Keystore, API key), `filter` (fzf port), `download` (engine, sidecars, scan), `ui` with one sub-package per screen (`tree`, `queue`, `onboarding`, `settings`, `addtorrent`) plus `theme`.
+Why: Approved by the user.
+Supersedes: nothing.
+
+## D-018 · 2026-11-27
+What: v0.1 is built in five steps, one commit each with CI green before the next: (1) Gradle project, CI and signed dev APK with the HUD; (2) TorBox API client and models with JVM tests; (3) Keystore key storage and onboarding; (4) Room cache and background refresh; (5) tree view.
+Why: Same step-by-step practice as amvc; the tablet can't build, so every step is checked in CI.
+Supersedes: nothing.

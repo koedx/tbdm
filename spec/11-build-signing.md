@@ -1,12 +1,12 @@
 # Build and signing
 
 ## Project layout
-- Application id and root Kotlin package `app.softfog.tbdm` (chosen by the user; never change it without asking). Sub-packages are proposed to the user before use. The repository is `koedx/tbdm` (private).
+- Application id and root Kotlin package `app.softfog.tbdm` (chosen by the user; never change it without asking). Sub-packages (D-017): `api`, `data`, `secure`, `filter`, `download`, `ui.{tree,queue,onboarding,settings,addtorrent,theme}`. New ones are proposed to the user before use. The repository is `koedx/tbdm` (private).
 - `:app` — the Compose app. Further modules only if a part has pure logic worth testing on the JVM alone (the fzf port is the likely first).
 - `tools/` — fish scripts run on the tablet (API shape check, install helpers).
 
 ## Toolchain (same pins as amvc)
-- Kotlin, Jetpack Compose (Material 3, stable), Room, DataStore, OkHttp, kotlinx.serialization.
+- Kotlin, Jetpack Compose (Material 3, stable), Room 2.8, DataStore, OkHttp 5, kotlinx.serialization, KSP.
 - Android Gradle Plugin 9.5 with built-in Kotlin, Kotlin 2.4, Gradle 9.8, compileSdk and targetSdk 37, Java 17. Version catalog in `gradle/libs.versions.toml`.
 - minSdk 29. Must run on API 30+ (`01-target-devices.md`).
 - Release builds are shrunk with R8.
