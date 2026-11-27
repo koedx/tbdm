@@ -1,17 +1,17 @@
 # TorBox API
 
-Base URL `https://api.torbox.app/v1/api/`. Responses wrap their payload in `data` (plus `success`, `detail`). Unless a line says otherwise, field and parameter names here come from third-party SDKs and docs, not from a real response, and are UNVERIFIED (listed in `status.md`).
+Base URL `https://api.torbox.app/v1/api/`. Responses wrap their payload in `data` (plus `success`, `detail`). Items marked *(confirmed 2026-11-27)* were checked against a real response from the user's account (`user/me`, `torrents/mylist`, `requestdl`). Everything else comes from third-party SDKs and docs and is UNVERIFIED (listed in `status.md`).
 
 ## Auth
-- `Authorization: Bearer <key>` header on every call that accepts it.
+- `Authorization: Bearer <key>` header on every call that accepts it; works for `user/me` and `torrents/mylist` *(confirmed 2026-11-27)*.
 - `torrents/requestdl` takes the key as the `token` query parameter, so its URL contains the key. Such URLs are redacted before they reach any log, error message or crash report. OkHttp's logging interceptor is never enabled for these calls.
 
 ## Endpoints used
 | Use | Call | Notes |
 |---|---|---|
-| Account info | `GET user/me` | Fields `id`, `email`, `auth_id`, `plan` (0 Free, 1 Essential, 2 Pro, 3 Standard), `premium_expires_at`, `created_at`. Used for key checks and profile labels. |
-| Library | `GET torrents/mylist` | Query `offset`, `limit` (default 1000), `bypass_cache`, `id`. Items: `id`, `name`, `created_at`, `size`, `download_finished`, `download_state`, `files[]`. Files: `id`, `name` (includes the torrent folder prefix), `short_name`, `size`, `mimetype`. The server refreshes this list about every 600 s unless forced. |
-| Download link | `GET torrents/requestdl` | Query `token`, `torrent_id`, `file_id`, `zip_link`, `redirect`. Without redirect, `data` is the URL. Links are valid about 3 hours. |
+| Account info | `GET user/me` | *(confirmed 2026-11-27)* `id` (number), `email`, `auth_id`, `plan` (number), `premium_expires_at`, `is_subscribed`, `cooldown_until`, `created_at` (strings unless noted). Used for key checks and profile labels. Plan numbering (0 Free, 1 Essential, 2 Pro, 3 Standard) is UNVERIFIED. |
+| Library | `GET torrents/mylist` | Query `offset`, `limit` (default 1000), `bypass_cache`, `id`. *(confirmed 2026-11-27)* Items: `id` (number), `hash`, `name`, `size` (number), `created_at`, `updated_at`, `download_state`, `download_finished`, `download_present`, `progress`, `cached`, `files[]`. Files: `id` (number), `name` (includes the torrent folder prefix, e.g. `Torrent Name/Subs/x.srt`), `short_name` (bare filename), `size` (number), `mimetype`, `hash`, `absolute_path`, `md5` (null seen). Paging params and the server refresh interval are UNVERIFIED: the server refreshes this list about every 600 s unless forced. |
+| Download link | `GET torrents/requestdl` | Query `token`, `torrent_id`, `file_id`, `zip_link`, `redirect`. Without redirect, `data` is the URL *(confirmed 2026-11-27)*. The download server sends `Accept-Ranges` and answers a Range request with `Content-Range` *(header names seen 2026-11-27; status and values not yet captured)*. Links are valid about 3 hours (UNVERIFIED). |
 | Add torrent | `POST torrents/createtorrent` | Multipart: `magnet` or `file`, optional `name`, `seed` (1 auto, 2 yes, 3 no), `allow_zip`. Returns `torrent_id`, `name`, `hash`, `auth_id`. May answer "Found Cached Torrent". |
 | Delete torrent | `POST torrents/controltorrent` | JSON `{"torrent_id": N, "operation": "delete"}`. Other operations: `reannounce`, `pause`, `resume`; `all` flag. |
 
