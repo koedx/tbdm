@@ -2,11 +2,13 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
+    alias(libs.plugins.ksp)
+    alias(libs.plugins.room)
 }
 
 // Version constants. APP_VERSION is semantic; REVISION_DATE is the ISO date of the
 // revision. They are separate on purpose and are shown together in the HUD.
-val appVersion = "0.0.3"
+val appVersion = "0.0.4"
 val revisionDate = "2026-11-27"
 
 // versionCode derived from APP_VERSION: major * 10000 + minor * 100 + patch.
@@ -14,6 +16,11 @@ val appVersionCode = appVersion.split(".").map(String::toInt).let { (ma, mi, pa)
 
 // Release signing comes from environment variables set by CI (never from files in the repo).
 val signingStorePath: String? = System.getenv("TBDM_KEYSTORE_PATH")
+
+// Room schema JSON is committed, so later versions can migrate the cache instead of wiping it.
+room {
+    schemaDirectory("$projectDir/schemas")
+}
 
 android {
     namespace = "app.softfog.tbdm"
@@ -81,6 +88,9 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.okhttp)
     implementation(libs.androidx.datastore.preferences)
+    implementation(libs.androidx.room.runtime)
+    implementation(libs.androidx.room.ktx)
+    ksp(libs.androidx.room.compiler)
     implementation(libs.kotlinx.serialization.json)
     debugImplementation(libs.androidx.compose.ui.tooling)
     testImplementation(libs.junit)

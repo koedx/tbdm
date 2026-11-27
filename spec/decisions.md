@@ -91,3 +91,8 @@ Supersedes: nothing.
 What: v0.1 is built in five steps, one commit each with CI green before the next: (1) Gradle project, CI and signed dev APK with the HUD; (2) TorBox API client and models with JVM tests; (3) Keystore key storage and onboarding; (4) Room cache and background refresh; (5) tree view.
 Why: Same step-by-step practice as amvc; the tablet can't build, so every step is checked in CI.
 Supersedes: nothing.
+
+## D-019 · 2026-11-27
+What: Onboarding has three steps (welcome, API key, storage and folder). The first library load runs on the library screen with the normal refresh bar, not as a fourth onboarding step. The library cache uses Room 2.8 with its schema JSON committed under `app/schemas/`.
+Why: One refresh path with one progress display, instead of two; the schema files let later versions migrate the cache rather than wipe it.
+Supersedes: onboarding step 4 in D-008.

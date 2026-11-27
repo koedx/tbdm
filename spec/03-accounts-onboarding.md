@@ -15,7 +15,7 @@ Shown only when no profile exists. Each step can be revisited from Settings.
    - A 401 says "TorBox rejected this key" and keeps the field.
    - Offline: **Save without checking**, with a note that the key is checked on the first refresh.
 3. **Storage access and download folder.** Grant storage access (`09-storage.md`), confirm or change `Download/torbox`, and show the free space.
-4. **First library load.** Pages i/N and torrents so far. Skippable when offline; the tree then says "No cached library yet, refresh when online".
+After the last step the library screen opens and runs the first refresh with its usual progress bar ("Refreshing library… page i, N torrents"). Offline, it says "No cached library yet. Refresh when online."
 
 ## Key storage
 - An AES-256-GCM key is generated in Android Keystore. It is non-exportable, and hardware-backed where the chip supports it.

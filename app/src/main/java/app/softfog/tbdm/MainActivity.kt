@@ -4,26 +4,18 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import app.softfog.tbdm.data.LibraryRepository
 import app.softfog.tbdm.data.Profile
 import app.softfog.tbdm.ui.onboarding.OnboardingScreen
 import app.softfog.tbdm.ui.onboarding.OnboardingViewModel
 import app.softfog.tbdm.ui.theme.TbdmTheme
+import app.softfog.tbdm.ui.tree.LibraryScreen
+import app.softfog.tbdm.ui.tree.LibraryViewModel
 import kotlinx.coroutines.flow.combine
 
 class MainActivity : ComponentActivity() {
@@ -46,7 +38,13 @@ class MainActivity : ComponentActivity() {
                         })
                         OnboardingScreen(vm, onDone = {})
                     }
-                    else -> profile?.let { LibraryPlaceholder(it) }
+                    else -> profile?.let { p ->
+                        // One view model per profile: switching accounts opens that profile's cache.
+                        val vm: LibraryViewModel = viewModel(key = p.id, factory = viewModelFactory {
+                            initializer { LibraryViewModel(LibraryRepository(applicationContext, p, graph.profiles, graph.http)) }
+                        })
+                        LibraryScreen(vm, p)
+                    }
                 }
             }
         }
@@ -54,20 +52,3 @@ class MainActivity : ComponentActivity() {
 }
 
 private data class Start(val onboarded: Boolean, val profile: Profile?)
-
-/** Stand-in until the tree arrives (v0.1 step 5). */
-@Composable
-private fun LibraryPlaceholder(profile: Profile) {
-    Scaffold { padding ->
-        Column(
-            modifier = Modifier.fillMaxSize().padding(padding).padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text("TBxDM", style = MaterialTheme.typography.headlineMedium)
-            Text("Account: ${profile.label}", style = MaterialTheme.typography.bodyLarge)
-            Text("The library tree arrives in the next builds.", style = MaterialTheme.typography.bodyMedium)
-            Text(AppInfo.HUD, style = MaterialTheme.typography.labelMedium)
-        }
-    }
-}

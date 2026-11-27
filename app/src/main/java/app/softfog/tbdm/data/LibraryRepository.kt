@@ -1,0 +1,72 @@
+package app.softfog.tbdm.data
+
+import android.content.Context
+import app.softfog.tbdm.api.TorBoxApi
+import app.softfog.tbdm.api.TorrentDto
+import app.softfog.tbdm.api.parseTorBoxTime
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import okhttp3.OkHttpClient
+import java.time.Instant
+import java.time.temporal.ChronoUnit
+
+/** What a refresh changed, for the snackbar ("3 new torrents, 1 removed"). */
+data class RefreshResult(val total: Int, val added: Int, val removed: Int) {
+    val summary: String get() = when {
+        added == 0 && removed == 0 -> "Library up to date ($total torrents)"
+        else -> listOfNotNull(
+            added.takeIf { it > 0 }?.let { "$it new torrent" + if (it == 1) "" else "s" },
+            removed.takeIf { it > 0 }?.let { "$it removed" },
+        ).joinToString(", ")
+    }
+}
+
+/** The cached library of one profile, and its refresh from TorBox (spec 04-library-cache.md). */
+class LibraryRepository(
+    context: Context,
+    private val profile: Profile,
+    private val profiles: ProfileStore,
+    private val http: OkHttpClient,
+) {
+    private val db = LibraryDb.open(context, profile.id)
+    private val dao = db.dao()
+
+    val torrents: Flow<List<TorrentEntity>> = dao.torrents()
+    val files: Flow<List<FileEntity>> = dao.files()
+    val refreshedAt: Flow<String?> = dao.meta(LibraryDao.META_REFRESHED_AT)
+
+    /**
+     * Fetches the whole library and replaces the cache in one transaction. A key saved
+     * offline is checked first, and its profile gets its account email. Throws
+     * [app.softfog.tbdm.api.TorBoxException] on failure, leaving the cache untouched.
+     */
+    suspend fun refresh(bypassCache: Boolean, onProgress: (pages: Int, torrents: Int) -> Unit): RefreshResult {
+        // Re-read the profile: its key may have been replaced since this screen opened.
+        val current = profiles.profiles.first().firstOrNull { it.id == profile.id } ?: profile
+        val api = TorBoxApi(http, profiles.apiKey(current))
+        if (current.checkedAt == null) {
+            val me = api.me()
+            profiles.markChecked(current.id, me.id, me.email, me.plan)
+        }
+        val before = dao.torrentIds().toSet()
+        val list = api.allTorrents(bypassCache = bypassCache, onPage = onProgress)
+        val torrents = list.map { it.toEntity() }
+        val files = list.flatMap { t -> t.files.map { f -> FileEntity(t.id, f.id, f.name, f.shortName ?: f.name.substringAfterLast('/'), f.size, f.mimetype) } }
+        dao.replaceLibrary(torrents, files, Instant.now().truncatedTo(ChronoUnit.SECONDS).toString())
+        val after = torrents.map { it.id }.toSet()
+        return RefreshResult(total = after.size, added = (after - before).size, removed = (before - after).size)
+    }
+
+    fun close() = db.close()
+
+    private fun TorrentDto.toEntity() = TorrentEntity(
+        id = id,
+        name = name,
+        size = size,
+        createdAt = parseTorBoxTime(createdAt)?.toEpochMilli(),
+        hash = hash,
+        downloadState = downloadState,
+        downloadFinished = downloadFinished == true,
+        fileCount = files.size,
+    )
+}
