@@ -14,7 +14,11 @@
 
 ## CI (GitHub Actions, `android.yml`, modelled on amvc's)
 - Unit tests, lint, a signed release APK, and an APK size report in the job summary.
-- Push to `main`: refreshes the rolling `dev` pre-release with `tbdm-dev.apk`.
+- Push to `main`: publishes a pre-release tagged `dev-<sha7>-run<N>` with `tbdm-<version>-<sha7>.apk`. The 10 newest are kept; older ones are deleted with their tags.
+
+## Install on the tablet
+- `apkdelta tbdm` (koedx/apkdelta, `apps/tbdm.toml`): picks the highest run number, fetches only what changed against the installed APK, verifies the release's SHA-256 digest, and installs over loopback adb. The repo is private, so apkdelta needs a GitHub token (`gh auth login` in Termux, or `GH_TOKEN`).
+- Fallback without apkdelta: `gh release download <tag> -R koedx/tbdm`, then `adb -s emulator-5554 install -r`.
 - Tag `v*`: publishes a normal release, which ObtainX can track.
 - Pull requests build unsigned.
 - Changes only to `spec/`, `*.md` or `tools/` don't build.

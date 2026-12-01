@@ -116,3 +116,8 @@ Supersedes: nothing.
 What: Downloads run in a `dataSync` foreground service with a partial wake lock on every API level. The user-initiated data transfer job on API 34+ is deferred. A ranged request answered with 200 is listed with a "restart from zero" action instead of a blocking prompt; running out of space ends the run; interrupted downloads are matched by ids, then by path. Folder rows above the current file show its fill in a lighter tint, not an aggregate.
 Why: The tablet is API 29, where the service has no time cap; one engine path is simpler to test. On Android 15+ the 6 h cap stops the run like a user stop, and the next start resumes it. Listing problems keeps the run going without waiting for input. An aggregate folder fill would jump as finished files leave the queue.
 Supersedes: the API 34+ job in D-002; the aggregate folder fill in 05-tree-ui.md.
+
+## D-024 · 2026-12-01
+What: Each push to main publishes its own pre-release `dev-<sha7>-run<N>` (10 kept) instead of refreshing a rolling `dev` release. The tablet installs builds with apkdelta (`apps/tbdm.toml`, `latest = "run-number"`, `private = true`), which gained GitHub-token support for private repos.
+Why: User chose private-repo support in apkdelta (2026-12-01). apkdelta caches by tag, so a rolling tag would hide new builds; run-numbered tags also follow CLAUDE.md's no-rolling-names rule.
+Supersedes: the rolling `dev` pre-release in D-011.

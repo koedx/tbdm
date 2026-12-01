@@ -1,6 +1,7 @@
 name: Android
 
-# Builds, tests and signs the APK. Pushes to main refresh the rolling "dev" pre-release;
+# Builds, tests and signs the APK. Each push to main publishes a pre-release tagged
+# dev-<sha>-run<N> (apkdelta's "run-number" rule picks the newest; the 10 newest are kept);
 # tags named v* publish a normal release (which ObtainX can track).
 on:
   push:
@@ -68,8 +69,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           apk="dist/${{ steps.apk.outputs.name }}"
-          before=$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/dev" \
-            --jq '.assets[] | select(.name == "tbdm-dev.apk") | .size' 2>/dev/null || true)
+          before=$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=30" \
+            --jq '[.[] | select(.tag_name | test("^dev-.*-run[0-9]+$"))][0].assets[0].size // empty' 2>/dev/null || true)
           {
             echo "### APK size"
             echo
@@ -77,7 +78,7 @@ jobs:
             echo "|---|---:|---:|"
             echo "| This build | $(stat -c%s "$apk") | $(awk "BEGIN {printf \"%.2f\", $(stat -c%s "$apk")/1048576}") |"
             if [ -n "$before" ]; then
-              echo "| Current dev release | $before | $(awk "BEGIN {printf \"%.2f\", $before/1048576}") |"
+              echo "| Newest dev release | $before | $(awk "BEGIN {printf \"%.2f\", $before/1048576}") |"
             fi
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
@@ -95,21 +96,24 @@ jobs:
           name: ${{ steps.apk.outputs.name }}
           path: dist/${{ steps.apk.outputs.name }}
 
-      - name: Refresh dev pre-release
+      - name: Publish dev pre-release
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && env.TBDM_KEYSTORE_PATH != ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          git tag -f dev
-          git push -f origin dev
-          cp -v "dist/${{ steps.apk.outputs.name }}" dist/tbdm-dev.apk
-          notes="Rolling development build of ${GITHUB_SHA::7} (v${{ steps.apk.outputs.version }}). Replaced on every push to main."
-          if gh release view dev >/dev/null 2>&1; then
-            gh release edit dev --prerelease --title "Development build" --notes "$notes"
+          tag="dev-${GITHUB_SHA::7}-run${GITHUB_RUN_NUMBER}"
+          if gh release view "$tag" >/dev/null 2>&1; then   # a re-run of the same run
+            gh release upload "$tag" "dist/${{ steps.apk.outputs.name }}" --clobber
           else
-            gh release create dev --prerelease --title "Development build" --notes "$notes"
+          gh release create "$tag" "dist/${{ steps.apk.outputs.name }}" --prerelease --target "$GITHUB_SHA" \
+            --title "Development build ${GITHUB_SHA::7} (run ${GITHUB_RUN_NUMBER})" \
+            --notes "Development build of ${GITHUB_SHA::7} (v${{ steps.apk.outputs.version }}). Install with \`apkdelta tbdm\`."
           fi
-          gh release upload dev dist/tbdm-dev.apk --clobber
+          # Keep the 10 newest dev builds; older ones (and the retired rolling "dev") are removed.
+          gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" --paginate \
+            --jq '.[] | select(.prerelease and (.tag_name | test("^dev(-.*-run[0-9]+)?$"))) | [.created_at, .tag_name] | @tsv' \
+            | sort -r | awk -F'\t' '$2 == "dev" || ++n > 10 {print $2}' \
+            | while read -r old; do gh release delete "$old" --cleanup-tag --yes; done
 
       - name: Publish tagged release
         if: startsWith(github.ref, 'refs/tags/v') && env.TBDM_KEYSTORE_PATH != ''
