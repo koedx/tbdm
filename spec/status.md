@@ -1,9 +1,8 @@
 # Status
 
-Spec version 0.1.0 · Revision date 2026-11-27. v0.1 checked on the tablet by the user 2026-12-01 (app v0.0.5). v0.2 built as app v0.2.0 (2026-12-01): fzf filter, tri-state marking, queue screen, cache schema 2. Next: v0.3 (downloads). TorBox fields for `user/me`, `mylist` and `requestdl`, and Range resume on the download server, confirmed against a real response on 2026-11-27. Next: v0.1 (`00-index.md`, Phases).
+Spec version 0.1.0 · Revision date 2026-11-27. v0.1 checked on the tablet by the user 2026-12-01 (app v0.0.5). v0.2 built as app v0.2.0 (2026-12-01): fzf filter, tri-state marking, queue screen, cache schema 2. Next: v0.3 (downloads). Torrent `created_at` (added to the account) vs `cached_at` (first cached by TorBox) confirmed on 2026-12-01: for 4 torrents `cached_at` was days to months earlier. TorBox fields for `user/me`, `mylist` and `requestdl`, and Range resume on the download server, confirmed against a real response on 2026-11-27. Next: v0.1 (`00-index.md`, Phases).
 
 ## UNVERIFIED claims
-- Torrent `created_at` is when it was added to the account and `cached_at` is when TorBox first cached it.
 - The fzf port ranks like real fzf beyond the cases in `FzfTest` (pending the tablet comparison).
 - `mylist` paging with `offset` / `limit` (default 1000) and `bypass_cache` applies to torrents.
 - The torrent list is refreshed server-side about every 600 s unless forced.
