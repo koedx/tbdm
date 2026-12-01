@@ -4,6 +4,15 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.softfog.tbdm.api.TorBoxException
 import app.softfog.tbdm.data.LibraryRepository
+import app.softfog.tbdm.download.DownloadRunner
+import app.softfog.tbdm.download.ItemOutcome
+import app.softfog.tbdm.download.RunState
+import app.softfog.tbdm.download.Sidecar
+import app.softfog.tbdm.download.StorageAccess
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.Flow
+import app.softfog.tbdm.data.ProfileStore
+import java.io.File
 import app.softfog.tbdm.data.QueueItemEntity
 import app.softfog.tbdm.filter.Query
 import app.softfog.tbdm.filter.Rank
@@ -17,13 +26,31 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+
+/** Result of the free-space check before a run. [free] is null when it can't be measured. */
+data class Preflight(val need: Long, val free: Long?) {
+    /** Keeps a margin so the tablet never fills up completely. */
+    val fits: Boolean get() = free == null || need + MARGIN <= free
+    /** Needs of 1 GiB or more are stated up front and confirmed (spec 08-downloads.md, Preflight). */
+    val large: Boolean get() = need >= GIB
+
+    companion object {
+        const val GIB = 1L shl 30
+        const val MARGIN = 64L shl 20
+    }
+}
+
+/** Interrupted downloads found on disk: [items] can be queued, [unknown] aren't in this library. */
+data class Interrupted(val items: List<QueueItemEntity> = emptyList(), val unknown: Int = 0)
 
 /** Refresh progress shown under the top app bar while a refresh runs. */
 sealed interface RefreshState {
@@ -32,7 +59,40 @@ sealed interface RefreshState {
 }
 
 /** Library screen state: cache first, then a background refresh (spec 04-library-cache.md, D-010). */
-class LibraryViewModel(private val repo: LibraryRepository) : ViewModel() {
+class LibraryViewModel(
+    private val repo: LibraryRepository,
+    private val downloads: DownloadRunner,
+    destinationFlow: Flow<String>,
+) : ViewModel() {
+
+    /** Download folder (spec 09-storage.md). */
+    val destination: StateFlow<String> =
+        destinationFlow.stateIn(viewModelScope, SharingStarted.Eagerly, ProfileStore.DEFAULT_DESTINATION)
+
+    /** The download run: progress, outcome and problems (spec 08-downloads.md). */
+    val run: StateFlow<RunState> = downloads.state
+
+    /**
+     * Free-space preflight: bytes still to write for the whole queue (partials count only
+     * their missing part, finished files nothing) against free space at the destination.
+     */
+    suspend fun preflight(): Preflight = withContext(Dispatchers.IO) {
+        val dest = File(destination.value)
+        var need = 0L
+        for (item in repo.queueNow()) {
+            val target = File(dest, item.path)
+            need += when {
+                !target.exists() -> item.size
+                Sidecar.fileFor(target).exists() -> (item.size - target.length()).coerceAtLeast(0)
+                else -> 0
+            }
+        }
+        Preflight(need, StorageAccess.freeBytes(dest.path))
+    }
+
+    fun restartFromZero(o: ItemOutcome) = downloads.restartFromZero(o.torrentId, o.fileId)
+
+    fun clearProblems() = downloads.clearProblems()
 
     val torrents: StateFlow<List<TorrentEntity>?> =
         repo.torrents.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
@@ -201,6 +261,66 @@ class LibraryViewModel(private val repo: LibraryRepository) : ViewModel() {
             _messages.send(message)
         }
     }
+
+    /** Rows to fill with the current file's progress: the file and every folder above it. */
+    val progressKeys: StateFlow<Set<String>> =
+        combine(roots, run.map { it.current?.let { c -> c.torrentId to c.fileId } }.distinctUntilChanged()) { r, cur ->
+            if (r == null || cur == null) emptySet() else pathTo(r, "f${cur.first}:${cur.second}")
+        }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+
+    private fun pathTo(roots: List<Node>, key: String): Set<String> {
+        for (n in roots) {
+            if (n.key == key) return setOf(key)
+            val below = pathTo(n.children, key)
+            if (below.isNotEmpty()) return below + n.key
+        }
+        return emptySet()
+    }
+
+    /**
+     * Interrupted downloads (spec 08-downloads.md, Interrupted-download scan): `*.tbdm`
+     * sidecars under the destination whose file is in this account's library and not queued.
+     * Works offline; runs at start, after each run and when the destination changes.
+     */
+    private val _interrupted = MutableStateFlow(Interrupted())
+    val interrupted: StateFlow<Interrupted> = _interrupted.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            combine(destination, run.map { it.running }.distinctUntilChanged()) { d, r -> d to r }
+                .collectLatest { (dest, running) -> if (!running) _interrupted.value = scanInterrupted(File(dest)) }
+        }
+    }
+
+    private suspend fun scanInterrupted(dest: File): Interrupted = withContext(Dispatchers.IO) {
+        if (!dest.isDirectory) return@withContext Interrupted()
+        val queued = repo.queueNow().mapTo(HashSet()) { it.torrentId to it.fileId }
+        val found = ArrayList<QueueItemEntity>()
+        var unknown = 0
+        dest.walkTopDown().filter { it.isFile && it.name.endsWith(Sidecar.SUFFIX) }.forEach { f ->
+            val sc = Sidecar.read(f)
+            if (sc == null) { unknown++; return@forEach }
+            if (sc.accountId != null && repo.accountId != null && sc.accountId != repo.accountId) return@forEach
+            // Match by ids when the path still agrees, else by path (ids can change on re-add).
+            val entity = repo.file(sc.torrentId, sc.fileId)?.takeIf { it.path == sc.path } ?: repo.fileByPath(sc.path)
+            if (entity == null) { unknown++; return@forEach }
+            val key = entity.torrentId to entity.fileId
+            if (key !in queued) found += QueueItemEntity(entity.torrentId, entity.fileId, 0, entity.path, entity.size)
+        }
+        Interrupted(found.distinctBy { it.torrentId to it.fileId }, unknown)
+    }
+
+    /** Appends every interrupted file to the end of the queue. */
+    fun queueInterrupted() {
+        val items = _interrupted.value.items
+        if (items.isEmpty()) return
+        viewModelScope.launch {
+            repo.enqueue(items)
+            _interrupted.value = Interrupted(emptyList(), _interrupted.value.unknown)
+            _messages.send("Queued ${items.size} interrupted download(s); they resume where they stopped")
+        }
+    }
+
 
     override fun onCleared() {
         repo.close()

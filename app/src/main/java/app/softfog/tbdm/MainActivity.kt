@@ -12,7 +12,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import app.softfog.tbdm.data.LibraryRepository
 import app.softfog.tbdm.data.Profile
 import app.softfog.tbdm.ui.onboarding.OnboardingScreen
 import app.softfog.tbdm.ui.onboarding.OnboardingViewModel
@@ -45,7 +44,13 @@ class MainActivity : ComponentActivity() {
                     else -> profile?.let { p ->
                         // One view model per profile: switching accounts opens that profile's cache.
                         val vm: LibraryViewModel = viewModel(key = p.id, factory = viewModelFactory {
-                            initializer { LibraryViewModel(LibraryRepository(applicationContext, p, graph.profiles, graph.http)) }
+                            initializer {
+                                LibraryViewModel(
+                                    graph.library(p),
+                                    graph.downloads,
+                                    graph.profiles.destination,
+                                )
+                            }
                         })
                         val destination by graph.profiles.destination.collectAsStateWithLifecycle(initialValue = "")
                         var showQueue by rememberSaveable { mutableStateOf(false) }

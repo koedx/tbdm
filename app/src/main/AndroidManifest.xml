@@ -5,6 +5,13 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
+    <!-- Downloads run in a foreground service with a progress notification (spec 08-downloads.md). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Keeps the CPU awake while a file downloads with the screen off. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
     <!-- Storage (spec 09-storage.md): runtime permission + legacy storage on API 29,
          All files access on API 30+. Sideloaded, so Play policy does not apply. -->
     <uses-permission
@@ -38,5 +45,10 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <service
+            android:name=".download.DownloadService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
     </application>
 </manifest>

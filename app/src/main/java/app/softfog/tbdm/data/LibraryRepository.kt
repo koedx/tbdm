@@ -63,7 +63,20 @@ class LibraryRepository(
     suspend fun dequeue(keys: Set<Pair<Long, Long>>) = dao.dequeue(keys)
     suspend fun moveTo(torrentId: Long, fileId: Long, position: Int) = dao.moveTo(torrentId, fileId, position)
 
-    fun close() = db.close()
+    suspend fun queueNow(): List<QueueItemEntity> = dao.queueNow()
+    suspend fun fileByPath(path: String): FileEntity? = dao.fileByPath(path)
+    suspend fun file(torrentId: Long, fileId: Long): FileEntity? = dao.file(torrentId, fileId)
+
+    /** A fresh download link for one file, resolved right before its turn. */
+    suspend fun downloadUrl(torrentId: Long, fileId: Long): String {
+        val current = profiles.profiles.first().firstOrNull { it.id == profile.id } ?: profile
+        return TorBoxApi(http, profiles.apiKey(current)).downloadUrl(torrentId, fileId)
+    }
+
+    val accountId: Long? get() = profile.accountId
+
+    /** The database stays open: it is shared with the download service (see [LibraryDb.open]). */
+    fun close() = Unit
 
     private fun TorrentDto.toEntity() = TorrentEntity(
         id = id,

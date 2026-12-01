@@ -2,7 +2,11 @@ package app.softfog.tbdm
 
 import android.app.Application
 import app.softfog.tbdm.api.TorBoxApi
+import app.softfog.tbdm.data.LibraryRepository
+import app.softfog.tbdm.data.Profile
 import app.softfog.tbdm.data.ProfileStore
+import app.softfog.tbdm.download.DownloadRunner
+import app.softfog.tbdm.download.FileDownloader
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
@@ -29,5 +33,13 @@ class AppGraph(app: Application) {
 
     val profiles = ProfileStore(app)
 
+    private val context = app.applicationContext
+
     fun api(apiKey: String) = TorBoxApi(http, apiKey)
+
+    /** The cached library of [profile]; shares one database instance per profile. */
+    fun library(profile: Profile) = LibraryRepository(context, profile, profiles, http)
+
+    /** The one download queue runner (strictly one file at a time, app-wide). */
+    val downloads = DownloadRunner(FileDownloader(http))
 }

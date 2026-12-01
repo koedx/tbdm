@@ -1,0 +1,96 @@
+package app.softfog.tbdm.download
+
+import kotlinx.coroutines.runBlocking
+import okhttp3.Interceptor
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+
+class FileDownloaderTest {
+    @get:Rule val tmp = TemporaryFolder()
+
+    private val content = ByteArray(300_000) { (it * 31 % 251).toByte() }
+
+    /** A server that honours Range like TorBox's (206 + Content-Range), or ignores it. */
+    private fun server(honourRange: Boolean = true, totalOverride: Long? = null) = Interceptor { chain ->
+        val req = chain.request()
+        val range = req.header("Range")?.removePrefix("bytes=")?.removeSuffix("-")?.toLongOrNull()
+        val b = Response.Builder().request(req).protocol(Protocol.HTTP_1_1).message("x")
+        if (range != null && honourRange) {
+            val total = totalOverride ?: content.size.toLong()
+            b.code(206).header("Content-Range", "bytes $range-${content.size - 1}/$total")
+                .body(content.copyOfRange(range.toInt(), content.size).toResponseBody("application/octet-stream".toMediaType()))
+        } else {
+            b.code(200).body(content.toResponseBody("application/octet-stream".toMediaType()))
+        }.build()
+    }
+
+    private fun dl(i: Interceptor) = FileDownloader(OkHttpClient.Builder().addInterceptor(i).build())
+    private fun sidecar() = Sidecar(1, 2, "T/f.bin", content.size.toLong(), updatedAt = "2026-12-01T00:00:00Z")
+    private val noop = ProgressSink { _, _ -> }
+
+    @Test fun `fresh download writes the file and removes the sidecar`() = runBlocking {
+        val target = File(tmp.root, "T/f.bin")
+        val r = dl(server()).download("https://x/f", target, sidecar(), noop)
+        assertEquals(FileResult.Done(content.size.toLong(), 0), r)
+        assertArrayEquals(content, target.readBytes())
+        assertFalse(Sidecar.fileFor(target).exists())
+    }
+
+    @Test fun `resumes a partial with a sidecar`() = runBlocking {
+        val target = File(tmp.root, "T/f.bin").apply { parentFile!!.mkdirs(); writeBytes(content.copyOf(100_000)) }
+        Sidecar.write(Sidecar.fileFor(target), sidecar())
+        var last = 0L
+        val r = dl(server()).download("https://x/f", target, sidecar(), { d, _ -> last = d })
+        assertEquals(FileResult.Done(content.size.toLong(), 100_000), r)
+        assertArrayEquals(content, target.readBytes())
+        assertEquals(content.size.toLong(), last)
+    }
+
+    @Test fun `server ignoring Range leaves the partial untouched`() = runBlocking {
+        val partial = content.copyOf(100_000)
+        val target = File(tmp.root, "T/f.bin").apply { parentFile!!.mkdirs(); writeBytes(partial) }
+        Sidecar.write(Sidecar.fileFor(target), sidecar())
+        val r = dl(server(honourRange = false)).download("https://x/f", target, sidecar(), noop)
+        assertEquals(FileResult.NoResume(100_000), r)
+        assertArrayEquals(partial, target.readBytes())
+        assertTrue(Sidecar.fileFor(target).exists())
+    }
+
+    @Test fun `restart from zero after NoResume`() = runBlocking {
+        val target = File(tmp.root, "T/f.bin").apply { parentFile!!.mkdirs(); writeBytes(ByteArray(100_000)) }
+        Sidecar.write(Sidecar.fileFor(target), sidecar())
+        val r = dl(server(honourRange = false)).download("https://x/f", target, sidecar(), noop, restart = true)
+        assertEquals(FileResult.Done(content.size.toLong(), 0), r)
+        assertArrayEquals(content, target.readBytes())
+    }
+
+    @Test fun `wrong Content-Range total is not appended`() = runBlocking {
+        val target = File(tmp.root, "T/f.bin").apply { parentFile!!.mkdirs(); writeBytes(content.copyOf(100_000)) }
+        Sidecar.write(Sidecar.fileFor(target), sidecar())
+        val r = dl(server(totalOverride = 999)).download("https://x/f", target, sidecar(), noop)
+        assertTrue(r is FileResult.Failed)
+        assertEquals(100_000L, target.length())
+    }
+
+    @Test fun `complete file without sidecar is not downloaded again`() = runBlocking {
+        val target = File(tmp.root, "T/f.bin").apply { parentFile!!.mkdirs(); writeBytes(content) }
+        assertEquals(FileResult.AlreadyComplete, dl(server()).download("https://x/f", target, sidecar(), noop))
+    }
+
+    @Test fun `foreign file of another size is left alone`() = runBlocking {
+        val target = File(tmp.root, "T/f.bin").apply { parentFile!!.mkdirs(); writeBytes(ByteArray(5)) }
+        assertEquals(FileResult.Conflict(5), dl(server()).download("https://x/f", target, sidecar(), noop))
+        assertEquals(5L, target.length())
+    }
+}

@@ -111,3 +111,8 @@ Supersedes: the `mark` table in 04-library-cache.md.
 What: `APP_VERSION` follows the milestones from v0.2: 0.2.0 is the v0.2 build (filter, marking, queue). v0.1 shipped as 0.0.1 to 0.0.5.
 Why: One number for both, so the HUD says which milestone is installed.
 Supersedes: nothing.
+
+## D-023 · 2026-12-01
+What: Downloads run in a `dataSync` foreground service with a partial wake lock on every API level. The user-initiated data transfer job on API 34+ is deferred. A ranged request answered with 200 is listed with a "restart from zero" action instead of a blocking prompt; running out of space ends the run; interrupted downloads are matched by ids, then by path. Folder rows above the current file show its fill in a lighter tint, not an aggregate.
+Why: The tablet is API 29, where the service has no time cap; one engine path is simpler to test. On Android 15+ the 6 h cap stops the run like a user stop, and the next start resumes it. Listing problems keeps the run going without waiting for input. An aggregate folder fill would jump as finished files leave the queue.
+Supersedes: the API 34+ job in D-002; the aggregate folder fill in 05-tree-ui.md.

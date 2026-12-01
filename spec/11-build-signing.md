@@ -33,7 +33,7 @@
 ## Permissions
 - `INTERNET`, `ACCESS_NETWORK_STATE`.
 - Storage: `09-storage.md`.
-- Foreground service (`dataSync`) and its notification; `POST_NOTIFICATIONS` on API 33+; the user-initiated job permission on API 34+.
+- Foreground service (`dataSync`) and its notification; `POST_NOTIFICATIONS` on API 33+; `WAKE_LOCK`. The user-initiated job permission on API 34+ is deferred (D-023).
 
 ## Versioning
 - `appVersion` and `revisionDate` in `app/build.gradle.kts`, exposed as `BuildConfig.APP_VERSION` and `BuildConfig.REVISION_DATE`, shown together in the HUD.

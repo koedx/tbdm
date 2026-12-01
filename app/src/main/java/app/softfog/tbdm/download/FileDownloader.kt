@@ -1,0 +1,144 @@
+package app.softfog.tbdm.download
+
+import app.softfog.tbdm.api.Redact
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.io.File
+import java.io.IOException
+import java.io.RandomAccessFile
+import java.time.Instant
+import java.time.temporal.ChronoUnit
+import kotlin.coroutines.coroutineContext
+
+/** How one file ended. Every outcome carries a sentence for the user (never silent). */
+sealed class FileResult {
+    abstract val message: String
+
+    data class Done(val bytes: Long, val resumedFrom: Long) : FileResult() {
+        override val message get() = if (resumedFrom > 0) "Done (resumed from ${formatBytes(resumedFrom)})" else "Done"
+    }
+
+    /** The file is already complete on disk (no sidecar, right size): not downloaded again. */
+    data object AlreadyComplete : FileResult() {
+        override val message = "Already downloaded; not downloaded again"
+    }
+
+    /** The server ignored the Range request: nothing was overwritten. The user decides. */
+    data class NoResume(val have: Long) : FileResult() {
+        override val message get() = "The server won't resume this file (have ${formatBytes(have)}); restart from zero or skip"
+    }
+
+    /** A file of another size is already there and isn't ours (no sidecar): left untouched. */
+    data class Conflict(val existing: Long) : FileResult() {
+        override val message get() = "A different file (${formatBytes(existing)}) is already at this path; left untouched"
+    }
+
+    /** Storage ran short: the partial file and sidecar stay, and the run ends. */
+    data class NoSpace(val have: Long, val need: Long) : FileResult() {
+        override val message get() = "Not enough free space (needs ${formatBytes(need)} more); stopped here, resumes once space is freed"
+    }
+
+    data class Failed(override val message: String) : FileResult()
+}
+
+/** Bytes so far for the current file. */
+fun interface ProgressSink {
+    fun onProgress(done: Long, total: Long)
+}
+
+/**
+ * Downloads one file with HTTP Range resume (spec 08-downloads.md, Resume). The file is
+ * written at its final path with a [Sidecar] beside it; the sidecar goes when the file is
+ * complete. Cancelling the coroutine stops cleanly and keeps the partial for later.
+ */
+class FileDownloader(private val http: OkHttpClient) {
+
+    /**
+     * [restart] = the user chose "restart from zero" after a [FileResult.NoResume].
+     */
+    suspend fun download(
+        url: String,
+        target: File,
+        sidecar: Sidecar,
+        progress: ProgressSink,
+        restart: Boolean = false,
+    ): FileResult = withContext(Dispatchers.IO) {
+        val expected = sidecar.expectedSize
+        val sideFile = Sidecar.fileFor(target)
+        val hasSidecar = sideFile.exists()
+
+        if (target.exists() && !hasSidecar && !restart) {
+            return@withContext if (target.length() == expected) FileResult.AlreadyComplete else FileResult.Conflict(target.length())
+        }
+        if (restart && target.exists()) target.delete()
+        target.parentFile?.let { if (!it.isDirectory && !it.mkdirs()) return@withContext FileResult.Failed("Can't create folder ${it.path}") }
+
+        var have = if (target.exists()) target.length() else 0L
+        if (have > expected) return@withContext FileResult.Failed("Partial file is larger than expected (${formatBytes(have)} > ${formatBytes(expected)}); left untouched")
+        val dir = target.parentFile ?: target.absoluteFile.parentFile
+        if (dir.usableSpace < expected - have) return@withContext FileResult.NoSpace(have, expected - have)
+        Sidecar.write(sideFile, sidecar.copy(updatedAt = now()))
+        if (have == expected) return@withContext complete(sideFile, expected, have)
+
+        val request = Request.Builder().url(url).apply { if (have > 0) header("Range", "bytes=$have-") }.build()
+        val resumedFrom = have
+        try {
+            http.newCall(request).execute().use { response ->
+                when {
+                    have > 0 && response.code == 200 -> return@withContext FileResult.NoResume(have)
+                    have > 0 && response.code == 206 -> {
+                        val total = response.header("Content-Range")?.substringAfterLast('/')?.toLongOrNull()
+                        val start = response.header("Content-Range")?.removePrefix("bytes ")?.substringBefore('-')?.toLongOrNull()
+                        if (total != expected || start != have) {
+                            return@withContext FileResult.Failed("Server answered with a different range or size (${response.header("Content-Range")}); not appended")
+                        }
+                    }
+                    have == 0L && response.code == 200 -> {
+                        val length = response.body.contentLength()
+                        if (length >= 0 && length != expected) {
+                            return@withContext FileResult.Failed("Server size ${formatBytes(length)} differs from TorBox's ${formatBytes(expected)}")
+                        }
+                    }
+                    response.code == 416 -> return@withContext FileResult.Failed("Server refused the resume range (HTTP 416)")
+                    else -> return@withContext FileResult.Failed("Download server answered HTTP ${response.code}")
+                }
+                RandomAccessFile(target, "rw").use { out ->
+                    out.seek(have)
+                    val buffer = ByteArray(BUFFER)
+                    val input = response.body.byteStream()
+                    progress.onProgress(have, expected)
+                    while (true) {
+                        coroutineContext.ensureActive()
+                        val n = input.read(buffer)
+                        if (n < 0) break
+                        if (have + n > expected) return@withContext FileResult.Failed("Server sent more than ${formatBytes(expected)}; stopped")
+                        out.write(buffer, 0, n)
+                        have += n
+                        progress.onProgress(have, expected)
+                    }
+                    // Data reaches the disk before the sidecar says the file is complete.
+                    out.fd.sync()
+                }
+            }
+        } catch (e: IOException) {
+            if (dir.usableSpace < BUFFER) return@withContext FileResult.NoSpace(have, expected - have)
+            return@withContext FileResult.Failed("Connection lost at ${formatBytes(have)} of ${formatBytes(expected)} (${Redact.text(e.message ?: e.javaClass.simpleName)}); resumes next run")
+        }
+        if (have < expected) return@withContext FileResult.Failed("Server ended early at ${formatBytes(have)} of ${formatBytes(expected)}; resumes next run")
+        complete(sideFile, expected, resumedFrom)
+    }
+
+    private fun complete(sideFile: File, size: Long, resumedFrom: Long): FileResult {
+        sideFile.delete()
+        return FileResult.Done(size, resumedFrom)
+    }
+
+    private fun now() = Instant.now().truncatedTo(ChronoUnit.SECONDS).toString()
+
+    private companion object {
+        const val BUFFER = 64 * 1024
+    }
+}

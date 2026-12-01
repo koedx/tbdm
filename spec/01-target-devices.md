@@ -9,6 +9,6 @@
 - The app must work on Android 11 (API 30) and later, and on any device from API 29 up.
 - Where behaviour differs by version, the spec names both paths:
   - Storage access: legacy storage on API 29, All files access on API 30+ (`09-storage.md`).
-  - Long downloads: foreground service on API 29 to 33, user-initiated data transfer job on API 34+ (`08-downloads.md`).
+  - Long downloads: foreground service (`dataSync`) on all API levels for now; the user-initiated data transfer job on API 34+ is deferred (`08-downloads.md`, D-023).
   - Notifications: runtime notification permission on API 33+.
 - The app has no native code, so one APK runs on every ABI.

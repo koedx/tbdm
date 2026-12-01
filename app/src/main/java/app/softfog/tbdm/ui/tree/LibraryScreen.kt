@@ -39,6 +39,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.softfog.tbdm.AppInfo
@@ -65,6 +66,9 @@ fun LibraryScreen(vm: LibraryViewModel, profile: Profile, destination: String, o
     val query by vm.query.collectAsStateWithLifecycle()
     val matchCount by vm.matchCount.collectAsStateWithLifecycle()
     val queue by vm.queue.collectAsStateWithLifecycle()
+    val interrupted by vm.interrupted.collectAsStateWithLifecycle()
+    val run by vm.run.collectAsStateWithLifecycle()
+    val progressKeys by vm.progressKeys.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(vm) { vm.messages.collect { snackbar.showSnackbar(it) } }
 
@@ -109,6 +113,19 @@ fun LibraryScreen(vm: LibraryViewModel, profile: Profile, destination: String, o
                         style = MaterialTheme.typography.labelMedium,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                     )
+                }
+                // Partial files found on disk (spec 08-downloads.md); never resumed without asking.
+                if (interrupted.items.isNotEmpty()) {
+                    Surface(color = MaterialTheme.colorScheme.tertiaryContainer, modifier = Modifier.fillMaxWidth()) {
+                        Row(Modifier.padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                "${interrupted.items.size} interrupted download(s) · ${formatBytes(interrupted.items.sumOf { it.size })}",
+                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                modifier = Modifier.weight(1f),
+                            )
+                            TextButton(onClick = vm::queueInterrupted) { Text("Queue them all") }
+                        }
+                    }
                 }
                 if (keyRejected) {
                     Surface(color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth()) {
@@ -166,6 +183,7 @@ fun LibraryScreen(vm: LibraryViewModel, profile: Profile, destination: String, o
                             onTap = { vm.tap(row.node) },
                             onLongPress = { vm.expandAllBelow(row.node) },
                             onMark = { vm.toggleMark(row) },
+                            fill = if (row.node.key in progressKeys) run.fraction else null,
                         )
                     }
                 }
@@ -180,13 +198,16 @@ fun LibraryScreen(vm: LibraryViewModel, profile: Profile, destination: String, o
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun TreeLine(row: TreeRow, focused: Boolean, onTap: () -> Unit, onLongPress: () -> Unit, onMark: () -> Unit) {
+private fun TreeLine(row: TreeRow, focused: Boolean, onTap: () -> Unit, onLongPress: () -> Unit, onMark: () -> Unit, fill: Float? = null) {
     val node = row.node
+    val fillColor = MaterialTheme.colorScheme.primary.copy(alpha = if (node is Node.File) 0.24f else 0.12f)
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
             .background(if (focused) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface)
+            // Download progress as a fill behind the row (D-011): the current file, lighter on its folders.
+            .then(if (fill != null) Modifier.drawBehind { drawRect(fillColor, size = size.copy(width = size.width * fill)) } else Modifier)
             .combinedClickable(onClick = onTap, onLongClick = onLongPress)
             .padding(start = (row.depth * 20).dp, end = 16.dp),
         verticalAlignment = Alignment.Top,

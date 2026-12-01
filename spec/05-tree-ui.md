@@ -14,7 +14,7 @@
 
 ## Download progress in the tree
 - While a file downloads, its row's background fills from the left in proportion to the bytes done, behind the text. The fill is a light tint of the primary colour, so text contrast stays readable.
-- A folder or torrent row with queued files below it fills with the aggregate: bytes done over bytes queued below it.
+- The folders and torrent above the current file fill to the same fraction in a lighter tint, so the file is easy to find when collapsed.
 - The percentage is also shown as text on line 2 and exposed to accessibility services, so progress never depends on colour alone.
 
 ## Info pane and footer

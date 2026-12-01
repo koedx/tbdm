@@ -161,6 +161,12 @@ interface LibraryDao {
         rewriteQueue(current)
     }
 
+    @Query("SELECT * FROM file WHERE torrentId = :torrentId AND fileId = :fileId")
+    suspend fun file(torrentId: Long, fileId: Long): FileEntity?
+
+    @Query("SELECT * FROM file WHERE path = :path LIMIT 1")
+    suspend fun fileByPath(path: String): FileEntity?
+
     @Transaction
     suspend fun deleteTorrent(id: Long) {
         deleteFilesOf(id)
@@ -183,8 +189,17 @@ abstract class LibraryDb : RoomDatabase() {
     abstract fun dao(): LibraryDao
 
     companion object {
-        /** One database per profile, so switching accounts never mixes libraries. */
+        private val open = HashMap<String, LibraryDb>()
+
+        /**
+         * One database per profile, so switching accounts never mixes libraries. One instance
+         * per process: the screens and the download service must share it, or one wouldn't
+         * see the other's changes.
+         */
+        @Synchronized
         fun open(context: Context, profileId: String): LibraryDb =
-            Room.databaseBuilder(context.applicationContext, LibraryDb::class.java, "library-$profileId.db").build()
+            open.getOrPut(profileId) {
+                Room.databaseBuilder(context.applicationContext, LibraryDb::class.java, "library-$profileId.db").build()
+            }
     }
 }
