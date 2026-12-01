@@ -1,8 +1,10 @@
 # Status
 
-Spec version 0.1.0 · Revision date 2026-11-27. v0.1 is built (app v0.0.5, 2026-11-27): onboarding, Keystore key storage, Room cache with background refresh, library tree. Next: v0.2 (filter, marking, queue). TorBox fields for `user/me`, `mylist` and `requestdl`, and Range resume on the download server, confirmed against a real response on 2026-11-27. Next: v0.1 (`00-index.md`, Phases).
+Spec version 0.1.0 · Revision date 2026-11-27. v0.1 checked on the tablet by the user 2026-12-01 (app v0.0.5). v0.2 built as app v0.2.0 (2026-12-01): fzf filter, tri-state marking, queue screen, cache schema 2. Next: v0.3 (downloads). TorBox fields for `user/me`, `mylist` and `requestdl`, and Range resume on the download server, confirmed against a real response on 2026-11-27. Next: v0.1 (`00-index.md`, Phases).
 
 ## UNVERIFIED claims
+- Torrent `created_at` is when it was added to the account and `cached_at` is when TorBox first cached it.
+- The fzf port ranks like real fzf beyond the cases in `FzfTest` (pending the tablet comparison).
 - `mylist` paging with `offset` / `limit` (default 1000) and `bypass_cache` applies to torrents.
 - The torrent list is refreshed server-side about every 600 s unless forced.
 - `requestdl` links are valid about 3 hours.
@@ -13,5 +15,6 @@ Spec version 0.1.0 · Revision date 2026-11-27. v0.1 is built (app v0.0.5, 2026-
 - On API 29, legacy storage plus `WRITE_EXTERNAL_STORAGE` is enough to write and resume files under `Download/torbox` on the tablet.
 
 ## Open questions
-- Room schema v1 JSON is uploaded by CI (`room-schemas` artifact) but not yet committed under `app/schemas/`; it must be committed before the first schema change (v0.2 adds marks and queue), or the migration can't be generated. This session can't download CI artifacts.
+- Room schema 2 JSON must be committed from the CI artifact (`room-schemas`) before schema 3, as schema 1 was. This session can't download CI artifacts.
+- Real fzf's ranking for the fixture list (`tools/fzf-compare.fish`) not yet captured.
 - Not yet checked on the tablet: onboarding, storage access on API 29, refresh, tree.

@@ -2,7 +2,9 @@
 
 ## Storage
 - Room database, one per profile, so switching profiles never mixes libraries.
-- Tables: `torrent`, `file` (relative path, indexed), `mark`, `queue_item` (file id, position), `meta` (last refresh UTC, account id).
+- Tables: `torrent` (with `created_at` = added to this account, and `cached_at` = first cached by TorBox), `file` (relative path, indexed; key = torrent id + file id, since file ids restart at 0 per torrent), `queue_item` (torrent id, file id, position 1..N, plus path and size so a vanished file can still be shown), `meta` (last refresh UTC).
+- A file is marked exactly when it is in `queue_item`; there is no separate mark table.
+- Schema JSON is committed under `app/schemas/`. Each new version adds an automatic migration, so an update never wipes the cache or the queue.
 - The UI observes Room through Kotlin Flow, so screens update when rows change.
 - API JSON is parsed with kotlinx.serialization.
 

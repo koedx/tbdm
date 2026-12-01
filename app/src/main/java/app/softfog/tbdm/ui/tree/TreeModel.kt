@@ -1,5 +1,7 @@
 package app.softfog.tbdm.ui.tree
 
+import app.softfog.tbdm.filter.Rank
+
 /*
  * The library tree (spec 05-tree-ui.md), as plain Kotlin with no Android types, so it is
  * tested on the JVM. Built once per library change; expanding and collapsing only
@@ -7,7 +9,7 @@ package app.softfog.tbdm.ui.tree
  */
 
 /** Input: one torrent. [createdAt] is epoch milliseconds (UTC). */
-data class TreeTorrent(val id: Long, val name: String, val size: Long, val createdAt: Long?)
+data class TreeTorrent(val id: Long, val name: String, val size: Long, val createdAt: Long?, val cachedAt: Long? = null)
 
 /** Input: one file. [path] is TorBox's `name`: torrent folder / sub-folders / file. */
 data class TreeFile(val torrentId: Long, val fileId: Long, val path: String, val size: Long)
@@ -26,8 +28,11 @@ sealed class Node {
     class Torrent(
         val id: Long,
         override val name: String,
+        /** Added to this account (sort key for "new"). */
         val createdAt: Long?,
         val children: List<Node>,
+        /** First cached by TorBox; info pane only. */
+        val cachedAt: Long? = null,
     ) : Node() {
         override val key = "t$id"
         override val path get() = name
@@ -64,30 +69,79 @@ val Node.children: List<Node>
         is Node.File -> emptyList()
     }
 
-/** One visible line of the tree. */
-data class TreeRow(val node: Node, val depth: Int, val expanded: Boolean)
+/**
+ * One visible line of the tree. [marked] of [total] files below it (counting only visible
+ * files while filtering) drive the tri-state checkbox.
+ */
+data class TreeRow(val node: Node, val depth: Int, val expanded: Boolean, val marked: Int = 0, val total: Int = 0) {
+    val state: Mark get() = when {
+        total == 0 || marked == 0 -> Mark.None
+        marked == total -> Mark.All
+        else -> Mark.Some
+    }
+}
+
+enum class Mark { None, Some, All }
 
 object TreeBuilder {
 
     fun build(torrents: List<TreeTorrent>, files: List<TreeFile>, order: RootOrder): List<Node.Torrent> {
         val byTorrent = files.groupBy { it.torrentId }
-        val roots = torrents.map { t -> Node.Torrent(t.id, t.name, t.createdAt, children(t, byTorrent[t.id].orEmpty())) }
+        val roots = torrents.map { t -> Node.Torrent(t.id, t.name, t.createdAt, children(t, byTorrent[t.id].orEmpty()), t.cachedAt) }
         return when (order) {
             RootOrder.Alpha -> roots.sortedWith(compareBy(NaturalOrder) { it.name })
             RootOrder.Newest -> roots.sortedWith(compareByDescending<Node.Torrent> { it.createdAt ?: Long.MIN_VALUE }.thenBy(NaturalOrder) { it.name })
         }
     }
 
-    /** Lines to draw: roots, plus the children of every expanded node, depth-first. */
-    fun flatten(roots: List<Node>, expanded: Set<String>): List<TreeRow> {
+    /**
+     * Lines to draw: roots, plus the children of every expanded node, depth-first, each with
+     * its marked/total file counts. [expanded] null means everything is expanded (filtering).
+     */
+    fun flatten(roots: List<Node>, expanded: Set<String>?, marked: Set<String> = emptySet()): List<TreeRow> {
+        val counts = HashMap<String, IntArray>()
+        fun count(node: Node): IntArray = when (node) {
+            is Node.File -> intArrayOf(if (node.key in marked) 1 else 0, 1)
+            else -> node.children.fold(intArrayOf(0, 0)) { acc, child -> val c = count(child); acc[0] += c[0]; acc[1] += c[1]; acc }
+        }.also { counts[node.key] = it }
+        roots.forEach { count(it) }
+
         val out = ArrayList<TreeRow>()
         fun walk(node: Node, depth: Int) {
-            val open = node.key in expanded
-            out += TreeRow(node, depth, open)
+            val open = node !is Node.File && (expanded == null || node.key in expanded)
+            val c = counts.getValue(node.key)
+            out += TreeRow(node, depth, open, c[0], c[1])
             if (open) node.children.forEach { walk(it, depth + 1) }
         }
         roots.forEach { walk(it, 0) }
         return out
+    }
+
+    /** Files below [node] in displayed order: what a folder mark appends to the queue. */
+    fun filesUnder(node: Node): List<Node.File> {
+        val out = ArrayList<Node.File>()
+        fun walk(n: Node) { if (n is Node.File) out += n else n.children.forEach(::walk) }
+        walk(node)
+        return out
+    }
+
+    /**
+     * The tree pruned to files that matched, each level sorted by rank: a folder ranks by its
+     * best descendant, and folders and files interleave by rank (spec 06-filter.md).
+     */
+    fun filtered(roots: List<Node.Torrent>, ranks: Map<String, Rank>): List<Node.Torrent> {
+        fun prune(node: Node): Pair<Node, Rank>? = when (node) {
+            is Node.File -> ranks[node.key]?.let { node to it }
+            is Node.Folder -> {
+                val kept = node.children.mapNotNull(::prune).sortedBy { it.second }
+                if (kept.isEmpty()) null else Node.Folder(node.key, node.name, node.path, kept.map { it.first }) to kept.first().second
+            }
+            is Node.Torrent -> {
+                val kept = node.children.mapNotNull(::prune).sortedBy { it.second }
+                if (kept.isEmpty()) null else Node.Torrent(node.id, node.name, node.createdAt, kept.map { it.first }, node.cachedAt) to kept.first().second
+            }
+        }
+        return roots.mapNotNull(::prune).sortedBy { it.second }.map { it.first as Node.Torrent }
     }
 
     /** Keys of [node] and every folder below it: "expand all below". */

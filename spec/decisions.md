@@ -96,3 +96,18 @@ Supersedes: nothing.
 What: Onboarding has three steps (welcome, API key, storage and folder). The first library load runs on the library screen with the normal refresh bar, not as a fourth onboarding step. The library cache uses Room 2.8 with its schema JSON committed under `app/schemas/`.
 Why: One refresh path with one progress display, instead of two; the schema files let later versions migrate the cache rather than wipe it.
 Supersedes: onboarding step 4 in D-008.
+
+## D-020 · 2026-12-01
+What: Sort "new" by `created_at`, read as the date the torrent was added to the account; show `cached_at` (first cached by TorBox) in the info pane only. Both are stored from cache schema 2.
+Why: User wants to sort by date added to the account. The real response has both fields; their meaning is UNVERIFIED until compared on the tablet.
+Supersedes: nothing.
+
+## D-021 · 2026-12-01
+What: Marks are the queue: one `queue_item` table with positions 1..N, no separate mark table. The fzf port is V2 only (no V1 fallback); the filtered tree is shown fully expanded.
+Why: The spec already defines marking as queue membership, so two tables could only disagree. V1 exists in fzf for memory limits that library paths don't reach.
+Supersedes: the `mark` table in 04-library-cache.md.
+
+## D-022 · 2026-12-01
+What: `APP_VERSION` follows the milestones from v0.2: 0.2.0 is the v0.2 build (filter, marking, queue). v0.1 shipped as 0.0.1 to 0.0.5.
+Why: One number for both, so the HUD says which milestone is installed.
+Supersedes: nothing.

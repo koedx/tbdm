@@ -65,4 +65,28 @@ class TreeModelTest {
             names,
         )
     }
+
+    @Test fun `filtered tree keeps matches grouped and ranks folders by best descendant`() {
+        val roots = TreeBuilder.build(torrents, files, RootOrder.Alpha)
+        val q = app.softfog.tbdm.filter.Query.parse("e2")
+        val all = roots.flatMap { TreeBuilder.filesUnder(it) }
+        val ranks = all.mapIndexedNotNull { i, f -> q.rank(f.path, i)?.let { f.key to it } }.toMap()
+        val filtered = TreeBuilder.filtered(roots, ranks)
+        assertEquals(listOf("Show S01"), filtered.map { it.name })
+        val names = TreeBuilder.flatten(filtered, null).map { "  ".repeat(it.depth) + it.node.name }
+        // E2.mkv (filename match) outranks the Subs folder, whose best file is Subs/E2.srt.
+        assertEquals(listOf("Show S01", "  E2.mkv", "  Subs", "    E2.srt"), names)
+    }
+
+    @Test fun `tri-state counts`() {
+        val roots = TreeBuilder.build(torrents, files, RootOrder.Alpha)
+        val show = roots.first { it.id == 1L }
+        val marked = setOf("f1:2") // Subs/E2.srt
+        val rows = TreeBuilder.flatten(roots, TreeBuilder.allBelow(show), marked).associateBy { it.node.name }
+        assertEquals(Mark.Some, rows.getValue("Show S01").state)
+        assertEquals(Mark.Some, rows.getValue("Subs").state)
+        assertEquals(Mark.All, rows.getValue("E2.srt").state)
+        assertEquals(Mark.None, rows.getValue("Extra").state)
+        assertEquals(listOf("notes.txt", "E2.srt", "E2.mkv", "E10.mkv"), TreeBuilder.filesUnder(show).map { it.name })
+    }
 }

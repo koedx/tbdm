@@ -1,0 +1,18 @@
+s01e02
+show srt
+eng
+flac
+02
+sub
+^music
+mp4$
+!srt sub
+'English
+Readme
+mkv | mp4
+ubuntu iso
+fbb
+obz
+movie sample
+cover
+show !subs mkv

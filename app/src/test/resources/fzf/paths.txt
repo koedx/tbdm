@@ -1,0 +1,22 @@
+The Show (2026) [720p]/The.Show.S01E01.720p.mkv
+The Show (2026) [720p]/The.Show.S01E02.720p.mkv
+The Show (2026) [720p]/The.Show.S01E10.720p.mkv
+The Show (2026) [720p]/Subs/English.eng.srt
+The Show (2026) [720p]/Subs/Brazilian.por.srt
+The Show (2026) [720p]/Subs/S01E02/English.srt
+Ubuntu 26.04 Desktop/ubuntu-26.04-desktop-amd64.iso
+Ubuntu 26.04 Desktop/SHA256SUMS
+Album - Artist (2025) [FLAC]/01 - Opening.flac
+Album - Artist (2025) [FLAC]/02 - Second Song.flac
+Album - Artist (2025) [FLAC]/10 - Closing.flac
+Album - Artist (2025) [FLAC]/cover.jpg
+Album - Artist (2025) [FLAC]/Album.cue
+Docs/readme.txt
+Docs/README.md
+Docs/manual/getting-started.pdf
+Movie.2024.1080p.WEBRip.x264/Movie.2024.1080p.WEBRip.x264.mp4
+Movie.2024.1080p.WEBRip.x264/Subs/English.srt
+Movie.2024.1080p.WEBRip.x264/Sample/sample.mp4
+music/a.mp3
+video/music video.mkv
+fooBarbaz1/fooBarBaz.txt

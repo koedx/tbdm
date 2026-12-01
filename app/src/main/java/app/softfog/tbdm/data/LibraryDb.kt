@@ -1,6 +1,7 @@
 package app.softfog.tbdm.data
 
 import android.content.Context
+import androidx.room.AutoMigration
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
@@ -20,12 +21,14 @@ data class TorrentEntity(
     @PrimaryKey val id: Long,
     val name: String,
     val size: Long,
-    /** Epoch milliseconds (UTC), or null when TorBox's timestamp couldn't be read. */
+    /** When the torrent was added to this account: epoch milliseconds (UTC), null if unreadable. Sort key for "new". */
     val createdAt: Long?,
     val hash: String?,
     val downloadState: String?,
     val downloadFinished: Boolean,
     val fileCount: Int,
+    /** When TorBox first cached it (any user), epoch milliseconds. Shown in the info pane only. Added in schema 2. */
+    val cachedAt: Long? = null,
 )
 
 /**
@@ -44,6 +47,21 @@ data class FileEntity(
     val shortName: String,
     val size: Long,
     val mimetype: String?,
+)
+
+/**
+ * One marked file. Marked means queued: marking appends to the queue, unmarking removes
+ * (spec 07-queue.md). [path] and [size] are kept so an item whose file has disappeared from
+ * TorBox can still be shown and flagged.
+ */
+@Entity(tableName = "queue_item", primaryKeys = ["torrentId", "fileId"], indices = [Index("position")])
+data class QueueItemEntity(
+    val torrentId: Long,
+    val fileId: Long,
+    /** 1-based download order. Kept dense (1..N) by every change. */
+    val position: Int,
+    val path: String,
+    val size: Long,
 )
 
 /** Small key/value facts about the cache: last refresh time, account id. */
@@ -95,6 +113,54 @@ interface LibraryDao {
         putMeta(MetaEntity(META_REFRESHED_AT, refreshedAt))
     }
 
+    // ---- queue (marks) ----
+
+    @Query("SELECT * FROM queue_item ORDER BY position")
+    fun queue(): Flow<List<QueueItemEntity>>
+
+    @Query("SELECT * FROM queue_item ORDER BY position")
+    suspend fun queueNow(): List<QueueItemEntity>
+
+    @Query("DELETE FROM queue_item")
+    suspend fun clearQueue()
+
+    @Insert
+    suspend fun insertQueue(rows: List<QueueItemEntity>)
+
+    /** Writes [ordered] back with positions 1..N. */
+    @Transaction
+    suspend fun rewriteQueue(ordered: List<QueueItemEntity>) {
+        clearQueue()
+        insertQueue(ordered.mapIndexed { i, q -> q.copy(position = i + 1) })
+    }
+
+    /** Appends files not already queued, in the given order. */
+    @Transaction
+    suspend fun enqueue(items: List<QueueItemEntity>) {
+        val current = queueNow()
+        val have = current.mapTo(HashSet()) { it.torrentId to it.fileId }
+        val added = items.filter { have.add(it.torrentId to it.fileId) }
+        if (added.isNotEmpty()) rewriteQueue(current + added)
+    }
+
+    @Transaction
+    suspend fun dequeue(keys: Set<Pair<Long, Long>>) {
+        val current = queueNow()
+        val kept = current.filterNot { (it.torrentId to it.fileId) in keys }
+        if (kept.size != current.size) rewriteQueue(kept)
+    }
+
+    /** Moves one item to [position] (1-based, already clamped by the caller); items below reflow. */
+    @Transaction
+    suspend fun moveTo(torrentId: Long, fileId: Long, position: Int) {
+        val current = queueNow().toMutableList()
+        val from = current.indexOfFirst { it.torrentId == torrentId && it.fileId == fileId }
+        if (from < 0) return
+        val item = current.removeAt(from)
+        current.add((position - 1).coerceIn(0, current.size), item)
+        rewriteQueue(current)
+    }
+
     @Transaction
     suspend fun deleteTorrent(id: Long) {
         deleteFilesOf(id)
@@ -106,7 +172,13 @@ interface LibraryDao {
     }
 }
 
-@Database(entities = [TorrentEntity::class, FileEntity::class, MetaEntity::class], version = 1, exportSchema = true)
+@Database(
+    entities = [TorrentEntity::class, FileEntity::class, MetaEntity::class, QueueItemEntity::class],
+    version = 2,
+    exportSchema = true,
+    // Schema JSON lives in app/schemas/; each new version adds an automatic migration here.
+    autoMigrations = [AutoMigration(from = 1, to = 2)],
+)
 abstract class LibraryDb : RoomDatabase() {
     abstract fun dao(): LibraryDao
 

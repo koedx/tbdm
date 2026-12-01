@@ -40,6 +40,8 @@ data class TorrentDto(
     val hash: String? = null,
     @SerialName("created_at") val createdAt: String? = null,
     @SerialName("updated_at") val updatedAt: String? = null,
+    /** When TorBox first cached this torrent (any user); [createdAt] is when it was added to this account (UNVERIFIED). */
+    @SerialName("cached_at") val cachedAt: String? = null,
     @SerialName("download_state") val downloadState: String? = null,
     @SerialName("download_finished") val downloadFinished: Boolean? = null,
     @SerialName("download_present") val downloadPresent: Boolean? = null,

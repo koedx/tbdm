@@ -5,6 +5,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -16,6 +19,7 @@ import app.softfog.tbdm.ui.onboarding.OnboardingViewModel
 import app.softfog.tbdm.ui.theme.TbdmTheme
 import app.softfog.tbdm.ui.tree.LibraryScreen
 import app.softfog.tbdm.ui.tree.LibraryViewModel
+import app.softfog.tbdm.ui.tree.QueueScreen
 import kotlinx.coroutines.flow.combine
 
 class MainActivity : ComponentActivity() {
@@ -44,7 +48,12 @@ class MainActivity : ComponentActivity() {
                             initializer { LibraryViewModel(LibraryRepository(applicationContext, p, graph.profiles, graph.http)) }
                         })
                         val destination by graph.profiles.destination.collectAsStateWithLifecycle(initialValue = "")
-                        LibraryScreen(vm, p, destination)
+                        var showQueue by rememberSaveable { mutableStateOf(false) }
+                        if (showQueue) {
+                            QueueScreen(vm, onBack = { showQueue = false })
+                        } else {
+                            LibraryScreen(vm, p, destination, onOpenQueue = { showQueue = true })
+                        }
                     }
                 }
             }

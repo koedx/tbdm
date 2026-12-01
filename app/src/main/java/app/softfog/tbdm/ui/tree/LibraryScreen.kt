@@ -27,6 +27,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TriStateCheckbox
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -49,7 +54,7 @@ import java.time.format.DateTimeFormatter
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun LibraryScreen(vm: LibraryViewModel, profile: Profile, destination: String) {
+fun LibraryScreen(vm: LibraryViewModel, profile: Profile, destination: String, onOpenQueue: () -> Unit) {
     val rows by vm.rows.collectAsStateWithLifecycle()
     val torrents by vm.torrents.collectAsStateWithLifecycle()
     val refresh by vm.refresh.collectAsStateWithLifecycle()
@@ -57,6 +62,9 @@ fun LibraryScreen(vm: LibraryViewModel, profile: Profile, destination: String) {
     val keyRejected by vm.keyRejected.collectAsStateWithLifecycle()
     val order by vm.order.collectAsStateWithLifecycle()
     val focused by vm.focused.collectAsStateWithLifecycle()
+    val query by vm.query.collectAsStateWithLifecycle()
+    val matchCount by vm.matchCount.collectAsStateWithLifecycle()
+    val queue by vm.queue.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(vm) { vm.messages.collect { snackbar.showSnackbar(it) } }
 
@@ -71,6 +79,7 @@ fun LibraryScreen(vm: LibraryViewModel, profile: Profile, destination: String) {
                         }
                     },
                     actions = {
+                        TextButton(onClick = onOpenQueue) { Text("Queue (${queue.size})") }
                         TextButton(onClick = vm::toggleOrder) {
                             Text("alpha ⇄ new (now: ${if (order == RootOrder.Alpha) "alpha" else "new"})")
                         }
@@ -78,6 +87,19 @@ fun LibraryScreen(vm: LibraryViewModel, profile: Profile, destination: String) {
                             Text("Refresh")
                         }
                     },
+                )
+                // fzf syntax: space = AND, 'exact, ^start, end$, !not, a | b (spec 06-filter.md).
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = vm::setQuery,
+                    placeholder = { Text("Filter (fzf syntax)") },
+                    singleLine = true,
+                    supportingText = if (matchCount != null) {
+                        { Text("${matchCount ?: 0} matching files · marking affects only these") }
+                    } else null,
+                    trailingIcon = if (query.isNotEmpty()) { { TextButton(onClick = { vm.setQuery("") }) { Text("Clear") } } } else null,
+                    keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
                 )
                 // Thin bar + text while refreshing; gone when done (D-010).
                 (refresh as? RefreshState.Running)?.let { r ->
@@ -107,7 +129,7 @@ fun LibraryScreen(vm: LibraryViewModel, profile: Profile, destination: String) {
                     val list = torrents.orEmpty()
                     Text(
                         "all: ${list.size} torrents · ${list.sumOf { it.fileCount }} files · ${formatBytes(list.sumOf { it.size })}" +
-                            "  │  queue: 0 files  │  $destination",
+                            "  │  queue: ${queue.size} files · ${formatBytes(queue.sumOf { it.size })}  │  $destination",
                         style = MaterialTheme.typography.labelMedium,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
                     )
@@ -138,7 +160,13 @@ fun LibraryScreen(vm: LibraryViewModel, profile: Profile, destination: String) {
                 }
                 else -> LazyColumn(Modifier.fillMaxSize()) {
                     items(list, key = { it.node.key }) { row ->
-                        TreeLine(row, focused = row.node.key == focused?.key, onTap = { vm.tap(row.node) }, onLongPress = { vm.expandAllBelow(row.node) })
+                        TreeLine(
+                            row,
+                            focused = row.node.key == focused?.key,
+                            onTap = { vm.tap(row.node) },
+                            onLongPress = { vm.expandAllBelow(row.node) },
+                            onMark = { vm.toggleMark(row) },
+                        )
                     }
                 }
             }
@@ -152,7 +180,7 @@ fun LibraryScreen(vm: LibraryViewModel, profile: Profile, destination: String) {
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun TreeLine(row: TreeRow, focused: Boolean, onTap: () -> Unit, onLongPress: () -> Unit) {
+private fun TreeLine(row: TreeRow, focused: Boolean, onTap: () -> Unit, onLongPress: () -> Unit, onMark: () -> Unit) {
     val node = row.node
     Row(
         modifier = Modifier
@@ -160,15 +188,20 @@ private fun TreeLine(row: TreeRow, focused: Boolean, onTap: () -> Unit, onLongPr
             .heightIn(min = 48.dp)
             .background(if (focused) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface)
             .combinedClickable(onClick = onTap, onLongClick = onLongPress)
-            .padding(start = (8 + row.depth * 20).dp, end = 16.dp, top = 6.dp, bottom = 6.dp),
+            .padding(start = (row.depth * 20).dp, end = 16.dp),
         verticalAlignment = Alignment.Top,
     ) {
+        // Tri-state: all files below marked, some, or none. The checkbox has its own 48 dp target.
+        TriStateCheckbox(
+            state = when (row.state) { Mark.All -> ToggleableState.On; Mark.Some -> ToggleableState.Indeterminate; Mark.None -> ToggleableState.Off },
+            onClick = onMark,
+        )
         Text(
             when { node is Node.File -> " "; row.expanded -> "▾"; else -> "▸" },
             style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.width(24.dp),
+            modifier = Modifier.width(24.dp).padding(top = 12.dp),
         )
-        Column(Modifier.weight(1f)) {
+        Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
             Text(
                 node.name,
                 style = if (node is Node.Torrent) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyMedium,
@@ -183,7 +216,7 @@ private fun TreeLine(row: TreeRow, focused: Boolean, onTap: () -> Unit, onLongPr
 private fun InfoPane(node: Node, vm: LibraryViewModel) {
     Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(node.path, style = MaterialTheme.typography.bodySmall)
-        Text(secondLine(node), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(infoLine(node), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (node !is Node.File) {
             // Each action is one chip, so a label never wraps away from its action.
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -192,6 +225,12 @@ private fun InfoPane(node: Node, vm: LibraryViewModel) {
             }
         }
     }
+}
+
+private fun infoLine(node: Node): String = when (node) {
+    is Node.Torrent -> "${node.fileCount} files · ${formatBytes(node.size)} · added ${node.createdAt?.let(::formatDate) ?: "unknown"}" +
+        (node.cachedAt?.let { " · first cached by TorBox ${formatDate(it)}" } ?: "")
+    else -> secondLine(node)
 }
 
 private fun secondLine(node: Node): String = when (node) {

@@ -57,6 +57,12 @@ class LibraryRepository(
         return RefreshResult(total = after.size, added = (after - before).size, removed = (before - after).size)
     }
 
+    val queue: Flow<List<QueueItemEntity>> = dao.queue()
+
+    suspend fun enqueue(items: List<QueueItemEntity>) = dao.enqueue(items)
+    suspend fun dequeue(keys: Set<Pair<Long, Long>>) = dao.dequeue(keys)
+    suspend fun moveTo(torrentId: Long, fileId: Long, position: Int) = dao.moveTo(torrentId, fileId, position)
+
     fun close() = db.close()
 
     private fun TorrentDto.toEntity() = TorrentEntity(
@@ -68,5 +74,6 @@ class LibraryRepository(
         downloadState = downloadState,
         downloadFinished = downloadFinished == true,
         fileCount = files.size,
+        cachedAt = parseTorBoxTime(cachedAt)?.toEpochMilli(),
     )
 }

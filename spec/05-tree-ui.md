@@ -18,7 +18,7 @@
 - The percentage is also shown as text on line 2 and exposed to accessibility services, so progress never depends on colour alone.
 
 ## Info pane and footer
-- Bottom info pane: full path of the focused node, counts and sizes, and contextual actions. Actions are atomic chips (an action is never split from its label when wrapping).
+- Bottom info pane: full path of the focused node, counts and sizes, and contextual actions. For a torrent it also shows the date added to the account and, separately, the date TorBox first cached it (`cached_at`). Only the date added is used for sorting. Actions are atomic chips (an action is never split from its label when wrapping).
 - Footer: all: N torrents · N files · total size │ queue: N files · size │ destination folder.
 - The HUD shows `APP_VERSION` and `REVISION_DATE` together.
 
