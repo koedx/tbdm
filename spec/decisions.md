@@ -126,3 +126,8 @@ Supersedes: the rolling `dev` pre-release in D-011.
 What: tbdm APKs live only in apkdelta's central cache, `~/dev/apkdelta/apks/tbdm/`; no `~/dev/tbdm/apk/` folder.
 Why: User chose one central APK cache for all apps (2026-12-02): APKs are re-downloadable, and apkdelta owns, prunes and space-checks them.
 Supersedes: `~/dev/tbdm/apk/` in D-016 and the tbdm cache setting of 2026-12-01.
+
+## D-026 · 2026-12-02
+What: Signing keys live in each project's folder, `~/dev/<proj>/keys/` (tbdm: `~/dev/tbdm/keys/tbdm-release.jks`), not in a shared `~/dev/keys/`.
+Why: User preference for project-level modularity (2026-12-02). With the `<proj>/repo/` layout the keys sit outside the git clone. Projects whose clone is the project folder itself must move to `<proj>/repo/` first.
+Supersedes: `~/dev/keys/` in D-015 and D-016.

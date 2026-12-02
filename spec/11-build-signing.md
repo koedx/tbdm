@@ -32,7 +32,7 @@
   - `~/dev/tbdm/repo/` — the git clone of `koedx/tbdm` (tools in `repo/tools/` run from here).
   - Other top-level folders in `~/dev/tbdm/` as needed — everything that isn't in git (captured output, test data). Scripts write there, never into `repo/`.
   - APKs are not kept here: apkdelta caches every app's APKs centrally in `~/dev/apkdelta/apks/<app>/` (D-025).
-- On the tablet the keystore lives at `~/dev/keys/tbdm-release.jks`, beside the other apps' keys.
+- On the tablet the keystore lives at `~/dev/tbdm/keys/tbdm-release.jks`: in the project folder, outside the git clone (`repo/`), mode 700.
 - The keystore and its password are backed up off the device. Losing either means no update can install over an existing copy.
 
 ## Permissions
