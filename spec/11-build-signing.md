@@ -30,7 +30,8 @@
 - Local layout on the tablet (Termux home):
   - `~/dev/tbdm/` — tbdm's project folder.
   - `~/dev/tbdm/repo/` — the git clone of `koedx/tbdm` (tools in `repo/tools/` run from here).
-  - `~/dev/tbdm/apk/`, and other top-level folders as needed — everything that isn't in git (downloaded APKs, captured output, test data). Scripts write there, never into `repo/`.
+  - Other top-level folders in `~/dev/tbdm/` as needed — everything that isn't in git (captured output, test data). Scripts write there, never into `repo/`.
+  - APKs are not kept here: apkdelta caches every app's APKs centrally in `~/dev/apkdelta/apks/<app>/` (D-025).
 - On the tablet the keystore lives at `~/dev/keys/tbdm-release.jks`, beside the other apps' keys.
 - The keystore and its password are backed up off the device. Losing either means no update can install over an existing copy.
 

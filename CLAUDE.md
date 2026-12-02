@@ -16,5 +16,5 @@ Principles and invariants only. Details live in `spec/`.
 - Signing uses tbdm's own keystore only. Never commit keys or passwords.
 - For large or structural code changes, confirm understanding with the user before writing code.
 - Shell snippets are fish, in code blocks that are copy/paste ready as-is, annotated. Device commands use adb (`adb -s emulator-5554 ...`). Anything the user should paste back is wrapped in `tmark` / `tgrab`. APKs build in GitHub Actions only, never on the device, and install with `apkdelta tbdm`.
-- Files outside git (APKs, captures, test data) live in `~/dev/tbdm/` beside `repo/`, never inside it. When a shared tool of the user's (apkdelta, dotfiles) is the right place for a fix, improve the tool.
+- Files outside git (captures, test data) live in `~/dev/tbdm/` beside `repo/`, never inside it. APKs live only in apkdelta's central cache, `~/dev/apkdelta/apks/tbdm/`. When a shared tool of the user's (apkdelta, dotfiles) is the right place for a fix, improve the tool.
 - The user is new to Android development and learns on the job: explain Android terms and choices when asked, and briefly when introducing them.

@@ -121,3 +121,8 @@ Supersedes: the API 34+ job in D-002; the aggregate folder fill in 05-tree-ui.md
 What: Each push to main publishes its own pre-release `dev-<sha7>-run<N>` (10 kept) instead of refreshing a rolling `dev` release. The tablet installs builds with apkdelta (`apps/tbdm.toml`, `latest = "run-number"`, `private = true`), which gained GitHub-token support for private repos.
 Why: User chose private-repo support in apkdelta (2026-12-01). apkdelta caches by tag, so a rolling tag would hide new builds; run-numbered tags also follow CLAUDE.md's no-rolling-names rule.
 Supersedes: the rolling `dev` pre-release in D-011.
+
+## D-025 · 2026-12-02
+What: tbdm APKs live only in apkdelta's central cache, `~/dev/apkdelta/apks/tbdm/`; no `~/dev/tbdm/apk/` folder.
+Why: User chose one central APK cache for all apps (2026-12-02): APKs are re-downloadable, and apkdelta owns, prunes and space-checks them.
+Supersedes: `~/dev/tbdm/apk/` in D-016 and the tbdm cache setting of 2026-12-01.
