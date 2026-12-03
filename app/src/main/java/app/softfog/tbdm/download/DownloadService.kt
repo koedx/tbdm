@@ -45,7 +45,7 @@ class DownloadService : Service() {
         }
         if (run?.isActive == true) return START_NOT_STICKY
         createChannel()
-        getSystemService(NotificationManager::class.java).cancel(SUMMARY_ID)   // the Paused card, if shown
+        getSystemService(NotificationManager::class.java).cancel(SUMMARY_ID)   // a finished-run summary, if shown
         ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(null), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
 
         val graph = (application as TbdmApp).graph
@@ -76,7 +76,10 @@ class DownloadService : Service() {
             } finally {
                 if (wake.isHeld) wake.release()
                 watcher?.cancel()
-                ServiceCompat.stopForeground(this@DownloadService, ServiceCompat.STOP_FOREGROUND_REMOVE)
+                // Paused: keep the same notification (detach it from the service) and switch it to
+                // Resume in place. Finished: remove it and post the summary.
+                val paused = graph.downloads.state.value.paused
+                ServiceCompat.stopForeground(this@DownloadService, if (paused) ServiceCompat.STOP_FOREGROUND_DETACH else ServiceCompat.STOP_FOREGROUND_REMOVE)
                 val s = graph.downloads.state.value
                 if (s.paused) showPaused(s) else showSummary(s)
                 stopSelf()
@@ -122,19 +125,26 @@ class DownloadService : Service() {
             .build()
     }
 
-    /** Shown after Pause: not ongoing, with a Resume button. The queue and the partial file are untouched. */
+    /**
+     * After Pause the download notification itself turns into this, in place (same id): progress
+     * kept, Pause becomes Resume. Resume starts the service, which takes the same notification back.
+     */
     private fun showPaused(s: RunState) {
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val resume = PendingIntent.getForegroundService(this, 2, Intent(this, DownloadService::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val name = s.current?.path?.substringAfterLast('/') ?: "Downloads"
         getSystemService(NotificationManager::class.java).notify(
-            SUMMARY_ID,
+            NOTIFICATION_ID,
             NotificationCompat.Builder(this, CHANNEL)
                 .setSmallIcon(R.drawable.ic_launcher_foreground)
                 .setContentTitle("Paused · file ${s.index}/${s.count} · ${(s.fraction * 100).toInt()}%")
-                .setContentText("${s.current?.path?.substringAfterLast('/') ?: "Downloads"}: tap Resume to continue")
+                .setContentText("$name · resumes where it stopped")
+                .setSubText(name)
+                .setProgress(1000, (s.fraction * 1000).toInt(), false)
+                .setShowWhen(false)
+                .setOnlyAlertOnce(true)
                 .setContentIntent(open)
                 .addAction(0, "Resume", resume)
-                .setOnlyAlertOnce(true)
                 .build(),
         )
     }

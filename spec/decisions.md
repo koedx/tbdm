@@ -146,3 +146,8 @@ Supersedes: the Stop action in D-023 and 08-downloads.md.
 What: Start, Pause and Resume, with a one-line progress strip, are on the library screen as well as the queue screen. The queue screen is for advanced queue management (order and removal now; speed cap, moving the destination and per-item controls to come), in the manner of Flud. Both screens share one start path (permissions, preflight).
 Why: User request: the main view should control downloads like a typical download manager; the queue view is for finer control.
 Supersedes: Start living only on the queue screen (07-queue.md).
+
+## D-030 · 2026-12-03
+What: Pause and Resume toggle one notification in place: on Pause the service detaches its notification (`STOP_FOREGROUND_DETACH`) and the same id switches to "Paused · Resume"; Resume restarts the service, which takes the same notification back.
+Why: User found a second "Paused" notification pointless. The service has to stop while paused (an idle foreground service holds resources and counts against Android 15's time limit), but detaching keeps the notification itself.
+Supersedes: the separate Paused notification in D-028.
