@@ -55,7 +55,7 @@ import java.time.format.DateTimeFormatter
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun LibraryScreen(vm: LibraryViewModel, profile: Profile, destination: String, onOpenQueue: () -> Unit) {
+fun LibraryScreen(vm: LibraryViewModel, profile: Profile, destination: String, onOpenQueue: () -> Unit, onOpenStorage: () -> Unit) {
     val rows by vm.rows.collectAsStateWithLifecycle()
     val torrents by vm.torrents.collectAsStateWithLifecycle()
     val refresh by vm.refresh.collectAsStateWithLifecycle()
@@ -85,6 +85,7 @@ fun LibraryScreen(vm: LibraryViewModel, profile: Profile, destination: String, o
                     },
                     actions = {
                         TextButton(onClick = onOpenQueue) { Text("Queue (${queue.size})") }
+                        TextButton(onClick = onOpenStorage) { Text("Storage") }
                         TextButton(onClick = vm::toggleOrder) {
                             Text("alpha ⇄ new (now: ${if (order == RootOrder.Alpha) "alpha" else "new"})")
                         }

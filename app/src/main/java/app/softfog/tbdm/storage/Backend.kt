@@ -1,0 +1,140 @@
+package app.softfog.tbdm.storage
+
+import java.io.Closeable
+import java.io.File
+import java.io.IOException
+import java.io.RandomAccessFile
+
+/**
+ * An open file being written (spec 09-storage.md, Volume interface). Positioned writes, so
+ * a Range resume seeks to the partial file's length and appends.
+ */
+interface WriteHandle : Closeable {
+    fun seek(position: Long)
+    fun write(bytes: ByteArray, offset: Int = 0, length: Int = bytes.size)
+    fun setLength(length: Long)
+    /** Forces written data to the storage device (fsync). */
+    fun sync()
+}
+
+/**
+ * How the app writes on one kind of storage. Reads (exists, length, listing, free space)
+ * always use plain paths, so only writes go through here. Every call throws [IOException]
+ * with a sentence for the user when it fails.
+ */
+interface Backend {
+    /** Shown in Settings → Storage volumes, for example "direct" or "through granted folder". */
+    val label: String
+
+    /** Creates [dir] and any missing parents. */
+    fun mkdirs(dir: File)
+
+    /** Opens [file] read-write, creating it if missing. Never truncates. */
+    fun open(file: File): WriteHandle
+
+    /** Renames [from] to [to] in the same folder, replacing [to] if it exists. */
+    fun replace(from: File, to: File)
+
+    /** Deletes a file or an empty folder (a SAF folder is deleted with its contents). False if it wasn't there. */
+    fun delete(file: File): Boolean
+}
+
+/** Plain java.io files: internal storage, and anything else the app may write directly. */
+object PlainBackend : Backend {
+    override val label = "direct"
+
+    override fun mkdirs(dir: File) {
+        if (!dir.isDirectory && !dir.mkdirs()) throw IOException("Can't create folder ${dir.path}")
+    }
+
+    override fun open(file: File): WriteHandle {
+        val raf = try {
+            RandomAccessFile(file, "rw")
+        } catch (e: IOException) {
+            throw IOException("Can't open ${file.path} for writing (${e.message})", e)
+        }
+        return object : WriteHandle {
+            override fun seek(position: Long) = raf.seek(position)
+            override fun write(bytes: ByteArray, offset: Int, length: Int) = raf.write(bytes, offset, length)
+            override fun setLength(length: Long) = raf.setLength(length)
+            override fun sync() = raf.fd.sync()
+            override fun close() = raf.close()
+        }
+    }
+
+    override fun replace(from: File, to: File) {
+        // rename(2) replaces atomically on the same file system.
+        if (from.renameTo(to)) return
+        to.delete()
+        if (!from.renameTo(to)) throw IOException("Can't rename ${from.name} to ${to.name}")
+    }
+
+    override fun delete(file: File): Boolean = file.exists() && file.delete()
+}
+
+/** Writes [text] to [file] so a crash never leaves it half-written: temp file, fsync, rename. */
+fun Backend.writeAtomically(file: File, text: String) {
+    val tmp = File(file.path + ".tmp")
+    val bytes = text.toByteArray()
+    open(tmp).use { h ->
+        h.setLength(0)
+        h.write(bytes)
+        h.sync()
+    }
+    replace(tmp, file)
+}
+
+/**
+ * Picks the back end for a path: removable volumes go through a granted SAF folder when one
+ * covers the path; everything else is written directly.
+ */
+class StorageRouter(
+    /** Root of the primary shared storage, for example /storage/emulated/0. */
+    private val primaryRoot: File,
+    private val grants: () -> List<GrantedFolder>,
+    private val saf: (GrantedFolder) -> Backend,
+) {
+    fun backendFor(file: File): Backend {
+        if (file.isUnder(primaryRoot)) return PlainBackend
+        val grant = grants().filter { file.isUnder(it.root) }.maxByOrNull { it.root.path.length }
+        return grant?.let(saf) ?: PlainBackend
+    }
+
+    companion object {
+        /** Plain files only, for tests and the JVM. */
+        val plain = StorageRouter(File("/"), { emptyList() }, { PlainBackend })
+    }
+}
+
+/** A folder the user granted with the system folder picker: its tree URI and its plain path. */
+data class GrantedFolder(val treeUri: String, val treeDocumentId: String, val root: File)
+
+fun File.isUnder(root: File): Boolean {
+    val p = absoluteFile.normalize().path
+    val r = root.absoluteFile.normalize().path.trimEnd('/')
+    return p == r || p.startsWith("$r/") || r.isEmpty()
+}
+
+/**
+ * Document id of [file] under [grant] for Android's external storage provider, whose ids are
+ * `<volume>:<path inside the volume>` ("1234-ABCD:TV/Show/S01"). UNVERIFIED on the tablet.
+ */
+fun documentIdFor(grant: GrantedFolder, file: File): String {
+    require(file.isUnder(grant.root)) { "${file.path} is outside ${grant.root.path}" }
+    val rel = file.absoluteFile.normalize().path.removePrefix(grant.root.absoluteFile.normalize().path).trim('/')
+    if (rel.isEmpty()) return grant.treeDocumentId
+    val base = grant.treeDocumentId
+    return if (base.endsWith(":")) base + rel else "$base/$rel"
+}
+
+/**
+ * Plain path of a tree document id from the external storage provider: "primary:Download"
+ * is under [primaryRoot]; "1234-ABCD:TV" is /storage/1234-ABCD/TV. Null for other ids.
+ */
+fun pathForDocumentId(docId: String, primaryRoot: File, storageRoot: File = File("/storage")): File? {
+    val volume = docId.substringBefore(':', missingDelimiterValue = "")
+    if (volume.isEmpty()) return null
+    val rel = docId.substringAfter(':').trim('/')
+    val base = if (volume == "primary") primaryRoot else File(storageRoot, volume)
+    return if (rel.isEmpty()) base else File(base, rel)
+}

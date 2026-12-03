@@ -1,6 +1,8 @@
 package app.softfog.tbdm.download
 
 import app.softfog.tbdm.api.Redact
+import app.softfog.tbdm.storage.Backend
+import app.softfog.tbdm.storage.StorageRouter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -8,7 +10,6 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
 import java.io.IOException
-import java.io.RandomAccessFile
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 import kotlin.coroutines.coroutineContext
@@ -52,9 +53,10 @@ fun interface ProgressSink {
 /**
  * Downloads one file with HTTP Range resume (spec 08-downloads.md, Resume). The file is
  * written at its final path with a [Sidecar] beside it; the sidecar goes when the file is
- * complete. Cancelling the coroutine stops cleanly and keeps the partial for later.
+ * complete. Cancelling the coroutine stops cleanly and keeps the partial for later. Writes go
+ * through the back end [storage] picks for the path (plain files, or SAF on an SD card).
  */
-class FileDownloader(private val http: OkHttpClient) {
+class FileDownloader(private val http: OkHttpClient, private val storage: StorageRouter = StorageRouter.plain) {
 
     /**
      * [restart] = the user chose "restart from zero" after a [FileResult.NoResume].
@@ -68,20 +70,29 @@ class FileDownloader(private val http: OkHttpClient) {
     ): FileResult = withContext(Dispatchers.IO) {
         val expected = sidecar.expectedSize
         val sideFile = Sidecar.fileFor(target)
-        val hasSidecar = sideFile.exists()
+        val hasSidecar = sideFile.exists() || Sidecar.tmpFor(target).exists()
+        val backend = storage.backendFor(target)
 
         if (target.exists() && !hasSidecar && !restart) {
             return@withContext if (target.length() == expected) FileResult.AlreadyComplete else FileResult.Conflict(target.length())
         }
-        if (restart && target.exists()) target.delete()
-        target.parentFile?.let { if (!it.isDirectory && !it.mkdirs()) return@withContext FileResult.Failed("Can't create folder ${it.path}") }
+        try {
+            if (restart && target.exists()) backend.delete(target)
+            target.parentFile?.let(backend::mkdirs)
+        } catch (e: IOException) {
+            return@withContext FileResult.Failed(e.message ?: "Can't prepare ${target.path}")
+        }
 
         var have = if (target.exists()) target.length() else 0L
         if (have > expected) return@withContext FileResult.Failed("Partial file is larger than expected (${formatBytes(have)} > ${formatBytes(expected)}); left untouched")
         val dir = target.parentFile ?: target.absoluteFile.parentFile
         if (dir.usableSpace < expected - have) return@withContext FileResult.NoSpace(have, expected - have)
-        Sidecar.write(sideFile, sidecar.copy(updatedAt = now()))
-        if (have == expected) return@withContext complete(sideFile, expected, have)
+        try {
+            Sidecar.write(sideFile, sidecar.copy(updatedAt = now()), backend)
+        } catch (e: Exception) {
+            return@withContext FileResult.Failed("Can't write the sidecar ${sideFile.name} (${e.message})")
+        }
+        if (have == expected) return@withContext complete(backend, sideFile, expected, have)
 
         val request = Request.Builder().url(url).apply { if (have > 0) header("Range", "bytes=$have-") }.build()
         val resumedFrom = have
@@ -105,7 +116,7 @@ class FileDownloader(private val http: OkHttpClient) {
                     response.code == 416 -> return@withContext FileResult.Failed("Server refused the resume range (HTTP 416)")
                     else -> return@withContext FileResult.Failed("Download server answered HTTP ${response.code}")
                 }
-                RandomAccessFile(target, "rw").use { out ->
+                backend.open(target).use { out ->
                     out.seek(have)
                     val buffer = ByteArray(BUFFER)
                     val input = response.body.byteStream()
@@ -120,7 +131,7 @@ class FileDownloader(private val http: OkHttpClient) {
                         progress.onProgress(have, expected)
                     }
                     // Data reaches the disk before the sidecar says the file is complete.
-                    out.fd.sync()
+                    out.sync()
                 }
             }
         } catch (e: IOException) {
@@ -128,11 +139,11 @@ class FileDownloader(private val http: OkHttpClient) {
             return@withContext FileResult.Failed("Connection lost at ${formatBytes(have)} of ${formatBytes(expected)} (${Redact.text(e.message ?: e.javaClass.simpleName)}); resumes next run")
         }
         if (have < expected) return@withContext FileResult.Failed("Server ended early at ${formatBytes(have)} of ${formatBytes(expected)}; resumes next run")
-        complete(sideFile, expected, resumedFrom)
+        complete(backend, sideFile, expected, resumedFrom)
     }
 
-    private fun complete(sideFile: File, size: Long, resumedFrom: Long): FileResult {
-        sideFile.delete()
+    private fun complete(backend: Backend, sideFile: File, size: Long, resumedFrom: Long): FileResult {
+        runCatching { backend.delete(sideFile) }
         return FileResult.Done(size, resumedFrom)
     }
 

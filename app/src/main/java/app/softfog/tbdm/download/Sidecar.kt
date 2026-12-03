@@ -1,5 +1,8 @@
 package app.softfog.tbdm.download
 
+import app.softfog.tbdm.storage.Backend
+import app.softfog.tbdm.storage.PlainBackend
+import app.softfog.tbdm.storage.writeAtomically
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
@@ -25,16 +28,22 @@ data class Sidecar(
 
         fun fileFor(target: File) = File(target.path + SUFFIX)
 
-        fun read(file: File): Sidecar? = runCatching { JSON.decodeFromString(serializer(), file.readText()) }.getOrNull()
+        /** The temporary file a sidecar is written to before it is renamed into place. */
+        fun tmpFor(target: File) = File(target.path + SUFFIX + ".tmp")
 
-        /** Written to a temporary name and renamed, so a crash never leaves half a sidecar. */
-        fun write(file: File, sidecar: Sidecar) {
-            val tmp = File(file.path + ".tmp")
-            tmp.writeText(JSON.encodeToString(serializer(), sidecar))
-            if (!tmp.renameTo(file)) {
-                file.delete()
-                check(tmp.renameTo(file)) { "can't write ${file.name}" }
-            }
+        /**
+         * Reads a sidecar. Through SAF a replace is delete + rename, so if the sidecar itself is
+         * missing its complete `.tmp` is used instead.
+         */
+        fun read(file: File): Sidecar? =
+            decode(file) ?: if (!file.exists()) decode(File(file.path + ".tmp")) else null
+
+        private fun decode(file: File): Sidecar? =
+            runCatching { JSON.decodeFromString(serializer(), file.readText()) }.getOrNull()
+
+        /** Written to a temporary name, synced and renamed, so a crash never leaves half a sidecar. */
+        fun write(file: File, sidecar: Sidecar, backend: Backend = PlainBackend) {
+            backend.writeAtomically(file, JSON.encodeToString(serializer(), sidecar))
         }
     }
 }

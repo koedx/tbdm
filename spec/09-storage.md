@@ -12,7 +12,8 @@
 - The download code writes through one interface: make folders, open a file read-write at an offset, rename, delete, length. Two back ends:
   - plain files (`RandomAccessFile`) for internal storage and anything the app can write directly;
   - SAF (`DocumentsContract`, a `"rw"` `ParcelFileDescriptor` and its `FileChannel`) for folders under a granted SD tree. Seek and append work as on plain files (UNVERIFIED on the tablet).
-- The back end is chosen per path: a path under a granted tree uses SAF only if the plain back end can't write there.
+- The back end is chosen per path: primary shared storage is written directly; any other volume goes through the closest granted folder that contains the path, else directly (which fails on an SD card with a message pointing to Settings → Storage volumes).
+- Through SAF a sidecar replace is delete + rename (the provider won't overwrite), so a reader that finds no sidecar uses a complete `.tbdm.tmp` beside it.
 
 ## Settings → Storage volumes
 - Lists each storage volume (internal, SD card) with its path, free and total space, and how the app writes there (direct or through a granted folder).

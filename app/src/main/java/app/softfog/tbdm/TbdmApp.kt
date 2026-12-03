@@ -7,6 +7,7 @@ import app.softfog.tbdm.data.Profile
 import app.softfog.tbdm.data.ProfileStore
 import app.softfog.tbdm.download.DownloadRunner
 import app.softfog.tbdm.download.FileDownloader
+import app.softfog.tbdm.storage.SafBackend
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
@@ -41,5 +42,5 @@ class AppGraph(app: Application) {
     fun library(profile: Profile) = LibraryRepository(context, profile, profiles, http)
 
     /** The one download queue runner (strictly one file at a time, app-wide). */
-    val downloads = DownloadRunner(FileDownloader(http))
+    val downloads = DownloadRunner(FileDownloader(http, SafBackend.router(context)))
 }

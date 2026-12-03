@@ -16,6 +16,7 @@ import app.softfog.tbdm.data.Profile
 import app.softfog.tbdm.ui.onboarding.OnboardingScreen
 import app.softfog.tbdm.ui.onboarding.OnboardingViewModel
 import app.softfog.tbdm.ui.theme.TbdmTheme
+import app.softfog.tbdm.ui.storage.StorageScreen
 import app.softfog.tbdm.ui.tree.LibraryScreen
 import app.softfog.tbdm.ui.tree.LibraryViewModel
 import app.softfog.tbdm.ui.tree.QueueScreen
@@ -54,10 +55,11 @@ class MainActivity : ComponentActivity() {
                         })
                         val destination by graph.profiles.destination.collectAsStateWithLifecycle(initialValue = "")
                         var showQueue by rememberSaveable { mutableStateOf(false) }
-                        if (showQueue) {
-                            QueueScreen(vm, onBack = { showQueue = false })
-                        } else {
-                            LibraryScreen(vm, p, destination, onOpenQueue = { showQueue = true })
+                        var showStorage by rememberSaveable { mutableStateOf(false) }
+                        when {
+                            showStorage -> StorageScreen(destination, onBack = { showStorage = false })
+                            showQueue -> QueueScreen(vm, onBack = { showQueue = false })
+                            else -> LibraryScreen(vm, p, destination, onOpenQueue = { showQueue = true }, onOpenStorage = { showStorage = true })
                         }
                     }
                 }
