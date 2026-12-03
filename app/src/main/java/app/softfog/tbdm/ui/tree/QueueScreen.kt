@@ -105,12 +105,12 @@ fun QueueScreen(vm: LibraryViewModel, onBack: () -> Unit) {
                     }
                     run.message?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     if (run.running) {
-                        OutlinedButton(onClick = { DownloadService.stop(context) }, modifier = Modifier.fillMaxWidth()) {
-                            Text("Stop (the current file resumes next time)")
+                        OutlinedButton(onClick = { DownloadService.pause(context) }, modifier = Modifier.fillMaxWidth()) {
+                            Text("Pause (the current file resumes where it stopped)")
                         }
                     } else {
                         Button(onClick = { startRequested = true }, enabled = queue.isNotEmpty(), modifier = Modifier.fillMaxWidth()) {
-                            Text("Start downloading")
+                            Text(if (run.paused) "Resume downloading" else "Start downloading")
                         }
                     }
                     Text("Saving to $destination · ${AppInfo.HUD}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

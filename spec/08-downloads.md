@@ -5,7 +5,8 @@
 - Runs as a foreground service with type `dataSync` on every API level, holding a partial wake lock (capped at 12 h) while it runs. On Android 15+, if the system's 6 h `dataSync` limit ends the service, the run stops like a user stop and resumes on the next start. A user-initiated data transfer job for API 34+ is deferred (D-023).
 - The run re-reads the queue before each file, so queue edits during a run apply. Finished files leave the queue; anything else stays queued and is listed under "Need attention".
 - The speed shown is smoothed: bytes are sampled once a second into an exponentially weighted average (time constant about 8 s), and a stall decays it. ETA = bytes left / smoothed speed, rounded (seconds under a minute, 5 s steps under 10 minutes, then whole minutes). The in-app state updates at most 4 times a second and the notification once a second.
-- The ongoing notification and the in-app view show file i/N, %, speed and ETA. The tree shows a progress fill (`05-tree-ui.md`).
+- The ongoing notification shows "File i/N · %" as its title, "speed · time left" as its text (the file name as sub-text; expanded: name, speed, time left, bytes done of total), a progress bar and a **Pause** button. After Pause a non-ongoing "Paused" notification stays, with a **Resume** button; the queue screen's button then reads "Resume downloading". Pause, Android's 6 h limit, a crash and a reboot all recover through the same path: start again, and each partial file resumes from its sidecar.
+- The in-app view shows the same. The tree shows a progress fill (`05-tree-ui.md`).
 - DownloadManager is not used: it runs its own queue and retries, gives coarse progress, and can't re-resolve expiring links.
 
 ## Files on disk
@@ -20,7 +21,7 @@
 
 ## Failures and interruption
 - A failed file is skipped and listed at the end of the run, with its reason.
-- A user stop ends the current write cleanly. The sidecar stays, so the file resumes later.
+- Pause ends the current write cleanly. The sidecar stays, so the file resumes later.
 
 ## Interrupted-download scan
 - At start, after each run and on destination change, the app walks the destination for `*.tbdm` sidecars. A sidecar matches the active profile's library by torrent and file id when the path still agrees, else by relative path. Sidecars of another account are ignored; files already queued are left out.

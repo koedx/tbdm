@@ -34,6 +34,8 @@ data class RunState(
     val finished: Int = 0,
     /** Last line of status: what happened and why. */
     val message: String? = null,
+    /** The run was paused (by the user or Android); the queue and partial file wait for Resume. */
+    val paused: Boolean = false,
 ) {
     val fraction: Float get() = if (total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else 0f
 }
@@ -85,7 +87,9 @@ class DownloadRunner(private val downloader: FileDownloader) {
             }
         } catch (e: CancellationException) {
             withContext(NonCancellable) {
-                _state.update { it.copy(running = false, message = "Stopped. ${it.current?.path?.substringAfterLast('/') ?: "The partial file"} resumes next time.") }
+                _state.update {
+                    it.copy(running = false, paused = true, message = "Paused. ${it.current?.path?.substringAfterLast('/') ?: "The partial file"} resumes where it stopped.")
+                }
             }
             throw e
         } catch (e: Exception) {

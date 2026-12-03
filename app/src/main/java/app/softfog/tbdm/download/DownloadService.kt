@@ -29,7 +29,7 @@ import java.io.File
 /**
  * Keeps downloads running with the screen off or the app in the background: a foreground
  * service of type dataSync with an ongoing notification showing file i/N, %, speed and ETA
- * (spec 08-downloads.md, Engine). Stop ends the current write cleanly; the partial resumes.
+ * (spec 08-downloads.md, Engine). Pause ends the current write cleanly; the partial resumes.
  */
 class DownloadService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -39,12 +39,13 @@ class DownloadService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP) {
+        if (intent?.action == ACTION_PAUSE) {
             if (run?.isActive == true) run?.cancel() else stopSelf()
             return START_NOT_STICKY
         }
         if (run?.isActive == true) return START_NOT_STICKY
         createChannel()
+        getSystemService(NotificationManager::class.java).cancel(SUMMARY_ID)   // the Paused card, if shown
         ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(null), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
 
         val graph = (application as TbdmApp).graph
@@ -76,7 +77,8 @@ class DownloadService : Service() {
                 if (wake.isHeld) wake.release()
                 watcher?.cancel()
                 ServiceCompat.stopForeground(this@DownloadService, ServiceCompat.STOP_FOREGROUND_REMOVE)
-                showSummary(graph.downloads.state.value)
+                val s = graph.downloads.state.value
+                if (s.paused) showPaused(s) else showSummary(s)
                 stopSelf()
             }
         }
@@ -100,18 +102,41 @@ class DownloadService : Service() {
 
     private fun notification(s: RunState?): Notification {
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-        val stop = PendingIntent.getService(this, 1, Intent(this, DownloadService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE)
+        val pause = PendingIntent.getService(this, 1, Intent(this, DownloadService::class.java).setAction(ACTION_PAUSE), PendingIntent.FLAG_IMMUTABLE)
         val b = NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
+            .setShowWhen(false)
+            .setCategory(NotificationCompat.CATEGORY_PROGRESS)
             .setContentIntent(open)
-            .addAction(0, "Stop", stop)
+            .addAction(0, "Pause", pause)
         if (s?.current == null) return b.setContentTitle("TBxDM").setContentText(s?.message ?: "Starting downloads").setProgress(0, 0, true).build()
-        return b.setContentTitle("File ${s.index}/${s.count}: ${s.current.path.substringAfterLast('/')}")
-            .setContentText(progressLine(s))
+        val name = s.current.path.substringAfterLast('/')
+        // Collapsed: title carries file i/N and %; text carries speed and time left. Expanded: the name and sizes too.
+        return b.setContentTitle("File ${s.index}/${s.count} · ${(s.fraction * 100).toInt()}%")
+            .setContentText(speedEtaLine(s))
+            .setSubText(name)
+            .setStyle(NotificationCompat.BigTextStyle().bigText("$name\n${speedEtaLine(s)}\n${formatBytes(s.done)} of ${formatBytes(s.total)}"))
             .setProgress(1000, (s.fraction * 1000).toInt(), false)
             .build()
+    }
+
+    /** Shown after Pause: not ongoing, with a Resume button. The queue and the partial file are untouched. */
+    private fun showPaused(s: RunState) {
+        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val resume = PendingIntent.getForegroundService(this, 2, Intent(this, DownloadService::class.java), PendingIntent.FLAG_IMMUTABLE)
+        getSystemService(NotificationManager::class.java).notify(
+            SUMMARY_ID,
+            NotificationCompat.Builder(this, CHANNEL)
+                .setSmallIcon(R.drawable.ic_launcher_foreground)
+                .setContentTitle("Paused · file ${s.index}/${s.count} · ${(s.fraction * 100).toInt()}%")
+                .setContentText("${s.current?.path?.substringAfterLast('/') ?: "Downloads"}: tap Resume to continue")
+                .setContentIntent(open)
+                .addAction(0, "Resume", resume)
+                .setOnlyAlertOnce(true)
+                .build(),
+        )
     }
 
     private fun showSummary(s: RunState) {
@@ -132,16 +157,23 @@ class DownloadService : Service() {
         private const val CHANNEL = "downloads"
         private const val NOTIFICATION_ID = 1
         private const val SUMMARY_ID = 2
-        private const val ACTION_STOP = "app.softfog.tbdm.STOP"
+        private const val ACTION_PAUSE = "app.softfog.tbdm.PAUSE"
         /** Upper bound in case a run never ends; a run releases it as soon as it stops. */
         private const val WAKE_TIMEOUT_MS = 12 * 60 * 60 * 1000L
 
         fun start(context: Context) = ContextCompat.startForegroundService(context, Intent(context, DownloadService::class.java))
 
-        fun stop(context: Context) {
-            context.startService(Intent(context, DownloadService::class.java).setAction(ACTION_STOP))
+        fun pause(context: Context) {
+            context.startService(Intent(context, DownloadService::class.java).setAction(ACTION_PAUSE))
         }
     }
+}
+
+/** "1.2 MiB/s · 3 min left": the notification's text line (the title carries file i/N and %). */
+fun speedEtaLine(s: RunState): String {
+    val speed = if (s.bytesPerSecond > 0) "${formatBytes(s.bytesPerSecond)}/s" else "measuring speed"
+    val eta = s.etaSeconds?.let { formatDuration(it) + " left" } ?: "time left unknown"
+    return "$speed · $eta"
 }
 
 /** "42% · 1.2 MiB/s · 3 min left": shared by the notification and the queue screen. */
