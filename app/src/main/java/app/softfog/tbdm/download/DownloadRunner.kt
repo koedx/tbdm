@@ -107,36 +107,27 @@ class DownloadRunner(private val downloader: FileDownloader) {
             return FileResult.Failed("Couldn't get a download link: ${e.message}")
         }
         val meter = SpeedMeter()
+        var lastUi = 0L
         return downloader.download(url, target, sidecar, { done, total ->
             val speed = meter.sample(done)
-            _state.update {
-                it.copy(
-                    done = done, total = total, bytesPerSecond = speed,
-                    etaSeconds = if (speed > 0) (total - done) / speed else null,
-                    message = "Downloading file ${it.index}/${it.count}",
-                )
+            // The UI and notification need a calm 4 updates a second at most, not one per read.
+            val t = System.nanoTime()
+            if (done >= total || t - lastUi >= UI_INTERVAL_NS) {
+                lastUi = t
+                _state.update {
+                    it.copy(
+                        done = done, total = total, bytesPerSecond = speed,
+                        etaSeconds = if (speed > 0) roundedEta((total - done) / speed) else null,
+                        message = "Downloading file ${it.index}/${it.count}",
+                    )
+                }
             }
         }, restart)
     }
 
-    fun clearProblems() { _state.update { it.copy(problems = emptyList(), message = null, finished = 0) } }
-}
-
-/** Speed over the last few seconds, so ETA doesn't jump with every packet. */
-class SpeedMeter(private val now: () -> Long = System::nanoTime) {
-    private val samples = ArrayDeque<Pair<Long, Long>>()
-
-    fun sample(bytes: Long): Long {
-        val t = now()
-        samples.addLast(t to bytes)
-        while (samples.size > 2 && t - samples.first().first > WINDOW_NS) samples.removeFirst()
-        val (t0, b0) = samples.first()
-        val dt = t - t0
-        return if (dt < MIN_NS) 0 else (bytes - b0) * 1_000_000_000 / dt
-    }
-
     private companion object {
-        const val WINDOW_NS = 5_000_000_000L
-        const val MIN_NS = 500_000_000L
+        const val UI_INTERVAL_NS = 250_000_000L
     }
+
+    fun clearProblems() { _state.update { it.copy(problems = emptyList(), message = null, finished = 0) } }
 }

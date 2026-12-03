@@ -131,3 +131,8 @@ Supersedes: `~/dev/tbdm/apk/` in D-016 and the tbdm cache setting of 2026-12-01.
 What: Signing keys live in each project's folder, `~/dev/<proj>/keys/` (tbdm: `~/dev/tbdm/keys/tbdm-release.jks`), not in a shared `~/dev/keys/`.
 Why: User preference for project-level modularity (2026-12-02). With the `<proj>/repo/` layout the keys sit outside the git clone. Projects whose clone is the project folder itself must move to `<proj>/repo/` first.
 Supersedes: `~/dev/keys/` in D-015 and D-016.
+
+## D-027 · 2026-12-03
+What: Download speed is an exponentially weighted average of once-a-second samples (time constant about 8 s); ETA comes from it and is rounded; the run state updates at most every 250 ms.
+Why: The first version (a 5 s window sampled on every read, UI updated per read) made speed and ETA jump; the user found it frantic. A time-based EWMA at 1 Hz is the common approach for download clients: calm, yet it follows real changes within seconds.
+Supersedes: the 5 s window meter in the v0.3 runner.

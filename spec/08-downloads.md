@@ -4,6 +4,7 @@
 - OkHttp, with a single coroutine loop: take the next queue item, resolve its link (`requestdl`) right before its turn, stream it to disk, repeat. Strictly one file at a time.
 - Runs as a foreground service with type `dataSync` on every API level, holding a partial wake lock (capped at 12 h) while it runs. On Android 15+, if the system's 6 h `dataSync` limit ends the service, the run stops like a user stop and resumes on the next start. A user-initiated data transfer job for API 34+ is deferred (D-023).
 - The run re-reads the queue before each file, so queue edits during a run apply. Finished files leave the queue; anything else stays queued and is listed under "Need attention".
+- The speed shown is smoothed: bytes are sampled once a second into an exponentially weighted average (time constant about 8 s), and a stall decays it. ETA = bytes left / smoothed speed, rounded (seconds under a minute, 5 s steps under 10 minutes, then whole minutes). The in-app state updates at most 4 times a second and the notification once a second.
 - The ongoing notification and the in-app view show file i/N, %, speed and ETA. The tree shows a progress fill (`05-tree-ui.md`).
 - DownloadManager is not used: it runs its own queue and retries, gives coarse progress, and can't re-resolve expiring links.
 
