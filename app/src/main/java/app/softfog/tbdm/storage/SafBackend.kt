@@ -4,6 +4,7 @@ import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Environment
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
@@ -106,6 +107,13 @@ class SafBackend(private val resolver: ContentResolver, private val grant: Grant
 
         val primaryRoot: File get() = Environment.getExternalStorageDirectory()
 
+        /**
+         * Android 11+ with All files access writes removable volumes through plain paths
+         * (UNVERIFIED on the user's phone until the volumes check passes there).
+         */
+        fun directEverywhere(): Boolean =
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && Environment.isExternalStorageManager()
+
         /** Folders the user granted, from Android's persisted permissions; writable ones only. */
         fun grants(context: Context): List<GrantedFolder> =
             context.contentResolver.persistedUriPermissions
@@ -131,7 +139,7 @@ class SafBackend(private val resolver: ContentResolver, private val grant: Grant
 
         fun router(context: Context): StorageRouter {
             val app = context.applicationContext
-            return StorageRouter(primaryRoot, { grants(app) }, { SafBackend(app.contentResolver, it) })
+            return StorageRouter(primaryRoot, { grants(app) }, { SafBackend(app.contentResolver, it) }, ::directEverywhere)
         }
     }
 }

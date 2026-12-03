@@ -45,6 +45,12 @@ class StorageTest {
         assertSame(PlainBackend, router.backendFor(File("/storage/9999-0000/x")))
     }
 
+    @Test fun `with All files access the card is written directly even with a grant`() {
+        val saf = object : Backend by PlainBackend { override val label = "saf" }
+        val router = StorageRouter(primary, { listOf(card) }, { saf }, directEverywhere = { true })
+        assertSame(PlainBackend, router.backendFor(File("/storage/1234-ABCD/TV/Show/e1.mkv")))
+    }
+
     @Test fun `plain open never truncates and seeks to append`() {
         val f = tmp.newFile("a.bin")
         PlainBackend.open(f).use { it.write(ByteArray(10) { 1 }) }

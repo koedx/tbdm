@@ -196,3 +196,8 @@ Supersedes: the v0.4 and v0.5 phases in 00-index.md.
 What: The queue backup is one file per account, `.tbdm-queue-<account id>.json`, in the default destination. It is not written until the restore offer has been checked, and an empty list only after the session has seen jobs. The reconcile scan also runs right after files are queued. The download runner sets each job's state as it goes (downloading, completed, needs attention with the reason, paused on Pause) instead of removing finished files.
 Why: With several profiles a single `.tbdm-queue.json` would be overwritten by whichever profile wrote last. Writing an empty queue on a fresh install would erase the backup the restore offer needs.
 Supersedes: the single `.tbdm-queue.json` name in D-032.
+
+## D-040 · 2026-12-03
+What: With All files access (API 30+) every volume, the SD card included, is written directly through plain paths; SAF is used only without it (API 29, the tablet). Settings → Storage volumes shows the Android version and whether All files access is on, offers the storage permission when missing, checks direct writes on every volume and, where a folder is granted, writes through it too. The build order shifts by one: destinations in 0.4.2, the dashboard in 0.4.3.
+Why: The user will use SD card downloads mainly from an Android 11 phone, and the app must still work on the Score 7T (2026-12-03). On Android 11 All files access covers shared storage on removable volumes, so direct writes are faster and simpler than SAF there (UNVERIFIED until the check passes on the phone); Android 10 has no All files access, so the tablet keeps SAF.
+Supersedes: SAF as the only way to write an SD card in D-031; the version numbers in D-038.

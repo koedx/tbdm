@@ -85,17 +85,20 @@ fun Backend.writeAtomically(file: File, text: String) {
 }
 
 /**
- * Picks the back end for a path: removable volumes go through a granted SAF folder when one
- * covers the path; everything else is written directly.
+ * Picks the back end for a path (D-040). With All files access (Android 11+) every volume,
+ * the SD card included, is written directly. Otherwise (Android 10) the primary volume is
+ * written directly and other volumes through the closest granted SAF folder.
  */
 class StorageRouter(
     /** Root of the primary shared storage, for example /storage/emulated/0. */
     private val primaryRoot: File,
     private val grants: () -> List<GrantedFolder>,
     private val saf: (GrantedFolder) -> Backend,
+    /** True when the app may write every volume through plain paths (All files access). */
+    private val directEverywhere: () -> Boolean = { false },
 ) {
     fun backendFor(file: File): Backend {
-        if (file.isUnder(primaryRoot)) return PlainBackend
+        if (file.isUnder(primaryRoot) || directEverywhere()) return PlainBackend
         val grant = grants().filter { file.isUnder(it.root) }.maxByOrNull { it.root.path.length }
         return grant?.let(saf) ?: PlainBackend
     }

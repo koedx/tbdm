@@ -30,6 +30,7 @@ TBxDM is the Android successor to tbx (fish function + Python Textual TUI). It b
 - v0.3: download engine, resume, sidecars, interrupted-download scan, preflight, progress fill in the tree.
 - v0.3.5: volume interface (plain files and SAF), Settings → Storage volumes check.
 - v0.4.0: cache schema 3 (job state, bytes on disk, destination rules), jobs that stay until removed, reconcile scan, folder progress, queue backup.
-- v0.4.1: destination rules, picker, info panel fields, moving files.
-- v0.4.2: Library | Queue dashboard, command bar, long press, swipe, drag, speed cap.
+- v0.4.1: direct SD card writes with All files access on API 30+ (D-040).
+- v0.4.2: destination rules, picker, info panel fields, moving files.
+- v0.4.3: Library | Queue dashboard, command bar, long press, swipe, drag, speed cap.
 - v0.5: add and delete torrents, accounts in Settings; then polish.

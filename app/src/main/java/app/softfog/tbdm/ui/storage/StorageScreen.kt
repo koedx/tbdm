@@ -1,7 +1,9 @@
 package app.softfog.tbdm.ui.storage
 
+import android.Manifest
 import android.content.Context
 import android.net.Uri
+import android.os.Build
 import android.os.Environment
 import android.os.storage.StorageManager
 import android.os.storage.StorageVolume
@@ -38,6 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import app.softfog.tbdm.download.StorageAccess
 import app.softfog.tbdm.download.formatBytes
 import app.softfog.tbdm.storage.CheckStep
 import app.softfog.tbdm.storage.GrantedFolder
@@ -67,8 +70,9 @@ private fun volumes(context: Context): List<VolumeInfo> {
     val sm = context.getSystemService(StorageManager::class.java)
     val grants = SafBackend.grants(context)
     return sm.storageVolumes.filter { it.state == Environment.MEDIA_MOUNTED || it.state == Environment.MEDIA_MOUNTED_READ_ONLY }.map { v ->
-        // API 29 has no StorageVolume.directory; the external storage provider uses the same layout.
-        val root = if (v.isPrimary) Environment.getExternalStorageDirectory() else File("/storage/${v.uuid}")
+        // API 29 has no StorageVolume.directory; there the external storage provider's layout is used.
+        val root = (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) v.directory else null)
+            ?: if (v.isPrimary) Environment.getExternalStorageDirectory() else File("/storage/${v.uuid}")
         VolumeInfo(v.getDescription(context), root, v.isRemovable, v, grants.filter { it.root.isUnder(root) })
     }
 }
@@ -86,6 +90,7 @@ fun StorageScreen(defaultDestination: String, onBack: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(reload) { list = withContext(Dispatchers.IO) { volumes(context) } }
+    val direct = SafBackend.directEverywhere()
 
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         val tree: Uri? = r.data?.data
@@ -98,16 +103,30 @@ fun StorageScreen(defaultDestination: String, onBack: () -> Unit) {
         reload++
     }
 
+    /**
+     * Checks direct writes always, and writes through the granted folder too when there is one,
+     * so each device shows which way works (D-040).
+     */
+    val askLegacy = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { reload++ }
+    val askAllFiles = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { reload++ }
+
     fun check(v: VolumeInfo) {
         val folder = v.checkFolder(File(defaultDestination))
-        val backend = if (v.removable) v.grants.firstOrNull()?.let { SafBackend(context.contentResolver, it) } ?: PlainBackend else PlainBackend
+        val backends = buildList {
+            add(PlainBackend)
+            if (v.removable) v.grants.firstOrNull()?.let { add(SafBackend(context.contentResolver, it)) }
+        }
         running = v.root.path
         scope.launch {
             val steps = withContext(Dispatchers.IO) {
-                if (!folder.isDirectory) runCatching { backend.mkdirs(folder) }
-                VolumeCheck.run(folder, backend)
+                backends.flatMap { backend ->
+                    if (!folder.isDirectory) runCatching { backend.mkdirs(folder) }
+                    listOf(CheckStep("Back end", true, "${folder.path}, ${backend.label}")) + VolumeCheck.run(folder, backend)
+                }
             }
-            results[v.root.path] = listOf(CheckStep("Folder", true, "${folder.path}, ${backend.label}")) + steps
+            results[v.root.path] = listOf(
+                CheckStep("Device", true, "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}), All files access: ${if (SafBackend.directEverywhere()) "on" else "off"}"),
+            ) + steps
             running = null
         }
     }
@@ -126,10 +145,22 @@ fun StorageScreen(defaultDestination: String, onBack: () -> Unit) {
         ) {
             item {
                 Text(
-                    "Internal storage is written directly. An SD card is written through a folder you grant with Android's folder picker. " +
+                    "Internal storage is written directly. On Android 11 and later, All files access lets the app write an SD card directly too; " +
+                        "on Android 10 the card is written through a folder you grant with Android's folder picker. " +
                         "Check writes, appends, reads back and deletes a small test file, to prove downloads will work there.",
                     style = MaterialTheme.typography.bodyMedium,
                 )
+            }
+            if (!StorageAccess.granted(context)) {
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("The app doesn't have storage access yet, so direct writes will fail.", color = MaterialTheme.colorScheme.error)
+                        Button(onClick = {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) askAllFiles.launch(StorageAccess.allFilesAccessIntent(context))
+                            else askLegacy.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                        }) { Text(if (StorageAccess.usesRuntimePermission) "Allow storage access" else "Allow All files access") }
+                    }
+                }
             }
             error?.let { e -> item { Text(e, color = MaterialTheme.colorScheme.error) } }
             items(list, key = { it.root.path }) { v ->
@@ -145,7 +176,8 @@ fun StorageScreen(defaultDestination: String, onBack: () -> Unit) {
                         Text(
                             when {
                                 !v.removable -> "Writes: direct"
-                                v.grants.isEmpty() -> "Writes: needs a granted folder"
+                                direct -> "Writes: direct (All files access, Android 11+)"
+                                v.grants.isEmpty() -> "Writes: needs a granted folder (Android 10)"
                                 else -> "Writes: through granted folder"
                             },
                             style = MaterialTheme.typography.bodySmall,
@@ -157,7 +189,8 @@ fun StorageScreen(defaultDestination: String, onBack: () -> Unit) {
                             }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (v.removable) {
+                            // A grant is needed only without All files access (Android 10); it can still be checked.
+                            if (v.removable && (!direct || v.grants.isNotEmpty())) {
                                 OutlinedButton(onClick = { pick.launch(v.volume.createOpenDocumentTreeIntent()) }) {
                                     Text(if (v.grants.isEmpty()) "Grant folder…" else "Grant another…")
                                 }
