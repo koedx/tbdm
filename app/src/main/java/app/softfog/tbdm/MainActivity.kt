@@ -50,6 +50,7 @@ class MainActivity : ComponentActivity() {
                                     graph.library(p),
                                     graph.downloads,
                                     graph.profiles.destination,
+                                    graph.storage,
                                 )
                             }
                         })

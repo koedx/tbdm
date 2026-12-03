@@ -43,6 +43,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.softfog.tbdm.AppInfo
+import app.softfog.tbdm.data.JobState
 import app.softfog.tbdm.data.Profile
 import app.softfog.tbdm.download.formatBytes
 import java.time.Instant
@@ -68,7 +69,7 @@ fun LibraryScreen(vm: LibraryViewModel, profile: Profile, destination: String, o
     val queue by vm.queue.collectAsStateWithLifecycle()
     val interrupted by vm.interrupted.collectAsStateWithLifecycle()
     val run by vm.run.collectAsStateWithLifecycle()
-    val progressKeys by vm.progressKeys.collectAsStateWithLifecycle()
+    val restore by vm.restore.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     val startDownloads = rememberDownloadStarter(vm, snackbar)
     LaunchedEffect(vm) { vm.messages.collect { snackbar.showSnackbar(it) } }
@@ -115,6 +116,20 @@ fun LibraryScreen(vm: LibraryViewModel, profile: Profile, destination: String, o
                         style = MaterialTheme.typography.labelMedium,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                     )
+                }
+                // Jobs from the queue backup when this profile's queue is empty (D-032).
+                restore?.let { b ->
+                    Surface(color = MaterialTheme.colorScheme.tertiaryContainer, modifier = Modifier.fillMaxWidth()) {
+                        Row(Modifier.padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                "Queue backup from ${b.writtenAt}: ${b.jobs.size} job(s)",
+                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                modifier = Modifier.weight(1f),
+                            )
+                            TextButton(onClick = vm::dismissRestore) { Text("Not now") }
+                            TextButton(onClick = vm::restoreJobs) { Text("Restore") }
+                        }
+                    }
                 }
                 // Partial files found on disk (spec 08-downloads.md); never resumed without asking.
                 if (interrupted.items.isNotEmpty()) {
@@ -186,13 +201,14 @@ fun LibraryScreen(vm: LibraryViewModel, profile: Profile, destination: String, o
                             onTap = { vm.tap(row.node) },
                             onLongPress = { vm.expandAllBelow(row.node) },
                             onMark = { vm.toggleMark(row) },
-                            fill = if (row.node.key in progressKeys) run.fraction else null,
+                            fill = row.progress,
                         )
                     }
                 }
             }
         }
     }
+    RemoveJobsDialog(vm)
 }
 
 /**
@@ -204,12 +220,13 @@ fun LibraryScreen(vm: LibraryViewModel, profile: Profile, destination: String, o
 private fun TreeLine(row: TreeRow, focused: Boolean, onTap: () -> Unit, onLongPress: () -> Unit, onMark: () -> Unit, fill: Float? = null) {
     val node = row.node
     val fillColor = MaterialTheme.colorScheme.primary.copy(alpha = if (node is Node.File) 0.24f else 0.12f)
+    val doneColor = MaterialTheme.colorScheme.tertiary
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
             .background(if (focused) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface)
-            // Download progress as a fill behind the row (D-011): the current file, lighter on its folders.
+            // Progress of the queued files as a fill behind the row (D-035), lighter on folders.
             .then(if (fill != null) Modifier.drawBehind { drawRect(fillColor, size = size.copy(width = size.width * fill)) } else Modifier)
             .combinedClickable(onClick = onTap, onLongClick = onLongPress)
             .padding(start = (row.depth * 20).dp, end = 16.dp),
@@ -230,7 +247,10 @@ private fun TreeLine(row: TreeRow, focused: Boolean, onTap: () -> Unit, onLongPr
                 node.name,
                 style = if (node is Node.Torrent) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyMedium,
             )
-            Text(secondLine(node), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(secondLine(node) + jobLine(row), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (row.job?.state == JobState.Completed || (row.progress == 1f && node !is Node.File)) {
+            Text("✓", color = doneColor, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp))
         }
     }
 }
@@ -255,6 +275,19 @@ private fun infoLine(node: Node): String = when (node) {
     is Node.Torrent -> "${node.fileCount} files · ${formatBytes(node.size)} · added ${node.createdAt?.let(::formatDate) ?: "unknown"}" +
         (node.cachedAt?.let { " · first cached by TorBox ${formatDate(it)}" } ?: "")
     else -> secondLine(node)
+}
+
+/** Progress as text, so it never depends on colour alone: "· 45% · paused" or "· 30% of 4.2 GiB queued". */
+private fun jobLine(row: TreeRow): String {
+    val p = row.progress ?: return ""
+    val pct = (p * 100).toInt()
+    val job = row.job
+    return when {
+        job == null -> " · $pct% of ${formatBytes(row.queuedSize)} queued"
+        job.state == JobState.Completed -> " · completed"
+        job.state == JobState.Queued && job.bytes == 0L -> " · queued"
+        else -> " · $pct% · ${job.state.label}"
+    }
 }
 
 private fun secondLine(node: Node): String = when (node) {

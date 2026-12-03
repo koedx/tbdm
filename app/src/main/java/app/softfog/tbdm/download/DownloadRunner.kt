@@ -2,6 +2,7 @@ package app.softfog.tbdm.download
 
 import app.softfog.tbdm.api.Redact
 import app.softfog.tbdm.api.TorBoxException
+import app.softfog.tbdm.data.JobState
 import app.softfog.tbdm.data.LibraryRepository
 import app.softfog.tbdm.data.QueueItemEntity
 import kotlinx.coroutines.CancellationException
@@ -43,8 +44,9 @@ data class RunState(
 /**
  * Downloads the queue strictly one file at a time, in queue order (spec 08-downloads.md).
  * The queue is re-read before each file, so edits made during a run apply. Each link is
- * resolved right before its file. Finished files leave the queue; files that fail stay
- * queued and are listed at the end.
+ * resolved right before its file. Every job stays in the queue (D-033): finished files become
+ * Completed, files that fail are marked "needs attention" with the reason and are listed at
+ * the end; the next run tries them again.
  */
 class DownloadRunner(private val downloader: FileDownloader) {
 
@@ -61,19 +63,22 @@ class DownloadRunner(private val downloader: FileDownloader) {
         _state.value = RunState(running = true, message = "Starting")
         try {
             while (true) {
-                val queue = repo.queueNow()
+                val queue = repo.queueNow().filter { it.job.pending }
                 val item = queue.firstOrNull { (it.torrentId to it.fileId) !in attempted } ?: break
                 val key = item.torrentId to item.fileId
                 attempted += key
                 val index = attempted.size
                 val count = index + queue.count { (it.torrentId to it.fileId) !in attempted }
+                val target = File(destination, item.path)
+                repo.setJob(item.torrentId, item.fileId, JobState.Downloading, bytes = target.length())
                 _state.update { it.copy(index = index, count = count, current = item, done = 0, total = item.size, bytesPerSecond = 0, etaSeconds = null, message = "Resolving link for file $index/$count") }
 
                 val result = runOne(repo, destination, item, restart = synchronized(this) { restart.remove(key) })
                 if (result is FileResult.Done || result is FileResult.AlreadyComplete) {
-                    repo.dequeue(setOf(key))
+                    repo.setJob(item.torrentId, item.fileId, JobState.Completed, bytes = item.size)
                     _state.update { it.copy(finished = it.finished + 1, message = "${item.path.substringAfterLast('/')}: ${result.message}") }
                 } else {
+                    repo.setJob(item.torrentId, item.fileId, JobState.NeedsAttention, result.message, target.length())
                     _state.update { it.copy(problems = it.problems + ItemOutcome(item.torrentId, item.fileId, item.path, result), message = "${item.path.substringAfterLast('/')}: ${result.message}") }
                     // Out of space: later files would fail the same way (spec 08-downloads.md, Preflight).
                     if (result is FileResult.NoSpace) break
@@ -87,6 +92,9 @@ class DownloadRunner(private val downloader: FileDownloader) {
             }
         } catch (e: CancellationException) {
             withContext(NonCancellable) {
+                _state.value.current?.let { c ->
+                    runCatching { repo.setJob(c.torrentId, c.fileId, JobState.Paused, bytes = File(destination, c.path).length()) }
+                }
                 _state.update {
                     it.copy(running = false, paused = true, message = "Paused. ${it.current?.path?.substringAfterLast('/') ?: "The partial file"} resumes where it stopped.")
                 }
@@ -94,6 +102,9 @@ class DownloadRunner(private val downloader: FileDownloader) {
             throw e
         } catch (e: Exception) {
             // Never silent: an unexpected error ends the run with its reason; partials stay resumable.
+            _state.value.current?.let { c ->
+                runCatching { repo.setJob(c.torrentId, c.fileId, JobState.NeedsAttention, "Stopped by an error: ${Redact.text(e.message ?: e.javaClass.simpleName)}", File(destination, c.path).length()) }
+            }
             _state.update { it.copy(running = false, current = null, message = "Stopped by an error: ${Redact.text(e.message ?: e.javaClass.simpleName)}. Partial files resume next time.") }
         }
     }

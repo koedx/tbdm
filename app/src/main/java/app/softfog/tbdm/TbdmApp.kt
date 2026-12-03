@@ -42,5 +42,8 @@ class AppGraph(app: Application) {
     fun library(profile: Profile) = LibraryRepository(context, profile, profiles, http)
 
     /** The one download queue runner (strictly one file at a time, app-wide). */
-    val downloads = DownloadRunner(FileDownloader(http, SafBackend.router(context)))
+    /** Picks how each path is written: directly, or through a granted SD card folder (D-031). */
+    val storage = SafBackend.router(context)
+
+    val downloads = DownloadRunner(FileDownloader(http, storage))
 }

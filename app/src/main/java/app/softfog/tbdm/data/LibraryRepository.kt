@@ -63,6 +63,10 @@ class LibraryRepository(
     suspend fun dequeue(keys: Set<Pair<Long, Long>>) = dao.dequeue(keys)
     suspend fun moveTo(torrentId: Long, fileId: Long, position: Int) = dao.moveTo(torrentId, fileId, position)
 
+    /** Records a job's state (D-033); [bytes] null keeps the stored bytes on disk. */
+    suspend fun setJob(torrentId: Long, fileId: Long, state: JobState, reason: String? = null, bytes: Long? = null) =
+        dao.setJob(torrentId, fileId, state.name, reason, bytes, java.time.Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS).toString())
+
     suspend fun queueNow(): List<QueueItemEntity> = dao.queueNow()
     suspend fun fileByPath(path: String): FileEntity? = dao.fileByPath(path)
     suspend fun file(torrentId: Long, fileId: Long): FileEntity? = dao.file(torrentId, fileId)

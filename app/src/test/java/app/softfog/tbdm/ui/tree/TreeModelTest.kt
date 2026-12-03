@@ -89,4 +89,23 @@ class TreeModelTest {
         assertEquals(Mark.None, rows.getValue("Extra").state)
         assertEquals(listOf("notes.txt", "E2.srt", "E2.mkv", "E10.mkv"), TreeBuilder.filesUnder(show).map { it.name })
     }
+
+    @Test fun `folder progress counts only queued files`() {
+        val roots = TreeBuilder.build(torrents, files, RootOrder.Alpha)
+        val show = roots.first { it.id == 1L }
+        // E10 (10 B) fully on disk, E2.srt (1 B) not started; E2.mkv and notes.txt not queued.
+        val jobs = mapOf(
+            "f1:0" to JobProgress(10, 10, app.softfog.tbdm.data.JobState.Completed),
+            "f1:2" to JobProgress(0, 1, app.softfog.tbdm.data.JobState.Queued),
+        )
+        val rows = TreeBuilder.flatten(roots, TreeBuilder.allBelow(show), setOf("f1:0", "f1:2"), jobs).associateBy { it.node.name }
+        val top = rows.getValue("Show S01")
+        assertEquals(11L, top.queuedSize)
+        assertEquals(10L, top.queuedDone)
+        assertEquals(10f / 11f, top.progress!!, 1e-6f)
+        assertEquals(0f, rows.getValue("Subs").progress!!, 0f)
+        assertEquals(null, rows.getValue("Extra").progress)
+        assertEquals(null, rows.getValue("E2.mkv").job)
+        assertEquals(1f, rows.getValue("E10.mkv").progress!!, 0f)
+    }
 }

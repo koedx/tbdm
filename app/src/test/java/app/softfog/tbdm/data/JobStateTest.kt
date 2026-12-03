@@ -1,0 +1,61 @@
+package app.softfog.tbdm.data
+
+import app.softfog.tbdm.download.QueueBackup
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class JobStateTest {
+    private val size = 1000L
+    private fun disk(exists: Boolean, length: Long = 0, sidecar: Boolean = false) = DiskFacts(exists, length, sidecar)
+
+    @Test fun `complete file without sidecar becomes Completed`() {
+        assertEquals(JobUpdate(JobState.Completed, null, size), reconcile(JobState.Queued, null, 0, size, disk(true, size), "p"))
+        assertNull(reconcile(JobState.Completed, null, size, size, disk(true, size), "p"))
+    }
+
+    @Test fun `a crash during download leaves a paused job`() {
+        assertEquals(JobUpdate(JobState.Paused, null, 400), reconcile(JobState.Downloading, null, 100, size, disk(true, 400, sidecar = true), "p"))
+    }
+
+    @Test fun `interrupted partial queued again counts as paused with its bytes`() {
+        assertEquals(JobUpdate(JobState.Paused, null, 400), reconcile(JobState.Queued, null, 0, size, disk(true, 400, sidecar = true), "p"))
+    }
+
+    @Test fun `needs attention keeps its reason while the partial grows`() {
+        assertEquals(JobUpdate(JobState.NeedsAttention, "why", 500), reconcile(JobState.NeedsAttention, "why", 400, size, disk(true, 500, sidecar = true), "p"))
+    }
+
+    @Test fun `missing finished file needs attention and says so`() {
+        val u = reconcile(JobState.Completed, null, size, size, disk(false), "/x/p")!!
+        assertEquals(JobState.NeedsAttention, u.state)
+        assertTrue(u.reason!!.contains("missing from /x/p"))
+        assertEquals(0L, u.bytes)
+    }
+
+    @Test fun `foreign file of another size is flagged`() {
+        val u = reconcile(JobState.Queued, null, 0, size, disk(true, 5), "/x/p")!!
+        assertEquals(JobState.NeedsAttention, u.state)
+        assertTrue(u.reason!!.contains("different file"))
+    }
+
+    @Test fun `queued job with nothing on disk is unchanged`() {
+        assertNull(reconcile(JobState.Queued, null, 0, size, disk(false), "p"))
+    }
+
+    @Test fun `pending excludes completed and skipped`() {
+        assertEquals(listOf(JobState.Queued, JobState.Downloading, JobState.Paused, JobState.NeedsAttention), JobState.entries.filter { it.pending })
+        assertEquals(JobState.Queued, JobState.of("nonsense"))
+        assertEquals(JobState.NeedsAttention, JobState.of("NeedsAttention"))
+    }
+
+    @Test fun `queue backup round-trips and ignores unknown fields`() {
+        val b = QueueBackup(accountId = 7, writtenAt = "2026-12-03T12:00:00Z", jobs = listOf(QueueBackup.Job(1, 2, "T/a.mkv", 10, "Paused", null)))
+        assertEquals(b, QueueBackup.decode(b.encode()))
+        val extra = b.encode().replaceFirst("{", "{\"future\": 1,")
+        assertEquals(b, QueueBackup.decode(extra))
+        assertNull(QueueBackup.decode("not json"))
+        assertEquals(".tbdm-queue-7.json", QueueBackup.fileName(7))
+    }
+}

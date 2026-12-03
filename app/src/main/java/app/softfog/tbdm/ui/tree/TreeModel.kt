@@ -73,7 +73,25 @@ val Node.children: List<Node>
  * One visible line of the tree. [marked] of [total] files below it (counting only visible
  * files while filtering) drive the tri-state checkbox.
  */
-data class TreeRow(val node: Node, val depth: Int, val expanded: Boolean, val marked: Int = 0, val total: Int = 0) {
+/** A queued file's progress: bytes on disk (live for the current file) and its state. */
+data class JobProgress(val bytes: Long, val size: Long, val state: app.softfog.tbdm.data.JobState)
+
+data class TreeRow(
+    val node: Node,
+    val depth: Int,
+    val expanded: Boolean,
+    val marked: Int = 0,
+    val total: Int = 0,
+    /** Total size of the queued files at or below this row. */
+    val queuedSize: Long = 0,
+    /** Bytes on disk of those queued files. */
+    val queuedDone: Long = 0,
+    /** The job of a queued file row; null for folders and unqueued files. */
+    val job: JobProgress? = null,
+) {
+    /** Progress of the queued files below (D-035); null when nothing below is queued. */
+    val progress: Float? get() = if (queuedSize > 0) (queuedDone.toDouble() / queuedSize).toFloat().coerceIn(0f, 1f) else null
+
     val state: Mark get() = when {
         total == 0 || marked == 0 -> Mark.None
         marked == total -> Mark.All
@@ -96,13 +114,27 @@ object TreeBuilder {
 
     /**
      * Lines to draw: roots, plus the children of every expanded node, depth-first, each with
-     * its marked/total file counts. [expanded] null means everything is expanded (filtering).
+     * its marked/total file counts and the progress of its queued files ([jobs], by file key).
+     * [expanded] null means everything is expanded (filtering).
      */
-    fun flatten(roots: List<Node>, expanded: Set<String>?, marked: Set<String> = emptySet()): List<TreeRow> {
-        val counts = HashMap<String, IntArray>()
-        fun count(node: Node): IntArray = when (node) {
-            is Node.File -> intArrayOf(if (node.key in marked) 1 else 0, 1)
-            else -> node.children.fold(intArrayOf(0, 0)) { acc, child -> val c = count(child); acc[0] += c[0]; acc[1] += c[1]; acc }
+    fun flatten(
+        roots: List<Node>,
+        expanded: Set<String>?,
+        marked: Set<String> = emptySet(),
+        jobs: Map<String, JobProgress> = emptyMap(),
+    ): List<TreeRow> {
+        class Count(var marked: Int = 0, var total: Int = 0, var queuedSize: Long = 0, var queuedDone: Long = 0)
+        val counts = HashMap<String, Count>()
+        fun count(node: Node): Count = when (node) {
+            is Node.File -> {
+                val j = jobs[node.key]
+                Count(if (node.key in marked) 1 else 0, 1, j?.size ?: 0, j?.let { it.bytes.coerceIn(0, it.size) } ?: 0)
+            }
+            else -> node.children.fold(Count()) { acc, child ->
+                val c = count(child)
+                acc.marked += c.marked; acc.total += c.total; acc.queuedSize += c.queuedSize; acc.queuedDone += c.queuedDone
+                acc
+            }
         }.also { counts[node.key] = it }
         roots.forEach { count(it) }
 
@@ -110,7 +142,7 @@ object TreeBuilder {
         fun walk(node: Node, depth: Int) {
             val open = node !is Node.File && (expanded == null || node.key in expanded)
             val c = counts.getValue(node.key)
-            out += TreeRow(node, depth, open, c[0], c[1])
+            out += TreeRow(node, depth, open, c.marked, c.total, c.queuedSize, c.queuedDone, if (node is Node.File) jobs[node.key] else null)
             if (open) node.children.forEach { walk(it, depth + 1) }
         }
         roots.forEach { walk(it, 0) }

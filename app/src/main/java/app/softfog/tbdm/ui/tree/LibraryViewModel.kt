@@ -9,6 +9,17 @@ import app.softfog.tbdm.download.ItemOutcome
 import app.softfog.tbdm.download.RunState
 import app.softfog.tbdm.download.Sidecar
 import app.softfog.tbdm.download.StorageAccess
+import app.softfog.tbdm.download.QueueBackup
+import app.softfog.tbdm.data.DiskFacts
+import app.softfog.tbdm.data.JobState
+import app.softfog.tbdm.data.reconcile
+import app.softfog.tbdm.storage.StorageRouter
+import app.softfog.tbdm.storage.writeAtomically
+import kotlinx.coroutines.flow.sample
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.onStart
+import java.time.Instant
+import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.Flow
 import app.softfog.tbdm.data.ProfileStore
@@ -52,6 +63,9 @@ data class Preflight(val need: Long, val free: Long?) {
 /** Interrupted downloads found on disk: [items] can be queued, [unknown] aren't in this library. */
 data class Interrupted(val items: List<QueueItemEntity> = emptyList(), val unknown: Int = 0)
 
+/** A removal waiting for the user's OK (D-033): how many jobs, how many partly or fully downloaded. */
+data class RemoveAsk(val keys: Set<Pair<Long, Long>>, val partial: Int, val completed: Int, val title: String)
+
 /** Refresh progress shown under the top app bar while a refresh runs. */
 sealed interface RefreshState {
     data object Idle : RefreshState
@@ -62,7 +76,8 @@ sealed interface RefreshState {
 class LibraryViewModel(
     private val repo: LibraryRepository,
     private val downloads: DownloadRunner,
-    destinationFlow: Flow<String>,
+    private val destinationFlow: Flow<String>,
+    private val storage: StorageRouter = StorageRouter.plain,
 ) : ViewModel() {
 
     /** Download folder (spec 09-storage.md). */
@@ -79,7 +94,7 @@ class LibraryViewModel(
     suspend fun preflight(): Preflight = withContext(Dispatchers.IO) {
         val dest = File(destination.value)
         var need = 0L
-        for (item in repo.queueNow()) {
+        for (item in repo.queueNow().filter { it.job.pending }) {
             val target = File(dest, item.path)
             need += when {
                 !target.exists() -> item.size
@@ -153,9 +168,23 @@ class LibraryViewModel(
 
     private val markedKeys = queue.map { q -> q.mapTo(HashSet()) { "f${it.torrentId}:${it.fileId}" } as Set<String> }
 
+    /**
+     * Each queued file's progress, by tree key: bytes on disk from the database, live bytes for
+     * the file downloading now. The live part is sampled once a second so the tree stays calm.
+     */
+    @OptIn(FlowPreview::class)
+    private val jobs: Flow<Map<String, JobProgress>> =
+        combine(queue, run.sample(1_000).onStart { emit(run.value) }) { q, r ->
+            val cur = r.current?.takeIf { r.running }
+            q.associate { item ->
+                val live = cur != null && cur.torrentId == item.torrentId && cur.fileId == item.fileId
+                "f${item.torrentId}:${item.fileId}" to JobProgress(if (live) r.done else item.bytesOnDisk, item.size, if (live) JobState.Downloading else item.job)
+            }
+        }
+
     /** Visible lines; null until the cache has loaded. Filtering shows everything expanded. */
     val rows: StateFlow<List<TreeRow>?> =
-        combine(shown, expanded, markedKeys) { s, e, m -> s?.let { TreeBuilder.flatten(it.roots, if (it.filtering) null else e, m) } }
+        combine(shown, expanded, markedKeys, jobs) { s, e, m, j -> s?.let { TreeBuilder.flatten(it.roots, if (it.filtering) null else e, m, j) } }
             .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /** "N matches" while filtering, else null. */
@@ -170,16 +199,43 @@ class LibraryViewModel(
         val files = TreeBuilder.filesUnder(row.node)
         viewModelScope.launch {
             if (row.state == Mark.All) {
-                repo.dequeue(files.mapTo(HashSet()) { it.torrentId to it.fileId })
+                askRemove(files.mapTo(HashSet()) { it.torrentId to it.fileId }, row.node.name)
             } else {
                 repo.enqueue(files.map { QueueItemEntity(it.torrentId, it.fileId, 0, it.path, it.size) })
+                // Files already (partly) on disk show their real state right away.
+                if (!run.value.running) reconcileJobs(File(destination.value))
             }
         }
     }
 
-    fun removeFromQueue(item: QueueItemEntity) {
-        viewModelScope.launch { repo.dequeue(setOf(item.torrentId to item.fileId)) }
+    /** Asks before removing [item] from the queue (D-033). */
+    fun removeFromQueue(item: QueueItemEntity) = askRemove(setOf(item.torrentId to item.fileId), item.path.substringAfterLast('/'))
+
+    /** Asks before removing every completed job; their files stay on disk. */
+    fun removeCompleted() =
+        askRemove(queue.value.filter { it.job == JobState.Completed }.mapTo(HashSet()) { it.torrentId to it.fileId }, "completed jobs")
+
+    private val _removeAsk = MutableStateFlow<RemoveAsk?>(null)
+    val removeAsk: StateFlow<RemoveAsk?> = _removeAsk.asStateFlow()
+
+    private fun askRemove(keys: Set<Pair<Long, Long>>, what: String) {
+        val jobs = queue.value.filter { (it.torrentId to it.fileId) in keys }
+        if (jobs.isEmpty()) return
+        _removeAsk.value = RemoveAsk(
+            keys,
+            partial = jobs.count { it.job != JobState.Completed && it.bytesOnDisk > 0 },
+            completed = jobs.count { it.job == JobState.Completed },
+            title = if (jobs.size == 1) "Remove ${jobs.first().path.substringAfterLast('/')} from the queue?" else "Remove ${jobs.size} jobs ($what) from the queue?",
+        )
     }
+
+    fun confirmRemove() {
+        val ask = _removeAsk.value ?: return
+        _removeAsk.value = null
+        viewModelScope.launch { repo.dequeue(ask.keys) }
+    }
+
+    fun cancelRemove() { _removeAsk.value = null }
 
     /**
      * Moves [item] to [input] (1-based). Bad or out-of-range input warns and clamps to the
@@ -262,21 +318,6 @@ class LibraryViewModel(
         }
     }
 
-    /** Rows to fill with the current file's progress: the file and every folder above it. */
-    val progressKeys: StateFlow<Set<String>> =
-        combine(roots, run.map { it.current?.let { c -> c.torrentId to c.fileId } }.distinctUntilChanged()) { r, cur ->
-            if (r == null || cur == null) emptySet() else pathTo(r, "f${cur.first}:${cur.second}")
-        }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
-
-    private fun pathTo(roots: List<Node>, key: String): Set<String> {
-        for (n in roots) {
-            if (n.key == key) return setOf(key)
-            val below = pathTo(n.children, key)
-            if (below.isNotEmpty()) return below + n.key
-        }
-        return emptySet()
-    }
-
     /**
      * Interrupted downloads (spec 08-downloads.md, Interrupted-download scan): `*.tbdm`
      * sidecars under the destination whose file is in this account's library and not queued.
@@ -288,7 +329,90 @@ class LibraryViewModel(
     init {
         viewModelScope.launch {
             combine(destination, run.map { it.running }.distinctUntilChanged()) { d, r -> d to r }
-                .collectLatest { (dest, running) -> if (!running) _interrupted.value = scanInterrupted(File(dest)) }
+                .collectLatest { (dest, running) ->
+                    if (!running) {
+                        reconcileJobs(File(dest))
+                        _interrupted.value = scanInterrupted(File(dest))
+                    }
+                }
+        }
+        viewModelScope.launch { offerRestore() }
+        viewModelScope.launch { backupQueue() }
+    }
+
+    /**
+     * Reconcile scan (spec 08-downloads.md, Job state and restore): each job's state and bytes
+     * on disk from its file and sidecar, through plain paths. Only while no run is active.
+     */
+    private suspend fun reconcileJobs(dest: File) = withContext(Dispatchers.IO) {
+        for (item in repo.queueNow()) {
+            val target = File(dest, item.path)
+            val disk = DiskFacts(target.isFile, if (target.isFile) target.length() else 0, Sidecar.fileFor(target).exists() || Sidecar.tmpFor(target).exists())
+            val next = reconcile(item.job, item.reason, item.bytesOnDisk, item.size, disk, target.path) ?: continue
+            repo.setJob(item.torrentId, item.fileId, next.state, next.reason, next.bytes)
+        }
+    }
+
+    private fun backupFile(dest: String = destination.value) = File(dest, QueueBackup.fileName(repo.accountId))
+
+    /** Jobs found in the queue backup when this profile's queue is empty (D-032). */
+    private val _restore = MutableStateFlow<QueueBackup?>(null)
+    val restore: StateFlow<QueueBackup?> = _restore.asStateFlow()
+
+    /** Set once the restore check has run, so an empty queue never overwrites a backup before it is offered. */
+    private val restoreChecked = MutableStateFlow(false)
+
+    private suspend fun offerRestore() {
+        // The saved destination, not the placeholder the state starts with.
+        val dest = destinationFlow.first()
+        val backup = withContext(Dispatchers.IO) {
+            if (repo.queueNow().isNotEmpty()) return@withContext null
+            backupFile(dest).takeIf { it.isFile }?.let { runCatching { QueueBackup.decode(it.readText()) }.getOrNull() }
+        }
+        if (backup != null && backup.jobs.isNotEmpty() && (backup.accountId == null || repo.accountId == null || backup.accountId == repo.accountId)) {
+            _restore.value = backup
+        }
+        restoreChecked.value = true
+    }
+
+    /** Puts the backed-up jobs back in their order and states; the reconcile scan then checks them on disk. */
+    fun restoreJobs() {
+        val backup = _restore.value ?: return
+        _restore.value = null
+        viewModelScope.launch {
+            repo.enqueue(backup.jobs.map { QueueItemEntity(it.torrentId, it.fileId, 0, it.path, it.size, it.state, it.reason) })
+            reconcileJobs(File(destination.value))
+            _messages.send("Restored ${backup.jobs.size} job(s)")
+        }
+    }
+
+    fun dismissRestore() { _restore.value = null }
+
+    /**
+     * Writes the queue backup a few seconds after the queue settles, atomically, through the
+     * back end for the destination (an SD card goes through SAF). An empty queue is written
+     * only after this session has seen jobs, so a fresh install never erases a backup.
+     */
+    @OptIn(FlowPreview::class)
+    private suspend fun backupQueue() {
+        restoreChecked.first { it }
+        var sawJobs = false
+        repo.queue.debounce(BACKUP_DEBOUNCE_MS).collectLatest { q ->
+            if (q.isNotEmpty()) sawJobs = true
+            if (!sawJobs || _restore.value != null) return@collectLatest
+            val file = backupFile()
+            val backup = QueueBackup(
+                accountId = repo.accountId,
+                writtenAt = Instant.now().truncatedTo(ChronoUnit.SECONDS).toString(),
+                jobs = q.map { QueueBackup.Job(it.torrentId, it.fileId, it.path, it.size, it.state, it.reason) },
+            )
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    val backend = storage.backendFor(file)
+                    file.parentFile?.let(backend::mkdirs)
+                    backend.writeAtomically(file, backup.encode())
+                }.onFailure { _messages.send("Couldn't write the queue backup ${file.name}: ${it.message}") }
+            }
         }
     }
 
@@ -316,11 +440,16 @@ class LibraryViewModel(
         if (items.isEmpty()) return
         viewModelScope.launch {
             repo.enqueue(items)
+            if (!run.value.running) reconcileJobs(File(destination.value))
             _interrupted.value = Interrupted(emptyList(), _interrupted.value.unknown)
             _messages.send("Queued ${items.size} interrupted download(s); they resume where they stopped")
         }
     }
 
+
+    private companion object {
+        const val BACKUP_DEBOUNCE_MS = 3_000L
+    }
 
     override fun onCleared() {
         repo.close()

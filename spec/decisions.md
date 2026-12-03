@@ -191,3 +191,8 @@ Supersedes: nothing.
 What: Build order: 0.3.5 the volume interface and Settings → Storage volumes check; 0.4.0 cache schema 3 (job state, bytes on disk, destination rules), jobs that persist, reconcile scan, folder progress and the queue backup; 0.4.1 destination rules, picker, info panel fields and moving files; 0.4.2 the dashboard views, command bar, long press, swipe, drag and the speed cap; 0.5 add and delete torrents and accounts in Settings.
 Why: The SAF check needs the tablet, so it ships alone first and can be tried while schema 3 is built.
 Supersedes: the v0.4 and v0.5 phases in 00-index.md.
+
+## D-039 · 2026-12-03
+What: The queue backup is one file per account, `.tbdm-queue-<account id>.json`, in the default destination. It is not written until the restore offer has been checked, and an empty list only after the session has seen jobs. The reconcile scan also runs right after files are queued. The download runner sets each job's state as it goes (downloading, completed, needs attention with the reason, paused on Pause) instead of removing finished files.
+Why: With several profiles a single `.tbdm-queue.json` would be overwritten by whichever profile wrote last. Writing an empty queue on a fresh install would erase the backup the restore offer needs.
+Supersedes: the single `.tbdm-queue.json` name in D-032.

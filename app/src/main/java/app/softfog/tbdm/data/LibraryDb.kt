@@ -2,6 +2,7 @@ package app.softfog.tbdm.data
 
 import android.content.Context
 import androidx.room.AutoMigration
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
@@ -50,9 +51,9 @@ data class FileEntity(
 )
 
 /**
- * One marked file. Marked means queued: marking appends to the queue, unmarking removes
- * (spec 07-queue.md). [path] and [size] are kept so an item whose file has disappeared from
- * TorBox can still be shown and flagged.
+ * One job: a marked file. Marked means queued (spec 07-queue.md). A job stays until the user
+ * removes it, finished or not (D-033). [path] and [size] are kept so an item whose file has
+ * disappeared from TorBox can still be shown and flagged.
  */
 @Entity(tableName = "queue_item", primaryKeys = ["torrentId", "fileId"], indices = [Index("position")])
 data class QueueItemEntity(
@@ -62,6 +63,27 @@ data class QueueItemEntity(
     val position: Int,
     val path: String,
     val size: Long,
+    /** [JobState] name. Added in schema 3. */
+    @ColumnInfo(defaultValue = "Queued") val state: String = JobState.Queued.name,
+    /** Why the job needs attention or was skipped, for the user. */
+    val reason: String? = null,
+    /** Bytes of the file on disk, from the run or the reconcile scan. */
+    @ColumnInfo(defaultValue = "0") val bytesOnDisk: Long = 0,
+    /** UTC time of the last state change. */
+    val changedAt: String? = null,
+) {
+    val job: JobState get() = JobState.of(state)
+}
+
+/**
+ * Where a torrent, folder or file downloads to (D-034). [relPath] is the TorBox path of the
+ * folder or file, or "" for the whole torrent. Used from 0.4.1. Added in schema 3.
+ */
+@Entity(tableName = "destination_rule", primaryKeys = ["torrentId", "relPath"])
+data class DestinationRuleEntity(
+    val torrentId: Long,
+    val relPath: String,
+    val destination: String,
 )
 
 /** Small key/value facts about the cache: last refresh time, account id. */
@@ -161,6 +183,13 @@ interface LibraryDao {
         rewriteQueue(current)
     }
 
+    /** Records a job's state; [bytes] null keeps the stored bytes on disk. */
+    @Query("UPDATE queue_item SET state = :state, reason = :reason, bytesOnDisk = COALESCE(:bytes, bytesOnDisk), changedAt = :at WHERE torrentId = :torrentId AND fileId = :fileId")
+    suspend fun setJob(torrentId: Long, fileId: Long, state: String, reason: String?, bytes: Long?, at: String)
+
+    @Query("SELECT * FROM destination_rule")
+    fun destinationRules(): Flow<List<DestinationRuleEntity>>
+
     @Query("SELECT * FROM file WHERE torrentId = :torrentId AND fileId = :fileId")
     suspend fun file(torrentId: Long, fileId: Long): FileEntity?
 
@@ -179,11 +208,11 @@ interface LibraryDao {
 }
 
 @Database(
-    entities = [TorrentEntity::class, FileEntity::class, MetaEntity::class, QueueItemEntity::class],
-    version = 2,
+    entities = [TorrentEntity::class, FileEntity::class, MetaEntity::class, QueueItemEntity::class, DestinationRuleEntity::class],
+    version = 3,
     exportSchema = true,
     // Schema JSON lives in app/schemas/; each new version adds an automatic migration here.
-    autoMigrations = [AutoMigration(from = 1, to = 2)],
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3)],
 )
 abstract class LibraryDb : RoomDatabase() {
     abstract fun dao(): LibraryDao

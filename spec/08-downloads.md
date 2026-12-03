@@ -25,9 +25,14 @@
 
 ## Job state and restore (D-032)
 - The profile's database holds each job's state and bytes on disk; the UI reads only the database.
-- After each queue change, `.tbdm-queue.json` (the whole job list: ids, path, size, position, state, destination) is written atomically (temp + rename, debounced to once every few seconds) in the default destination.
-- Reconcile scan: at start and after a destination change, each job's state and bytes on disk are updated from its sidecar and file length, on the plain path. A job whose file is complete without a sidecar becomes Completed.
-- If the database has no jobs but `.tbdm-queue.json` or sidecars exist, a banner offers "Restore N jobs".
+- After each queue change, `.tbdm-queue-<account id>.json` (the whole job list in order: ids, path, size, state, reason) is written atomically (temp + fsync + rename, 3 s after the queue settles) in the default destination, through the back end for that path. An empty list is written only after the session has seen jobs, so a fresh install never erases a backup before offering it (D-039).
+- Reconcile scan: at start, after each run and after a destination change (never during a run), each job's state and bytes on disk are updated from its sidecar and file length, on the plain path:
+  - sidecar present: the job is Paused with its bytes (a crash leaves "downloading" behind; this fixes it); a job that needs attention keeps its reason;
+  - complete file, no sidecar: Completed;
+  - another size, no sidecar: needs attention ("a different file is already there", or "the finished file changed size");
+  - finished or partial file missing: needs attention, saying it downloads again on the next start unless removed.
+- If the profile has no jobs but its queue backup exists, a banner offers "Restore" (or "Not now"); restored jobs keep their order and state, then the reconcile scan checks them on disk. Sidecars of files not queued are offered by the interrupted-download banner below.
+- The scan also runs right after files are queued, so files already on disk show their real state.
 
 ## Interrupted-download scan
 - At start, after each run and on destination change, the app walks the destination for `*.tbdm` sidecars. A sidecar matches the active profile's library by torrent and file id when the path still agrees, else by relative path. Sidecars of another account are ignored; files already queued are left out.

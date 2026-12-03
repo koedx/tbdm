@@ -90,7 +90,8 @@ fun DownloadStrip(vm: LibraryViewModel, onStart: () -> Unit, onOpenQueue: () -> 
     val queue by vm.queue.collectAsStateWithLifecycle()
     val run by vm.run.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    if (queue.isEmpty() && !run.running && run.problems.isEmpty()) return
+    val pending = queue.filter { it.job.pending }
+    if (pending.isEmpty() && !run.running && run.problems.isEmpty()) return
     val cur = run.current
     Surface(tonalElevation = 2.dp, modifier = Modifier.fillMaxWidth()) {
         Column {
@@ -102,9 +103,9 @@ fun DownloadStrip(vm: LibraryViewModel, onStart: () -> Unit, onOpenQueue: () -> 
                         Text(progressLine(run), style = MaterialTheme.typography.bodySmall, maxLines = 1)
                     } else {
                         val status = when {
-                            run.paused -> "Paused · ${queue.size} left"
-                            run.problems.isNotEmpty() -> "${run.problems.size} need attention · ${queue.size} queued"
-                            else -> "${queue.size} queued · ${formatBytes(queue.sumOf { it.size })}"
+                            run.paused -> "Paused · ${pending.size} left"
+                            run.problems.isNotEmpty() -> "${run.problems.size} need attention · ${pending.size} to download"
+                            else -> "${pending.size} to download · ${formatBytes(pending.sumOf { it.size - it.bytesOnDisk.coerceAtMost(it.size) })}"
                         }
                         Text(status, style = MaterialTheme.typography.labelLarge)
                         run.message?.let { Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 1) }
@@ -113,9 +114,35 @@ fun DownloadStrip(vm: LibraryViewModel, onStart: () -> Unit, onOpenQueue: () -> 
                 if (run.running) {
                     OutlinedButton(onClick = { DownloadService.pause(context) }) { Text("Pause") }
                 } else {
-                    Button(onClick = onStart, enabled = queue.isNotEmpty()) { Text(if (run.paused) "Resume" else "Start") }
+                    Button(onClick = onStart, enabled = pending.isNotEmpty()) { Text(if (run.paused) "Resume" else "Start") }
                 }
             }
         }
     }
+}
+
+/**
+ * Confirms removing jobs from the queue (D-033). Says how many are partly or fully
+ * downloaded and that their files stay on disk.
+ */
+@Composable
+fun RemoveJobsDialog(vm: LibraryViewModel) {
+    val ask by vm.removeAsk.collectAsStateWithLifecycle()
+    val a = ask ?: return
+    AlertDialog(
+        onDismissRequest = vm::cancelRemove,
+        title = { Text(a.title) },
+        text = {
+            val notes = buildList {
+                if (a.partial > 0) add("${a.partial} partly downloaded")
+                if (a.completed > 0) add("${a.completed} completed")
+            }
+            Text(
+                if (notes.isEmpty()) "Nothing of them is on disk yet."
+                else "${notes.joinToString(" and ")}; their files stay on disk. Deleting files is a separate action.",
+            )
+        },
+        confirmButton = { TextButton(onClick = vm::confirmRemove) { Text("Remove") } },
+        dismissButton = { TextButton(onClick = vm::cancelRemove) { Text("Cancel") } },
+    )
 }

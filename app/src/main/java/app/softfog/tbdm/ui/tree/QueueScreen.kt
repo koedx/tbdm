@@ -33,6 +33,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,6 +42,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.softfog.tbdm.AppInfo
+import app.softfog.tbdm.data.JobState
 import app.softfog.tbdm.data.QueueItemEntity
 import app.softfog.tbdm.download.DownloadService
 import app.softfog.tbdm.download.FileResult
@@ -65,11 +67,14 @@ fun QueueScreen(vm: LibraryViewModel, onBack: () -> Unit) {
     val run by vm.run.collectAsStateWithLifecycle()
     val destination by vm.destination.collectAsStateWithLifecycle()
     val startDownloads = rememberDownloadStarter(vm, snackbar)
+    val pending = queue.filter { it.job.pending }
+    val completed = queue.filter { !it.job.pending }
+    var showCompleted by rememberSaveable { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Queue: ${queue.size} files · ${formatBytes(queue.sumOf { it.size })}") },
+                title = { Text("Queue: ${pending.size} to download · ${completed.size} done") },
                 navigationIcon = { TextButton(onClick = onBack) { Text("‹ Library") } },
             )
         },
@@ -88,7 +93,7 @@ fun QueueScreen(vm: LibraryViewModel, onBack: () -> Unit) {
                             Text("Pause (the current file resumes where it stopped)")
                         }
                     } else {
-                        Button(onClick = startDownloads, enabled = queue.isNotEmpty(), modifier = Modifier.fillMaxWidth()) {
+                        Button(onClick = startDownloads, enabled = pending.isNotEmpty(), modifier = Modifier.fillMaxWidth()) {
                             Text(if (run.paused) "Resume downloading" else "Start downloading")
                         }
                     }
@@ -122,23 +127,30 @@ fun QueueScreen(vm: LibraryViewModel, onBack: () -> Unit) {
                         HorizontalDivider()
                     }
                 }
-                itemsIndexed(queue, key = { _, q -> "${q.torrentId}:${q.fileId}" }) { _, item ->
-                    val gone = (item.torrentId to item.fileId) !in present
-                    Row(
-                        Modifier.fillMaxWidth().clickable { selected = item }.padding(horizontal = 16.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.Top,
-                    ) {
-                        Text("${item.position}.", style = MaterialTheme.typography.titleSmall, modifier = Modifier.width(48.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(item.path.substringAfterLast('/'), style = MaterialTheme.typography.bodyMedium)
+                itemsIndexed(pending, key = { _, q -> "${q.torrentId}:${q.fileId}" }) { _, item ->
+                    QueueLine(item, gone = (item.torrentId to item.fileId) !in present, run = run, onClick = { selected = item })
+                }
+                // Finished jobs stay until removed (D-033), collapsed at the end (D-036).
+                if (completed.isNotEmpty()) {
+                    item(key = "completed") {
+                        Row(
+                            Modifier.fillMaxWidth().clickable { showCompleted = !showCompleted }.padding(start = 16.dp, end = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
                             Text(
-                                item.path + " · " + formatBytes(item.size) + if (gone) " · no longer on TorBox" else "",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = if (gone) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                                "${if (showCompleted) "▾" else "▸"} Completed (${completed.size}) · ${formatBytes(completed.sumOf { it.size })}",
+                                style = MaterialTheme.typography.titleSmall,
+                                modifier = Modifier.weight(1f),
                             )
+                            TextButton(onClick = vm::removeCompleted) { Text("Remove completed…") }
+                        }
+                        HorizontalDivider()
+                    }
+                    if (showCompleted) {
+                        itemsIndexed(completed, key = { _, q -> "${q.torrentId}:${q.fileId}" }) { _, item ->
+                            QueueLine(item, gone = (item.torrentId to item.fileId) !in present, run = run, onClick = { selected = item })
                         }
                     }
-                    HorizontalDivider()
                 }
             }
         }
@@ -171,10 +183,46 @@ fun QueueScreen(vm: LibraryViewModel, onBack: () -> Unit) {
             },
             dismissButton = {
                 Row {
-                    TextButton(onClick = { vm.removeFromQueue(item); selected = null }) { Text("Remove from queue") }
+                    TextButton(onClick = { vm.removeFromQueue(item); selected = null }) { Text("Remove…") }
                     TextButton(onClick = { selected = null }) { Text("Cancel") }
                 }
             },
         )
     }
+    RemoveJobsDialog(vm)
+}
+
+/** One job: position, name, path, size and its state (with the reason when it needs attention). */
+@Composable
+private fun QueueLine(item: QueueItemEntity, gone: Boolean, run: app.softfog.tbdm.download.RunState, onClick: () -> Unit) {
+    val live = run.running && run.current?.let { it.torrentId == item.torrentId && it.fileId == item.fileId } == true
+    val bytes = if (live) run.done else item.bytesOnDisk
+    val state = if (live) JobState.Downloading else item.job
+    val pct = if (item.size > 0) (bytes * 100 / item.size).toInt() else 0
+    val status = when (state) {
+        JobState.Completed -> "completed"
+        JobState.Queued -> if (bytes > 0) "queued · $pct% on disk" else "queued"
+        JobState.NeedsAttention -> "needs attention: ${item.reason ?: "see the run's list"}"
+        else -> "${state.label} · $pct%"
+    }
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Text("${item.position}.", style = MaterialTheme.typography.titleSmall, modifier = Modifier.width(48.dp))
+        Column(Modifier.weight(1f)) {
+            Text(item.path.substringAfterLast('/'), style = MaterialTheme.typography.bodyMedium)
+            Text(
+                item.path + " · " + formatBytes(item.size) + if (gone) " · no longer on TorBox" else "",
+                style = MaterialTheme.typography.bodySmall,
+                color = if (gone) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                status,
+                style = MaterialTheme.typography.labelMedium,
+                color = if (state == JobState.NeedsAttention) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+            )
+        }
+    }
+    HorizontalDivider()
 }
