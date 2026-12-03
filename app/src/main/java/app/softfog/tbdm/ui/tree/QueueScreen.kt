@@ -2,10 +2,6 @@ package app.softfog.tbdm.ui.tree
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
-import android.Manifest
-import android.os.Build
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,7 +29,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,7 +44,6 @@ import app.softfog.tbdm.AppInfo
 import app.softfog.tbdm.data.QueueItemEntity
 import app.softfog.tbdm.download.DownloadService
 import app.softfog.tbdm.download.FileResult
-import app.softfog.tbdm.download.StorageAccess
 import app.softfog.tbdm.download.formatBytes
 import app.softfog.tbdm.download.progressLine
 import kotlinx.coroutines.launch
@@ -70,22 +64,7 @@ fun QueueScreen(vm: LibraryViewModel, onBack: () -> Unit) {
     val context = LocalContext.current
     val run by vm.run.collectAsStateWithLifecycle()
     val destination by vm.destination.collectAsStateWithLifecycle()
-    var startRequested by remember { mutableStateOf(false) }
-    var preflight by remember { mutableStateOf<Preflight?>(null) }
-    val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
-
-    // Start: storage access, then the free-space preflight; 1 GiB or more is confirmed first.
-    LaunchedEffect(startRequested) {
-        if (!startRequested) return@LaunchedEffect
-        startRequested = false
-        if (!StorageAccess.granted(context)) {
-            snackbar.showSnackbar("Storage access is off. Turn it on in Android settings for TBxDM, then start again.")
-            return@LaunchedEffect
-        }
-        if (Build.VERSION.SDK_INT >= 33) notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
-        val p = vm.preflight()
-        if (!p.fits || p.large) preflight = p else DownloadService.start(context)
-    }
+    val startDownloads = rememberDownloadStarter(vm, snackbar)
 
     Scaffold(
         topBar = {
@@ -109,7 +88,7 @@ fun QueueScreen(vm: LibraryViewModel, onBack: () -> Unit) {
                             Text("Pause (the current file resumes where it stopped)")
                         }
                     } else {
-                        Button(onClick = { startRequested = true }, enabled = queue.isNotEmpty(), modifier = Modifier.fillMaxWidth()) {
+                        Button(onClick = startDownloads, enabled = queue.isNotEmpty(), modifier = Modifier.fillMaxWidth()) {
                             Text(if (run.paused) "Resume downloading" else "Start downloading")
                         }
                     }
@@ -163,24 +142,6 @@ fun QueueScreen(vm: LibraryViewModel, onBack: () -> Unit) {
                 }
             }
         }
-    }
-
-    preflight?.let { p ->
-        AlertDialog(
-            onDismissRequest = { preflight = null },
-            title = { Text(if (p.fits) "This run needs ${formatBytes(p.need)}" else "Not enough space") },
-            text = {
-                Text(
-                    if (p.fits) "The queue needs ${formatBytes(p.need)} more on the tablet; ${p.free?.let(::formatBytes) ?: "unknown"} is free at $destination."
-                    else "The queue needs ${formatBytes(p.need)}, but only ${p.free?.let(::formatBytes) ?: "unknown"} is free at $destination (keeping 64 MiB spare). Remove items or free space first.",
-                )
-            },
-            confirmButton = {
-                if (p.fits) TextButton(onClick = { preflight = null; DownloadService.start(context) }) { Text("Start") }
-                else TextButton(onClick = { preflight = null }) { Text("OK") }
-            },
-            dismissButton = { if (p.fits) TextButton(onClick = { preflight = null }) { Text("Cancel") } },
-        )
     }
 
     selected?.let { item ->

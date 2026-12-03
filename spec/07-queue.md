@@ -1,5 +1,7 @@
 # Queue
 
+Starting, pausing and resuming downloads is also possible from the library screen (`05-tree-ui.md`). This screen is for managing the queue: order and removal now; speed cap, move-destination and per-item controls are planned (D-029).
+
 - Marked means queued: there is one list, stored as `queue_item` (`04-library-cache.md`).
 - Download order is the order files were marked. A folder mark appends its files in tree order. Unmarking removes them from the queue.
 - Queue screen: a numbered list. Select an item, enter a position in a numeric dialog, and items below reflow.

@@ -70,6 +70,7 @@ fun LibraryScreen(vm: LibraryViewModel, profile: Profile, destination: String, o
     val run by vm.run.collectAsStateWithLifecycle()
     val progressKeys by vm.progressKeys.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
+    val startDownloads = rememberDownloadStarter(vm, snackbar)
     LaunchedEffect(vm) { vm.messages.collect { snackbar.showSnackbar(it) } }
 
     Scaffold(
@@ -141,6 +142,7 @@ fun LibraryScreen(vm: LibraryViewModel, profile: Profile, destination: String, o
         bottomBar = {
             Surface(tonalElevation = 3.dp) {
                 Column(Modifier.fillMaxWidth()) {
+                    DownloadStrip(vm, onStart = startDownloads, onOpenQueue = onOpenQueue)
                     focused?.let { InfoPane(it, vm) }
                     HorizontalDivider()
                     val list = torrents.orEmpty()

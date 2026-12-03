@@ -13,6 +13,7 @@
 - Order of marking is queue order (`07-queue.md`).
 
 ## Download progress in the tree
+- A download strip sits above the footer whenever files are queued or a run is active: one line of state ("File i/N · name", "% · speed · time left", or "Paused · N left"), a progress bar while a file downloads, and one button (Start, Pause or Resume). Tapping its text opens the queue screen.
 - While a file downloads, its row's background fills from the left in proportion to the bytes done, behind the text. The fill is a light tint of the primary colour, so text contrast stays readable.
 - The folders and torrent above the current file fill to the same fraction in a lighter tint, so the file is easy to find when collapsed.
 - The percentage is also shown as text on line 2 and exposed to accessibility services, so progress never depends on colour alone.

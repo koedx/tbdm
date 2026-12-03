@@ -141,3 +141,8 @@ Supersedes: the 5 s window meter in the v0.3 runner.
 What: The download notification shows "File i/N · %" in its title and "speed · time left" in its text, with Pause and Resume buttons. "Stop" becomes "Pause"; after a pause a non-ongoing Paused notification offers Resume.
 Why: User asked for the usual download-notification elements (speed, %, ETA, pause/resume). Pause is the same operation as the old Stop: the run ends cleanly and the sidecars carry the state, so one resume path covers pause, crash, reboot and Android's 6 h limit.
 Supersedes: the Stop action in D-023 and 08-downloads.md.
+
+## D-029 · 2026-12-03
+What: Start, Pause and Resume, with a one-line progress strip, are on the library screen as well as the queue screen. The queue screen is for advanced queue management (order and removal now; speed cap, moving the destination and per-item controls to come), in the manner of Flud. Both screens share one start path (permissions, preflight).
+Why: User request: the main view should control downloads like a typical download manager; the queue view is for finer control.
+Supersedes: Start living only on the queue screen (07-queue.md).
