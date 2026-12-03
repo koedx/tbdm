@@ -151,3 +151,43 @@ Supersedes: Start living only on the queue screen (07-queue.md).
 What: Pause and Resume toggle one notification in place: on Pause the service detaches its notification (`STOP_FOREGROUND_DETACH`) and the same id switches to "Paused · Resume"; Resume restarts the service, which takes the same notification back.
 Why: User found a second "Paused" notification pointless. The service has to stop while paused (an idle foreground service holds resources and counts against Android 15's time limit), but detaching keeps the notification itself.
 Supersedes: the separate Paused notification in D-028.
+
+## D-031 · 2026-12-03
+What: A removable SD card is written through the Storage Access Framework (SAF). The user grants a folder on the card once with the system folder picker; the app persists that tree permission and lists grants in Settings → Storage volumes, where they can be revoked. Downloads go through one volume interface (make folders, open for read-write at an offset, rename, delete) with a plain-file back end for internal storage and a SAF back end (a `"rw"` file descriptor, so Range resume still seeks and appends). Sizes, sidecars and free space are read through plain paths on every volume. Settings → Storage volumes runs a write / append / seek / delete check per volume and shows pass or fail per step; it ships first, before anything relies on SAF.
+Why: User requirement (2026-12-03): an SD card destination is a must. On API 29 legacy storage reads every volume but writes only the primary one; SAF is the supported way to write a removable card. Plain-path reads keep scans fast on the MT8168. The check proves the approach on the tablet before the rest builds on it (user's pick).
+Supersedes: SAF as a rejected alternative in 09-storage.md.
+
+## D-032 · 2026-12-03
+What: Job state lives in the profile's Room database first (order, state, bytes on disk, destination rules, speed cap in settings). A sidecar `<file>.tbdm` is still written when a file's download starts, not when it is queued. After each queue change the app also writes `.tbdm-queue.json` (the whole job list) atomically (temp file + rename, debounced to once every few seconds) in the default destination. At start and after a destination change a reconcile scan updates each job's state and bytes on disk from sidecars and file lengths; if the database has no jobs but a backup or sidecars exist, the app offers "Restore N jobs".
+Why: User asked whether the app database or sidecars should hold job state (2026-12-03). The database is fast and atomic; the sidecar survives uninstall and travels with the file; one backup file covers jobs not started yet without creating folders and files on (slow SAF) storage for every queued file, and leaves no cruft for jobs that never start. User approved ("ur suggestions lgtm").
+Supersedes: the interrupted-download banner as the only restore path in 08-downloads.md.
+
+## D-033 · 2026-12-03
+What: A queued file stays a job until the user removes it from the queue, with a confirmation. Finished files stay as Completed. Unchecking a file or folder in the tree asks first when it would remove jobs ("Remove 12 jobs from the queue? 3 are partly downloaded; their partial files stay on disk."). Removing a job never deletes a file on disk; deleting a file is a separate, explicit action. Job states: queued, downloading, paused, completed, skipped, needs attention (with the reason).
+Why: User requirement (2026-12-03): "once a file has been queued, only deleting from queue (with confirmation) should remove it."
+Supersedes: finished files leaving the queue (08-downloads.md) and unmarking removing queue items without asking (07-queue.md).
+
+## D-034 · 2026-12-03
+What: A destination rule can be set on a torrent, a folder or a file; the most specific wins (file, nearest folder, torrent, default). The path below the destination still mirrors TorBox. Changing a destination asks whether started or finished files move too. A move pauses the run if it touches the current file, checks free space at the new place, streams the file and its sidecar there with progress, checks the copy's size, then deletes the original and resumes. It can happen at any point in a run.
+Why: User requirement (2026-12-03): per-file and recursive destinations, and moving in-progress items, for example sending a TV season to the SD card.
+Supersedes: the single destination folder in 09-storage.md.
+
+## D-035 · 2026-12-03
+What: A folder's (and torrent's) progress = bytes on disk of its queued files ÷ total size of its queued files; files not queued don't count. The row fill uses the same figure. Values come from the database, updated by the live run and the reconcile scan, so scrolling never touches the disk.
+Why: User requirement (2026-12-03). It is stable now that finished jobs stay in the queue (D-033), which was the reason for not aggregating in D-023.
+Supersedes: folder rows showing only the current file's fill (D-023, 05-tree-ui.md).
+
+## D-036 · 2026-12-03
+What: One main screen in the manner of Flud, with a segmented button for **Library | Queue**. There is no separate Done view: the Queue view ends with a collapsible "Completed (N)" section and a "Remove completed…" action (confirmed; files stay on disk). Selecting a row turns the bottom strip into a contextual command bar (queue or remove, pause or resume this item, move to top, destination, expand all) under an info panel with tappable fields (destination and why, status, free space at the destination against what is still needed). Long press opens a menu with the same actions. In the Queue view each row has a drag handle (library `sh.calvin.reorderable`), swipe right pauses or resumes, swipe left removes after a confirmation with an Undo snackbar. The 0.3 queue screen is folded into the Queue view.
+Why: User requests of 2026-12-03 (core features on the main view, contextual commands, grip reorder, swipe, long press). A Done view would duplicate the Queue view's completed badges; one list with a collapsed section is simpler (user asked what Done would add). Compose has no built-in reorderable list; the library is small and widely used.
+Supersedes: the separate queue screen (D-029, 07-queue.md) and the Library | Queue | Done views in the 0.4 design draft.
+
+## D-037 · 2026-12-03
+What: The speed cap is one limit for the whole run, saved in settings and set from a chip on the download strip. It uses Okio's `Throttler` (a token bucket that can change mid-file) in the read loop.
+Why: User asked for a speed cap and what Flud uses (2026-12-03). Okio already ships with OkHttp, so no new library is needed.
+Supersedes: nothing.
+
+## D-038 · 2026-12-03
+What: Build order: 0.3.5 the volume interface and Settings → Storage volumes check; 0.4.0 cache schema 3 (job state, bytes on disk, destination rules), jobs that persist, reconcile scan, folder progress and the queue backup; 0.4.1 destination rules, picker, info panel fields and moving files; 0.4.2 the dashboard views, command bar, long press, swipe, drag and the speed cap; 0.5 add and delete torrents and accounts in Settings.
+Why: The SAF check needs the tablet, so it ships alone first and can be tried while schema 3 is built.
+Supersedes: the v0.4 and v0.5 phases in 00-index.md.

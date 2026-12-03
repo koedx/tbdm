@@ -1,6 +1,6 @@
 # tbdm (TBxDM) — spec index
 
-Spec version: 0.2.2 · Revision date: 2026-12-03
+Spec version: 0.3.0 · Revision date: 2026-12-03
 
 The app tracks `APP_VERSION` (semantic) and `REVISION_DATE` (ISO date) as two separate constants and shows both together in the HUD. The line above is the spec's own version, not the app's.
 
@@ -18,7 +18,7 @@ TBxDM is the Android successor to tbx (fish function + Python Textual TUI). It b
 | `06-filter.md` | Ranked fuzzy matching (fzf port) and tree ranking |
 | `07-queue.md` | Queue order, reordering, queue screen |
 | `08-downloads.md` | Engine, resume, sidecars, interrupted-download scan, preflight |
-| `09-storage.md` | Storage access and destination folder |
+| `09-storage.md` | Storage access, SD card through SAF, volumes check, destination folder |
 | `10-torrent-management.md` | Adding and deleting torrents |
 | `11-build-signing.md` | Toolchain, CI, signing, permissions, versioning |
 | `decisions.md` | Append-only dated decision log |
@@ -28,5 +28,8 @@ TBxDM is the Android successor to tbx (fish function + Python Textual TUI). It b
 - v0.1 (built, app v0.0.1 to v0.0.5): API client, Room cache, onboarding and key storage, tree browsing (offline from cache), lazy refresh, HUD with version. CI builds and signs.
 - v0.2: filter (fzf port with tests against real fzf rankings), marking, queue screen.
 - v0.3: download engine, resume, sidecars, interrupted-download scan, preflight, progress fill in the tree.
-- v0.4: add torrent screen, delete torrent, account profiles.
-- v0.5: polish.
+- v0.3.5: volume interface (plain files and SAF), Settings → Storage volumes check.
+- v0.4.0: cache schema 3 (job state, bytes on disk, destination rules), jobs that stay until removed, reconcile scan, folder progress, queue backup.
+- v0.4.1: destination rules, picker, info panel fields, moving files.
+- v0.4.2: Library | Queue dashboard, command bar, long press, swipe, drag, speed cap.
+- v0.5: add and delete torrents, accounts in Settings; then polish.

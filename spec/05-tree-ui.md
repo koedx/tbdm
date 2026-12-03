@@ -15,8 +15,14 @@
 ## Download progress in the tree
 - A download strip sits above the footer whenever files are queued or a run is active: one line of state ("File i/N · name", "% · speed · time left", or "Paused · N left"), a progress bar while a file downloads, and one button (Start, Pause or Resume). Tapping its text opens the queue screen.
 - While a file downloads, its row's background fills from the left in proportion to the bytes done, behind the text. The fill is a light tint of the primary colour, so text contrast stays readable.
-- The folders and torrent above the current file fill to the same fraction in a lighter tint, so the file is easy to find when collapsed.
+- A folder or torrent row shows the progress of its queued files: bytes on disk ÷ total size of its queued files (files not queued don't count), as a lighter fill and as text (D-035). Values come from the database, so scrolling never touches the disk.
+- Each file row shows its job state: queued, % on disk, completed, paused, skipped or needs attention.
 - The percentage is also shown as text on line 2 and exposed to accessibility services, so progress never depends on colour alone.
+
+## Dashboard (0.4.2, D-036)
+- One main screen with a segmented button: **Library | Queue**. Both use the same row style; the filter and sort stay.
+- Selecting a row turns the bottom strip into a contextual command bar: queue or remove, pause or resume this item, move to top, destination, expand all. Long press opens a menu with the same actions.
+- The info panel above it has tappable fields: Destination (where and why: "default" or "set on Season 1"; opens the picker with a scope choice: this item only, this folder and everything below, reset to inherited), Status (state, position, %, bytes), Free space at that destination against what is still needed.
 
 ## Info pane and footer
 - Bottom info pane: full path of the focused node, counts and sizes, and contextual actions. For a torrent it also shows the date added to the account and, separately, the date TorBox first cached it (`cached_at`). Only the date added is used for sorting. Actions are atomic chips (an action is never split from its label when wrapping).

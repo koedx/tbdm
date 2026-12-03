@@ -1,6 +1,6 @@
 # Status
 
-Spec version 0.2.2 · Revision date 2026-12-03. v0.1 checked on the tablet by the user 2026-12-01 (app v0.0.5). v0.2 built as app v0.2.0 (2026-12-01): fzf filter, tri-state marking, queue screen, cache schema 2. v0.3 built as app v0.3.0 (2026-12-01): sequential downloads with Range resume and `.tbdm` sidecars, foreground service and notification, preflight, interrupted-download scan, tree progress fill. v0.3.0 installed on the tablet through `apkdelta tbdm` on 2026-12-02 (delta of 2.8 MB, digest verified, versionName 0.3.0); downloads themselves are not yet tried. Next: v0.4 (add/delete torrent, accounts in Settings). Torrent `created_at` (added to the account) vs `cached_at` (first cached by TorBox) confirmed on 2026-12-01: for 4 torrents `cached_at` was days to months earlier. TorBox fields for `user/me`, `mylist` and `requestdl`, and Range resume on the download server, confirmed against a real response on 2026-11-27.
+Spec version 0.3.0 · Revision date 2026-12-03. v0.1 checked on the tablet by the user 2026-12-01 (app v0.0.5). v0.2 built as app v0.2.0 (2026-12-01): fzf filter, tri-state marking, queue screen, cache schema 2. v0.3 built as app v0.3.0 (2026-12-01): sequential downloads with Range resume and `.tbdm` sidecars, foreground service and notification, preflight, interrupted-download scan, tree progress fill. v0.3.0 installed on the tablet through `apkdelta tbdm` on 2026-12-02 (delta of 2.8 MB, digest verified, versionName 0.3.0); downloads themselves are not yet tried. v0.3.3 installed 2026-12-03 (Start/Pause strip); v0.3.4 published (notification toggle). Design for 0.4 approved 2026-12-03 (D-031 to D-038). Next: v0.3.5 storage volumes check. Torrent `created_at` (added to the account) vs `cached_at` (first cached by TorBox) confirmed on 2026-12-01: for 4 torrents `cached_at` was days to months earlier. TorBox fields for `user/me`, `mylist` and `requestdl`, and Range resume on the download server, confirmed against a real response on 2026-11-27.
 
 ## UNVERIFIED claims
 - The fzf port ranks like real fzf beyond the cases in `FzfTest` (pending the tablet comparison).
@@ -12,9 +12,11 @@ Spec version 0.2.2 · Revision date 2026-12-03. v0.1 checked on the tablet by th
 - `controltorrent` takes JSON `torrent_id` and `operation: "delete"`.
 - The exact URL of TorBox's API key page.
 - On Android 15+, the `dataSync` foreground service's 6 h limit ends a run through `onTimeout`, and the next start resumes it.
+- On API 29, the removable SD card is readable through plain paths (`/storage/XXXX-XXXX/...`) with legacy storage, and `StatFs` works there.
+- A SAF `"rw"` file descriptor on the tablet's SD card supports seek and append, so Range resume works there.
+- A persisted SAF tree grant survives reboot and app update on the tablet.
 - On API 29, legacy storage plus `WRITE_EXTERNAL_STORAGE` is enough to write and resume files under `Download/torbox` on the tablet.
 
 ## Open questions
-- Room schema 2 JSON must be committed from the CI artifact (`room-schemas`) before schema 3, as schema 1 was. This session can't download CI artifacts.
 - Real fzf's ranking for the fixture list (`tools/fzf-compare.fish`) not yet captured.
 - Not yet checked on the tablet: downloads (resume after Stop, after killing the app, and after a reboot), the notification and its Stop action, the interrupted-download banner.

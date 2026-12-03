@@ -1,11 +1,13 @@
 # Queue
 
-Starting, pausing and resuming downloads is also possible from the library screen (`05-tree-ui.md`). This screen is for managing the queue: order and removal now; speed cap, move-destination and per-item controls are planned (D-029).
+Starting, pausing and resuming downloads is also possible from the library view (`05-tree-ui.md`). The Queue view is for managing jobs: order, removal, per-item pause, destination and the speed cap. From 0.4.2 it is the second view of the main screen (Library | Queue, D-036); until then it is a separate screen.
 
-- Marked means queued: there is one list, stored as `queue_item` (`04-library-cache.md`).
-- Download order is the order files were marked. A folder mark appends its files in tree order. Unmarking removes them from the queue.
-- Queue screen: a numbered list. Select an item, enter a position in a numeric dialog, and items below reflow.
+- Marked means queued: there is one list of jobs, stored as `queue_item` (`04-library-cache.md`).
+- Download order is the order files were marked. A folder mark appends its files in tree order.
+- A job stays until the user removes it, with a confirmation (D-033). Finished jobs stay as Completed, in a collapsible "Completed (N)" section at the end of the Queue view, with "Remove completed…". Unchecking in the tree asks first when it would remove jobs, and says how many are partly downloaded. Removing a job never deletes its file.
+- Job states: queued, downloading, paused, completed, skipped, needs attention (with the reason).
+- Reorder by dragging a row's grip (`sh.calvin.reorderable`), or "Move to position…" (numeric dialog) and "Move to top". Swipe right pauses or resumes an item; swipe left removes it after a confirmation, with an Undo snackbar.
+- Positions are numbered 1..N; moving an item reflows the ones below.
 - Out-of-range or invalid input warns and moves the item to the nearest legal position (1..N).
-- Items can be removed from the queue. Downloading starts from the queue screen.
 - Each profile has its own queue (`03-accounts-onboarding.md`).
 - Queue items whose file has disappeared from TorBox are flagged and kept until removed (`04-library-cache.md`).
