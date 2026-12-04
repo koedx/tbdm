@@ -17,6 +17,7 @@ import androidx.core.content.ContextCompat
 import app.softfog.tbdm.MainActivity
 import app.softfog.tbdm.R
 import app.softfog.tbdm.TbdmApp
+import app.softfog.tbdm.log.AppLog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -39,6 +40,7 @@ class DownloadService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        AppLog.i("Service") { "onStartCommand action=${intent?.action ?: "start"} runActive=${run?.isActive == true}" }
         if (intent?.action == ACTION_PAUSE) {
             if (run?.isActive == true) run?.cancel() else stopSelf()
             return START_NOT_STICKY
@@ -68,12 +70,15 @@ class DownloadService : Service() {
             try {
                 val profile = graph.profiles.current()
                 if (profile == null) {
+                    AppLog.e("Service") { "No active profile; stopping" }
                     stopSelf()
                     return@launch
                 }
                 val destination = File(graph.profiles.destination.first())
+                AppLog.i("Service") { "Run starting, default destination ${destination.path}" }
                 graph.downloads.run(graph.library(profile), destination)
             } finally {
+                AppLog.i("Service") { "Run ended: ${graph.downloads.state.value.message}" }
                 if (wake.isHeld) wake.release()
                 watcher?.cancel()
                 // Paused: keep the same notification (detach it from the service) and switch it to

@@ -241,3 +241,8 @@ Supersedes: the "this item only / this folder and everything below" scope choice
 What: An install started from Settings → Updates is followed by a notification in the shade: download progress with speed, time left and Cancel, the Android confirmation prompt, the install-permission request, and failures. Checks stay without notifications.
 Why: The user wants to see the update's state without keeping the app in front, and the confirmation screen can be hidden behind other apps. The notification gives a way back to it.
 Supersedes: nothing; D-044 (no notification for silent checks) still holds.
+
+## D-049 · 2026-12-04
+What: The app keeps its own rolling log (about 1 MiB, four levels, secrets redacted, UTC with `Z`) with a Diagnostics screen (filter, copy, share, clear, level). The Start/Resume button is never disabled; a tap that can't act says why, and a long press opens tools (start anyway, rescan, what the app sees, show log).
+Why: A Start button that did nothing on the tablet could not be diagnosed: nothing was logged and adb showed nothing. The user asked for tooling to troubleshoot from the device itself.
+Supersedes: the greyed-out Start button of 08-downloads.md.

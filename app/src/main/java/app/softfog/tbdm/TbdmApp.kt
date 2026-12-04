@@ -3,6 +3,7 @@ package app.softfog.tbdm
 import android.app.Application
 import app.softfog.tbdm.api.TorBoxApi
 import app.softfog.tbdm.data.LibraryRepository
+import app.softfog.tbdm.log.AppLog
 import app.softfog.tbdm.data.Profile
 import app.softfog.tbdm.data.ProfileStore
 import app.softfog.tbdm.download.DownloadRunner
@@ -23,6 +24,7 @@ class TbdmApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        AppLog.init(this)
         graph = AppGraph(this)
     }
 }

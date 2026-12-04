@@ -11,6 +11,7 @@ import app.softfog.tbdm.AppInfo
 import app.softfog.tbdm.BuildConfig
 import app.softfog.tbdm.download.DownloadRunner
 import app.softfog.tbdm.download.DownloadService
+import app.softfog.tbdm.log.AppLog
 import app.softfog.tbdm.download.SpeedMeter
 import app.softfog.tbdm.download.formatBytes
 import app.softfog.tbdm.download.roundedEta
@@ -120,6 +121,7 @@ class Updater(
             if (!silent) _state.value = UpdateState.Failed("${gate.why}. Try again after ${stamp(gate.untilMs)}.")
             return
         }
+        AppLog.i("Update") { "Check (${if (silent) "silent" else "manual"}) starting" }
         _state.value = UpdateState.Checking
         store.update { it.copy(limits = CheckLimits.recordRequest(now, it.limits, silent)) }
         try {
@@ -150,6 +152,7 @@ class Updater(
                                 lastResult = result,
                             )
                         }
+                        AppLog.i("Update") { result }
                         _state.value = UpdateState.Idle
                     }
                     else -> {
@@ -176,6 +179,7 @@ class Updater(
 
     private suspend fun doInstall(rel: UpdateRelease) {
         installing = true
+        AppLog.i("Update") { "Install of build ${rel.run} (${rel.size} bytes) requested" }
         if (!context.packageManager.canRequestPackageInstalls()) {
             _state.value = UpdateState.NeedsInstallPermission
             return
@@ -205,6 +209,7 @@ class Updater(
             var note = if (plan != null) "Fetching only what changed" else "Downloading the whole APK (the delta couldn't be planned)"
             while (true) {
                 try {
+                    AppLog.i("Update") { "Staging: $note; fetching ${DeltaPlanner.fetchBytes(attempt)} of ${rel.size} bytes" }
                     val id = stage(rel, attempt, seedFile, note)
                     UpdatedReceiver.markPending(context)
                     commit(id)
@@ -223,6 +228,7 @@ class Updater(
             _state.value = UpdateState.Failed("Update cancelled; nothing was installed.")
             throw e
         } catch (e: Exception) {
+            AppLog.e("Update", e) { "Install failed" }
             UpdatedReceiver.clearPending(context)
             _state.value = UpdateState.Failed("Update failed: ${e.message ?: e.javaClass.simpleName}. Nothing was installed.")
         }
@@ -307,6 +313,7 @@ class Updater(
 
     /** Called by [InstallResultReceiver] when Android reports the install failed or was declined. */
     fun installFailed(message: String) {
+        AppLog.i("Update") { "Installer reported a failure: $message" }
         UpdatedReceiver.clearPending(context)
         _state.value = UpdateState.Failed(message)
     }

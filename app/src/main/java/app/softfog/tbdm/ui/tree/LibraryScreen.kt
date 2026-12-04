@@ -69,6 +69,7 @@ fun LibraryScreen(
     onOpenQueue: () -> Unit,
     onOpenStorage: () -> Unit,
     onOpenUpdates: () -> Unit,
+    onOpenLog: () -> Unit,
     update: UpdateRelease?,
 ) {
     val rows by vm.rows.collectAsStateWithLifecycle()
@@ -107,6 +108,7 @@ fun LibraryScreen(
                             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                                 DropdownMenuItem(text = { Text("Storage volumes") }, onClick = { menu = false; onOpenStorage() })
                                 DropdownMenuItem(text = { Text("Updates") }, onClick = { menu = false; onOpenUpdates() })
+                                DropdownMenuItem(text = { Text("Diagnostics") }, onClick = { menu = false; onOpenLog() })
                             }
                         }
                         TextButton(onClick = vm::toggleOrder) {
@@ -194,7 +196,7 @@ fun LibraryScreen(
             Surface(tonalElevation = 3.dp) {
                 Column(Modifier.fillMaxWidth()) {
                     MoveStrip(vm)
-                    DownloadStrip(vm, onStart = startDownloads, onOpenQueue = onOpenQueue)
+                    DownloadStrip(vm, onStart = startDownloads, onOpenQueue = onOpenQueue, onOpenLog = onOpenLog)
                     focused?.let { InfoPane(it, vm, destination, rules) }
                     HorizontalDivider()
                     val list = torrents.orEmpty()

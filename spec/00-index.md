@@ -22,6 +22,7 @@ TBxDM is the Android successor to tbx (fish function + Python Textual TUI). It b
 | `10-torrent-management.md` | Adding and deleting torrents |
 | `11-build-signing.md` | Toolchain, CI, signing, permissions, versioning |
 | `12-updates.md` | In-app updater: release lookup, check limits and schedule, delta install |
+| `13-diagnostics.md` | The app's own log, verbosity, Diagnostics screen, Start button tools |
 | `decisions.md` | Append-only dated decision log |
 | `status.md` | UNVERIFIED claims and open questions |
 

@@ -29,6 +29,7 @@ Spec version 0.3.0 · Revision date 2026-12-03. v0.1 checked on the tablet by th
 - Android's folder picker lets the user choose a folder on the SD card (and internal storage) and its tree id maps to a plain path (`/storage/XXXX-XXXX/...`); on Android 11+ it refuses a volume's top folder and `Download`, so a sub-folder must be chosen.
 - Moving a file between internal storage and an SD card (copy, size check, rename, delete) works through the volume back ends on both the tablet and the phone.
 - The update progress notification keeps updating while the app is in the background during an update (no foreground service; the process is expected to stay alive for the few minutes the download takes).
+- A long press on the Start/Resume button is detected from its press interactions (600 ms), and the release after it does not also start a run.
 
 ## Open questions
 - Real fzf's ranking for the fixture list (`tools/fzf-compare.fish`) not yet captured.

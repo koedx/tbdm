@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
+import app.softfog.tbdm.log.AppLog
 import java.io.File
 import java.time.Instant
 import java.time.temporal.ChronoUnit
@@ -63,6 +64,7 @@ class DownloadRunner(private val downloader: FileDownloader) {
         val attempted = HashSet<Pair<Long, Long>>()
         var curTarget: File? = null
         _state.value = RunState(running = true, message = "Starting")
+        AppLog.i("Run") { "Run begins: ${repo.queueNow().count { it.job.pending }} pending job(s)" }
         try {
             while (true) {
                 val queue = repo.queueNow().filter { it.job.pending }
@@ -77,7 +79,9 @@ class DownloadRunner(private val downloader: FileDownloader) {
                 repo.setJob(item.torrentId, item.fileId, JobState.Downloading, bytes = target.length())
                 _state.update { it.copy(index = index, count = count, current = item, done = 0, total = item.size, bytesPerSecond = 0, etaSeconds = null, message = "Resolving link for file $index/$count") }
 
+                AppLog.i("Run") { "File $index/$count: ${item.path} -> ${target.path} (${item.size} bytes, on disk ${target.length()})" }
                 val result = runOne(repo, File(where), item, restart = synchronized(this) { restart.remove(key) })
+                AppLog.i("Run") { "File $index/$count result: ${result::class.simpleName} ${result.message}" }
                 if (result is FileResult.Done || result is FileResult.AlreadyComplete) {
                     repo.setJob(item.torrentId, item.fileId, JobState.Completed, bytes = item.size)
                     _state.update { it.copy(finished = it.finished + 1, message = "${item.path.substringAfterLast('/')}: ${result.message}") }
@@ -95,6 +99,7 @@ class DownloadRunner(private val downloader: FileDownloader) {
                 })
             }
         } catch (e: CancellationException) {
+            AppLog.i("Run") { "Run cancelled (pause)" }
             withContext(NonCancellable) {
                 _state.value.current?.let { c ->
                     runCatching { repo.setJob(c.torrentId, c.fileId, JobState.Paused, bytes = curTarget?.length() ?: 0) }
@@ -105,6 +110,7 @@ class DownloadRunner(private val downloader: FileDownloader) {
             }
             throw e
         } catch (e: Exception) {
+            AppLog.e("Run", e) { "Run stopped by an error" }
             // Never silent: an unexpected error ends the run with its reason; partials stay resumable.
             _state.value.current?.let { c ->
                 runCatching { repo.setJob(c.torrentId, c.fileId, JobState.NeedsAttention, "Stopped by an error: ${Redact.text(e.message ?: e.javaClass.simpleName)}", curTarget?.length() ?: 0) }

@@ -1,5 +1,18 @@
 package app.softfog.tbdm.ui.tree
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -30,6 +43,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.softfog.tbdm.download.DownloadService
+import app.softfog.tbdm.log.AppLog
 import app.softfog.tbdm.download.StorageAccess
 import app.softfog.tbdm.download.formatBytes
 import app.softfog.tbdm.download.progressLine
@@ -50,17 +64,21 @@ fun rememberDownloadStarter(vm: LibraryViewModel, snackbar: SnackbarHostState): 
     LaunchedEffect(requested) {
         if (!requested) return@LaunchedEffect
         requested = false
+        AppLog.i("Start") { "Start/Resume requested: move=${vm.moveState.value != null}, running=${vm.run.value.running}, paused=${vm.run.value.paused}" }
         if (vm.moveState.value != null) {
+            AppLog.i("Start") { "Refused: a move is running" }
             snackbar.showSnackbar("Files are being moved. Start downloading when the move has finished.")
             return@LaunchedEffect
         }
         if (!StorageAccess.granted(context)) {
+            AppLog.i("Start") { "Refused: storage access is off" }
             snackbar.showSnackbar("Storage access is off. Turn it on in Android settings for TBxDM, then start again.")
             return@LaunchedEffect
         }
         if (Build.VERSION.SDK_INT >= 33) notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
         val p = vm.preflight()
-        if (!p.fits || p.large) preflight = p else DownloadService.start(context)
+        AppLog.i("Start") { "Preflight: need ${p.need} B on ${p.where}, free ${p.free}, total ${p.total}, fits=${p.fits}, large=${p.large}" }
+        if (!p.fits || p.large) preflight = p else { AppLog.i("Start") { "Starting the service" }; DownloadService.start(context) }
     }
 
     preflight?.let { p ->
@@ -74,7 +92,7 @@ fun rememberDownloadStarter(vm: LibraryViewModel, snackbar: SnackbarHostState): 
                 )
             },
             confirmButton = {
-                if (p.fits) TextButton(onClick = { preflight = null; DownloadService.start(context) }) { Text("Start") }
+                if (p.fits) TextButton(onClick = { preflight = null; AppLog.i("Start") { "Confirmed in the preflight dialog; starting the service" }; DownloadService.start(context) }) { Text("Start") }
                 else TextButton(onClick = { preflight = null }) { Text("OK") }
             },
             dismissButton = { if (p.fits) TextButton(onClick = { preflight = null }) { Text("Cancel") } },
@@ -88,19 +106,36 @@ fun rememberDownloadStarter(vm: LibraryViewModel, snackbar: SnackbarHostState): 
  * file downloads, and one button (Start, Pause or Resume). Tapping the text opens the queue.
  * Hidden when there is nothing queued and no run to show.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun DownloadStrip(vm: LibraryViewModel, onStart: () -> Unit, onOpenQueue: () -> Unit) {
+fun DownloadStrip(vm: LibraryViewModel, onStart: () -> Unit, onOpenQueue: () -> Unit, onOpenLog: () -> Unit) {
     val queue by vm.queue.collectAsStateWithLifecycle()
     val run by vm.run.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val pending = queue.filter { it.job.pending }
     if (pending.isEmpty() && !run.running && run.problems.isEmpty()) return
     val cur = run.current
+    var menu by remember { mutableStateOf(false) }
+    var report by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    // A long press on the button or the status text opens the tools menu (D-049).
+    val press = remember { MutableInteractionSource() }
+    var longFired by remember { mutableStateOf(false) }
+    LaunchedEffect(press) {
+        press.interactions.collectLatest {
+            if (it is PressInteraction.Press) {
+                longFired = false
+                delay(LONG_PRESS_MS)
+                longFired = true
+                menu = true
+            }
+        }
+    }
     Surface(tonalElevation = 2.dp, modifier = Modifier.fillMaxWidth()) {
         Column {
             if (run.running && cur != null) LinearProgressIndicator(progress = { run.fraction }, modifier = Modifier.fillMaxWidth())
             Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f).clickable(onClick = onOpenQueue)) {
+                Column(Modifier.weight(1f).combinedClickable(onClick = onOpenQueue, onLongClick = { menu = true })) {
                     if (run.running && cur != null) {
                         Text("File ${run.index}/${run.count} · ${cur.path.substringAfterLast('/')}", style = MaterialTheme.typography.labelLarge, maxLines = 1)
                         Text(progressLine(run), style = MaterialTheme.typography.bodySmall, maxLines = 1)
@@ -117,12 +152,46 @@ fun DownloadStrip(vm: LibraryViewModel, onStart: () -> Unit, onOpenQueue: () -> 
                 if (run.running) {
                     OutlinedButton(onClick = { DownloadService.pause(context) }) { Text("Pause") }
                 } else {
-                    Button(onClick = onStart, enabled = pending.isNotEmpty()) { Text(if (run.paused) "Resume" else "Start") }
+                    // Never disabled: a tap that can't act says why (spec 13-diagnostics.md).
+                    Button(
+                        onClick = {
+                            if (longFired) { longFired = false; return@Button }
+                            AppLog.i("Start") { "Button tapped: pending=${pending.size}, running=${run.running}, paused=${run.paused}" }
+                            if (pending.isEmpty()) vm.say("Nothing to download: every job is completed or skipped.") else onStart()
+                        },
+                        interactionSource = press,
+                    ) { Text(if (run.paused) "Resume" else "Start") }
+                }
+                Box {
+                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        DropdownMenuItem(text = { Text("Start anyway (skip checks)") }, onClick = {
+                            menu = false
+                            AppLog.i("Start") { "Start anyway chosen: preflight and move check skipped" }
+                            DownloadService.start(context)
+                        })
+                        DropdownMenuItem(text = { Text("Rescan the queue") }, onClick = { menu = false; vm.rescanQueue() })
+                        DropdownMenuItem(text = { Text("What does the app see?") }, onClick = {
+                            menu = false
+                            scope.launch { report = vm.diagnosticReport(context) }
+                        })
+                        DropdownMenuItem(text = { Text("Show log") }, onClick = { menu = false; onOpenLog() })
+                    }
                 }
             }
         }
     }
+    report?.let { text ->
+        AlertDialog(
+            onDismissRequest = { report = null },
+            title = { Text("What the app sees") },
+            text = { Text(text, style = MaterialTheme.typography.bodySmall, modifier = Modifier.verticalScroll(rememberScrollState())) },
+            confirmButton = { TextButton(onClick = { report = null }) { Text("Close") } },
+            dismissButton = { TextButton(onClick = { report = null; onOpenLog() }) { Text("Show log") } },
+        )
+    }
 }
+
+private const val LONG_PRESS_MS = 600L
 
 /**
  * Confirms removing jobs from the queue (D-033). Says how many are partly or fully

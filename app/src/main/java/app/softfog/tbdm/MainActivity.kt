@@ -18,6 +18,7 @@ import app.softfog.tbdm.ui.onboarding.OnboardingScreen
 import app.softfog.tbdm.ui.onboarding.OnboardingViewModel
 import app.softfog.tbdm.ui.theme.TbdmTheme
 import app.softfog.tbdm.ui.storage.StorageScreen
+import app.softfog.tbdm.ui.log.DiagnosticsScreen
 import app.softfog.tbdm.ui.update.UpdateScreen
 import app.softfog.tbdm.ui.tree.LibraryScreen
 import app.softfog.tbdm.ui.tree.LibraryViewModel
@@ -63,9 +64,11 @@ class MainActivity : ComponentActivity() {
                         var showQueue by rememberSaveable { mutableStateOf(false) }
                         var showStorage by rememberSaveable { mutableStateOf(false) }
                         var showUpdates by rememberSaveable { mutableStateOf(false) }
+                        var showLog by rememberSaveable { mutableStateOf(false) }
                         val update by graph.updater.available.collectAsStateWithLifecycle(initialValue = null)
                         when {
                             showStorage -> StorageScreen(destination, onBack = { showStorage = false })
+                            showLog -> DiagnosticsScreen(onBack = { showLog = false })
                             showUpdates -> UpdateScreen(graph.updater, onBack = { showUpdates = false })
                             showQueue -> QueueScreen(vm, onBack = { showQueue = false })
                             else -> LibraryScreen(
@@ -73,6 +76,7 @@ class MainActivity : ComponentActivity() {
                                 onOpenQueue = { showQueue = true },
                                 onOpenStorage = { showStorage = true },
                                 onOpenUpdates = { showUpdates = true },
+                                onOpenLog = { showLog = true },
                                 update = update,
                             )
                         }

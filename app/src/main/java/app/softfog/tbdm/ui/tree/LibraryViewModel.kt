@@ -8,7 +8,11 @@ import app.softfog.tbdm.download.DownloadRunner
 import app.softfog.tbdm.download.ItemOutcome
 import app.softfog.tbdm.download.RunState
 import app.softfog.tbdm.download.Sidecar
+import app.softfog.tbdm.AppInfo
+import app.softfog.tbdm.BuildConfig
 import app.softfog.tbdm.download.StorageAccess
+import app.softfog.tbdm.download.formatBytes
+import app.softfog.tbdm.log.AppLog
 import app.softfog.tbdm.download.QueueBackup
 import app.softfog.tbdm.ui.LocalTime
 import app.softfog.tbdm.data.DestinationRuleEntity
@@ -368,8 +372,9 @@ class LibraryViewModel(
                     ask.moves.forEachIndexed { i, m ->
                         val file = m.item.path.substringAfterLast('/')
                         _moveState.value = MoveState(i + 1, ask.moves.size, file, 0, m.from.length())
+                        AppLog.i("Move") { "Move ${m.from.path} -> ${m.to.path} (${m.from.length()} bytes)" }
                         when (val r = mover.move(m.from, m.to) { done, total -> _moveState.update { it?.copy(done = done, total = total) } }) {
-                            is MoveResult.Failed -> failures += "$file: ${r.message}"
+                            is MoveResult.Failed -> { failures += "$file: ${r.message}"; AppLog.e("Move") { "Move failed: ${r.message}" } }
                             else -> moved++
                         }
                     }
@@ -491,6 +496,7 @@ class LibraryViewModel(
             val target = File(resolve(item).destination, item.path)
             val disk = DiskFacts(target.isFile, if (target.isFile) target.length() else 0, Sidecar.fileFor(target).exists() || Sidecar.tmpFor(target).exists())
             val next = reconcile(item.job, item.reason, item.bytesOnDisk, item.size, disk, target.path) ?: continue
+            AppLog.d("Reconcile") { "${item.path}: ${item.job.name} -> ${next.state.name} (${next.reason ?: "-"}, ${next.bytes} bytes)" }
             repo.setJob(item.torrentId, item.fileId, next.state, next.reason, next.bytes)
         }
     }
@@ -593,6 +599,40 @@ class LibraryViewModel(
         }
     }
 
+
+    fun say(text: String) { viewModelScope.launch { _messages.send(text) } }
+
+    /** The long-press menu's "Rescan the queue": states and bytes are re-read from disk. */
+    fun rescanQueue() {
+        viewModelScope.launch {
+            if (run.value.running) { _messages.send("A download is running; pause it before rescanning."); return@launch }
+            AppLog.i("Queue") { "Manual rescan" }
+            reconcileJobs(File(destination.value))
+            _messages.send("Queue rescanned from the files on disk")
+        }
+    }
+
+    /** Everything the Start button decides on, as text for the "What does the app see?" dialog; also logged. */
+    suspend fun diagnosticReport(context: android.content.Context): String {
+        val items = withContext(Dispatchers.IO) { repo.queueNow() }
+        val r = run.value
+        val p = runCatching { preflight() }.getOrNull()
+        val text = buildString {
+            appendLine("App ${AppInfo.HUD}, build ${BuildConfig.BUILD_RUN}")
+            appendLine("Default destination: ${destination.value}")
+            appendLine("Storage access: ${if (StorageAccess.granted(context)) "granted" else "OFF"}")
+            appendLine("Run: running=${r.running}, paused=${r.paused}, message=${r.message ?: "-"}")
+            appendLine("Move in progress: ${moveState.value != null}")
+            appendLine("Queue: ${items.size} job(s); " + JobState.entries.joinToString(", ") { s -> "${s.name}=${items.count { it.job == s }}" })
+            appendLine("Pending (Start would work on): ${items.count { it.job.pending }}")
+            p?.let { appendLine("Preflight: need ${formatBytes(it.need)} on ${it.where}, free ${it.free?.let(::formatBytes) ?: "unknown"}, total ${formatBytes(it.total)}, fits=${it.fits}") }
+                ?: appendLine("Preflight: failed to compute")
+            appendLine("First jobs:")
+            items.take(8).forEach { appendLine("- ${it.job.name} ${it.path.substringAfterLast('/')} (${formatBytes(it.bytesOnDisk)}/${formatBytes(it.size)})${it.reason?.let { r -> " — $r" } ?: ""}") }
+        }
+        AppLog.i("Report") { text.replace("\n", " | ") }
+        return text
+    }
 
     private companion object {
         const val BACKUP_DEBOUNCE_MS = 3_000L
