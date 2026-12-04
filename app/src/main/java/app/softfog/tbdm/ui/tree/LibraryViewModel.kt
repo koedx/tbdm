@@ -336,8 +336,6 @@ class LibraryViewModel(
                     }
                 }
         }
-        viewModelScope.launch { offerRestore() }
-        viewModelScope.launch { backupQueue() }
     }
 
     /**
@@ -449,6 +447,13 @@ class LibraryViewModel(
 
     private companion object {
         const val BACKUP_DEBOUNCE_MS = 3_000L
+    }
+
+    // Last in the class on purpose: viewModelScope starts coroutines immediately (Main.immediate),
+    // so they must not run before the properties they use are initialised (0.4.0 crashed on that).
+    init {
+        viewModelScope.launch { offerRestore() }
+        viewModelScope.launch { backupQueue() }
     }
 
     override fun onCleared() {

@@ -201,3 +201,8 @@ Supersedes: the single `.tbdm-queue.json` name in D-032.
 What: With All files access (API 30+) every volume, the SD card included, is written directly through plain paths; SAF is used only without it (API 29, the tablet). Settings → Storage volumes shows the Android version and whether All files access is on, offers the storage permission when missing, checks direct writes on every volume and, where a folder is granted, writes through it too. The build order shifts by one: destinations in 0.4.2, the dashboard in 0.4.3.
 Why: The user will use SD card downloads mainly from an Android 11 phone, and the app must still work on the Score 7T (2026-12-03). On Android 11 All files access covers shared storage on removable volumes, so direct writes are faster and simpler than SAF there (UNVERIFIED until the check passes on the phone); Android 10 has no All files access, so the tablet keeps SAF.
 Supersedes: SAF as the only way to write an SD card in D-031; the version numbers in D-038.
+
+## D-041 · 2026-12-04
+What: Planned work is listed by feature and order, not by version number; a version is assigned when a build is made. 0.4.2 is the fix for the 0.4.0/0.4.1 startup crash.
+Why: Fixes and device changes (D-040, this crash) kept shifting pre-assigned numbers.
+Supersedes: the version numbers in D-038 and D-040's build-order note.
