@@ -35,7 +35,7 @@
 - The scan also runs right after files are queued, so files already on disk show their real state.
 
 ## Interrupted-download scan
-- At start, after each run and on destination change, the app walks the destination for `*.tbdm` sidecars. A sidecar matches the active profile's library by torrent and file id when the path still agrees, else by relative path. Sidecars of another account are ignored; files already queued are left out.
+- At start, after each run and on destination change, the app walks the default destination and every folder a destination rule points to (folders inside another one are walked once) for `*.tbdm` sidecars. A sidecar matches the active profile's library by torrent and file id when the path still agrees, else by relative path. Sidecars of another account are ignored; files already queued are left out.
 - A banner shows "N interrupted download(s) · size" with one action, "Queue them all", which appends them to the queue. A normal run then resumes them. Works offline.
 
 ## Speed cap
@@ -45,6 +45,6 @@
 - Writes go through the volume interface (`09-storage.md`); on an SD card through SAF, with the same Range resume.
 
 ## Preflight
-- Before a run, free space at the destination is compared with the queue's remaining bytes (missing part of partials, nothing for finished files), keeping 64 MiB spare. If it doesn't fit, the run doesn't start and the dialog says why. A need of 1 GiB or more is stated in a dialog and confirmed before the run.
+- Before a run, free space is compared per storage volume with the remaining bytes of the files going there (missing part of partials, nothing for finished files), keeping 64 MiB spare. If a volume is short, the run doesn't start and the dialog names it and says why. A total need of 1 GiB or more is stated in a dialog and confirmed before the run.
 - Storage access is checked at start; on API 33+ the notification permission is requested.
 - Each file checks free space before it starts. If space runs short, the current file stops cleanly (resumable) and the run ends with an explanation.

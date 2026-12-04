@@ -29,6 +29,7 @@
 
 ## Info pane and footer
 - Bottom info pane: full path of the focused node, counts and sizes, and contextual actions. For a torrent it also shows the date added to the account and, separately, the date TorBox first cached it (`cached_at`). Only the date added is used for sorting. Actions are atomic chips (an action is never split from its label when wrapping).
+- The info pane has a "Saves to:" field: where this item goes and why ("default folder", "set here", "set on Season 1", "set on the torrent"). Tapping it opens the destination dialog (`09-storage.md`).
 - Footer: all: N torrents · N files · total size │ queue: N files · size │ destination folder.
 - The HUD shows `APP_VERSION` and `REVISION_DATE` together.
 

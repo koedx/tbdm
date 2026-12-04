@@ -8,7 +8,7 @@ plugins {
 
 // Version constants. APP_VERSION is semantic; REVISION_DATE is the ISO date of the
 // revision. They are separate on purpose and are shown together in the HUD.
-val appVersion = "0.4.6"
+val appVersion = "0.4.7"
 val revisionDate = "2026-12-04"
 
 // The CI run number (GITHUB_RUN_NUMBER) identifies the build to the in-app updater; 0 for local builds.

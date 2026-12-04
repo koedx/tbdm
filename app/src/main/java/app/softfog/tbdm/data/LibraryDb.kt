@@ -81,10 +81,13 @@ data class QueueItemEntity(
  */
 @Entity(tableName = "destination_rule", primaryKeys = ["torrentId", "relPath"])
 data class DestinationRuleEntity(
-    val torrentId: Long,
-    val relPath: String,
-    val destination: String,
-)
+    override val torrentId: Long,
+    override val relPath: String,
+    override val destination: String,
+) : RuleLike
+
+/** Just a torrent's id and name, for turning file paths into tree paths. */
+data class TorrentName(val id: Long, val name: String)
 
 /** Small key/value facts about the cache: last refresh time, account id. */
 @Entity(tableName = "meta")
@@ -189,6 +192,18 @@ interface LibraryDao {
 
     @Query("SELECT * FROM destination_rule")
     fun destinationRules(): Flow<List<DestinationRuleEntity>>
+
+    @Query("SELECT id, name FROM torrent")
+    suspend fun torrentNames(): List<TorrentName>
+
+    @Query("SELECT * FROM destination_rule")
+    suspend fun rulesNow(): List<DestinationRuleEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun putRule(rule: DestinationRuleEntity)
+
+    @Query("DELETE FROM destination_rule WHERE torrentId = :torrentId AND relPath = :relPath")
+    suspend fun deleteRule(torrentId: Long, relPath: String)
 
     @Query("SELECT * FROM file WHERE torrentId = :torrentId AND fileId = :fileId")
     suspend fun file(torrentId: Long, fileId: Long): FileEntity?

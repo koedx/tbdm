@@ -231,3 +231,8 @@ Supersedes: the blanket UTC rule in CLAUDE.md and the "UTC" display notes in 03-
 What: After an in-app update the new version posts an "Updated to X · tap to open" notification, from a receiver for `MY_PACKAGE_REPLACED`, only when the updater marked the install as its own just before committing. The app doesn't reopen by itself.
 Why: User asked whether the app should relaunch (2026-12-04). Android stops the old process and apps can't start their screen from the background on Android 10+, so a notification is the supported way; the user chose it over leaving it.
 Supersedes: nothing.
+
+## D-047 · 2026-12-04
+What: Destination rules (D-034) are built, together with moving started files, in 0.4.7. A rule on a folder or torrent always covers everything below it; there is no "this folder only" variant, and a rule on a file or sub-folder overrides it. The picker is Android's folder picker (`OpenDocumentTree`): its result becomes a path and the grant is kept, so one step both chooses the folder and, on Android 10, gives write access to a card. Rules are keyed by the tree path the info panel shows. The queue backup carries the rules. Preflight adds up the need per storage volume.
+Why: Matches the approved design (D-034) with two simplifications: "this item only" on a folder had no clear meaning (files directly inside it can be given file rules), and a separate grant step for the SD card is unnecessary when the folder picker already gives one.
+Supersedes: the "this item only / this folder and everything below" scope choice in the 0.4 design draft; the single-destination preflight in 08-downloads.md.

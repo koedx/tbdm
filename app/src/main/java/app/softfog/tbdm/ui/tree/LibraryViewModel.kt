@@ -11,7 +11,14 @@ import app.softfog.tbdm.download.Sidecar
 import app.softfog.tbdm.download.StorageAccess
 import app.softfog.tbdm.download.QueueBackup
 import app.softfog.tbdm.ui.LocalTime
+import app.softfog.tbdm.data.DestinationRuleEntity
 import app.softfog.tbdm.data.DiskFacts
+import app.softfog.tbdm.data.RuleIndex
+import app.softfog.tbdm.data.volumeKey
+import app.softfog.tbdm.storage.FileMover
+import app.softfog.tbdm.storage.MoveResult
+import app.softfog.tbdm.data.TreePaths
+import kotlinx.coroutines.withTimeoutOrNull
 import app.softfog.tbdm.data.JobState
 import app.softfog.tbdm.data.reconcile
 import app.softfog.tbdm.storage.StorageRouter
@@ -48,12 +55,16 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-/** Result of the free-space check before a run. [free] is null when it can't be measured. */
-data class Preflight(val need: Long, val free: Long?) {
+/**
+ * Result of the free-space check before a run, per storage volume (D-034). When a volume is
+ * short, [need], [free] and [where] describe it; otherwise they describe the biggest need.
+ * [total] is the whole run. [free] is null when it can't be measured.
+ */
+data class Preflight(val need: Long, val free: Long?, val where: String = "", val total: Long = need) {
     /** Keeps a margin so the tablet never fills up completely. */
     val fits: Boolean get() = free == null || need + MARGIN <= free
     /** Needs of 1 GiB or more are stated up front and confirmed (spec 08-downloads.md, Preflight). */
-    val large: Boolean get() = need >= GIB
+    val large: Boolean get() = total >= GIB
 
     companion object {
         const val GIB = 1L shl 30
@@ -63,6 +74,18 @@ data class Preflight(val need: Long, val free: Long?) {
 
 /** Interrupted downloads found on disk: [items] can be queued, [unknown] aren't in this library. */
 data class Interrupted(val items: List<QueueItemEntity> = emptyList(), val unknown: Int = 0)
+
+/** A move in progress (D-034): file [index] of [count], [done] of [total] bytes. */
+data class MoveState(val index: Int, val count: Int, val name: String, val done: Long, val total: Long)
+
+/** One file to move when a destination changes. */
+data class PlannedMove(val item: QueueItemEntity, val from: File, val to: File)
+
+/**
+ * A destination change waiting for the user's choice because [moves] files are already started or
+ * finished at the old place: move them too, or leave them (they then download again at the new place).
+ */
+data class DestAsk(val torrentId: Long, val relPath: String, val label: String, val newDestination: String?, val moves: List<PlannedMove>)
 
 /** A removal waiting for the user's OK (D-033): how many jobs, how many partly or fully downloaded. */
 data class RemoveAsk(val keys: Set<Pair<Long, Long>>, val partial: Int, val completed: Int, val title: String)
@@ -79,7 +102,23 @@ class LibraryViewModel(
     private val downloads: DownloadRunner,
     private val destinationFlow: Flow<String>,
     private val storage: StorageRouter = StorageRouter.plain,
+    /** Asks the download service to pause (needs a Context, which the view model doesn't have). */
+    private val pauseRun: () -> Unit = {},
 ) : ViewModel() {
+
+    private val mover = FileMover(storage)
+
+    /** Non-null while files are being moved; blocks the reconcile scan and starting a run. */
+    private val _moveState = MutableStateFlow<MoveState?>(null)
+    val moveState: StateFlow<MoveState?> = _moveState.asStateFlow()
+    private var moveJob: Job? = null
+
+    private val _destAsk = MutableStateFlow<DestAsk?>(null)
+    val destAsk: StateFlow<DestAsk?> = _destAsk.asStateFlow()
+
+    /** Destination rules, for the info panel (D-034). */
+    val rules: StateFlow<List<DestinationRuleEntity>> =
+        repo.rules.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /** Download folder (spec 09-storage.md). */
     val destination: StateFlow<String> =
@@ -93,17 +132,25 @@ class LibraryViewModel(
      * their missing part, finished files nothing) against free space at the destination.
      */
     suspend fun preflight(): Preflight = withContext(Dispatchers.IO) {
-        val dest = File(destination.value)
-        var need = 0L
+        val resolve = repo.resolver(destination.value)
+        val need = LinkedHashMap<String, Long>()
+        val sample = HashMap<String, String>()
         for (item in repo.queueNow().filter { it.job.pending }) {
+            val dest = resolve(item).destination
             val target = File(dest, item.path)
-            need += when {
+            val bytes = when {
                 !target.exists() -> item.size
                 Sidecar.fileFor(target).exists() -> (item.size - target.length()).coerceAtLeast(0)
                 else -> 0
             }
+            val key = volumeKey(dest)
+            need[key] = (need[key] ?: 0) + bytes
+            sample.putIfAbsent(key, dest)
         }
-        Preflight(need, StorageAccess.freeBytes(dest.path))
+        val volumes = need.map { (k, n) -> Triple(sample.getValue(k), n, StorageAccess.freeBytes(sample.getValue(k))) }
+        val short = volumes.filter { (_, n, f) -> f != null && n + Preflight.MARGIN > f }.maxByOrNull { (_, n, f) -> n - f!! }
+        val shown = short ?: volumes.maxByOrNull { it.second }
+        Preflight(shown?.second ?: 0, shown?.third, shown?.first ?: destination.value, total = need.values.sum())
     }
 
     fun restartFromZero(o: ItemOutcome) = downloads.restartFromZero(o.torrentId, o.fileId)
@@ -255,6 +302,101 @@ class LibraryViewModel(
         return warning
     }
 
+    /**
+     * Sets the destination of [node] and everything below it (a folder or torrent), or of one
+     * file, to [newDestination]; null removes the rule so it inherits again (D-034). If files below
+     * are already started or finished somewhere else, asks first whether to move them.
+     */
+    fun chooseDestination(node: Node, newDestination: String?) {
+        viewModelScope.launch {
+            val torrentId = node.owningTorrentId
+            val rel = node.ruleKey
+            val current = repo.rulesNow()
+            val after = current.filterNot { it.torrentId == torrentId && it.relPath == rel } +
+                (newDestination?.let { listOf(DestinationRuleEntity(torrentId, rel, it)) } ?: emptyList())
+            val before = repo.resolver(destination.value, current)
+            val next = repo.resolver(destination.value, after)
+            val name = repo.torrentName(torrentId) ?: ""
+            val below = repo.queueNow().filter { it.torrentId == torrentId && inside(node, TreePaths.of(name, it.path)) }
+            val moves = withContext(Dispatchers.IO) {
+                below.mapNotNull { item ->
+                    val from = before(item).destination
+                    val to = next(item).destination
+                    if (from == to || !(item.job == JobState.Completed || item.bytesOnDisk > 0)) null
+                    else PlannedMove(item, File(from, item.path), File(to, item.path))
+                }
+            }
+            val ask = DestAsk(torrentId, rel, node.name, newDestination, moves)
+            if (moves.isEmpty()) applyDestination(ask, move = false) else _destAsk.value = ask
+        }
+    }
+
+    private fun inside(node: Node, treePath: String) = when (node) {
+        is Node.Torrent -> true
+        is Node.Folder -> treePath.startsWith(node.path + "/")
+        is Node.File -> treePath == node.path
+    }
+
+    fun confirmDestination(move: Boolean) {
+        val ask = _destAsk.value ?: return
+        _destAsk.value = null
+        applyDestination(ask, move)
+    }
+
+    fun cancelDestination() { _destAsk.value = null }
+
+    fun cancelMove() { moveJob?.cancel() }
+
+    private fun applyDestination(ask: DestAsk, move: Boolean) {
+        moveJob = viewModelScope.launch {
+            if (move) _moveState.value = MoveState(0, ask.moves.size, "", 0, 0)
+            try {
+                // A file being downloaded is paused first; its partial file moves with its sidecar.
+                val cur = run.value.current
+                if (move && run.value.running && cur != null && ask.moves.any { it.item.torrentId == cur.torrentId && it.item.fileId == cur.fileId }) {
+                    pauseRun()
+                    withTimeoutOrNull(15_000) { downloads.state.first { !it.running } }
+                    if (run.value.running) {
+                        _messages.send("Couldn't pause the download in time; nothing was changed. Pause it and try again.")
+                        return@launch
+                    }
+                }
+                if (ask.newDestination == null) repo.clearRule(ask.torrentId, ask.relPath) else repo.setRule(ask.torrentId, ask.relPath, ask.newDestination)
+                val failures = ArrayList<String>()
+                var moved = 0
+                if (move) {
+                    ask.moves.forEachIndexed { i, m ->
+                        val file = m.item.path.substringAfterLast('/')
+                        _moveState.value = MoveState(i + 1, ask.moves.size, file, 0, m.from.length())
+                        when (val r = mover.move(m.from, m.to) { done, total -> _moveState.update { it?.copy(done = done, total = total) } }) {
+                            is MoveResult.Failed -> failures += "$file: ${r.message}"
+                            else -> moved++
+                        }
+                    }
+                }
+                _moveState.value = null
+                reconcileJobs(File(destination.value))
+                _messages.send(
+                    when {
+                        ask.moves.isEmpty() -> if (ask.newDestination == null) "${ask.label}: destination reset to inherited" else "${ask.label}: files go to ${ask.newDestination}"
+                        !move -> "${ask.label}: new files go to ${ask.newDestination ?: "the inherited folder"}; ${ask.moves.size} started or finished file(s) stay where they are and download again there"
+                        failures.isEmpty() -> "Moved $moved file(s) to ${ask.newDestination ?: "the inherited folder"}"
+                        else -> "Moved $moved file(s); ${failures.size} failed: ${failures.first()}"
+                    },
+                )
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                withContext(kotlinx.coroutines.NonCancellable) {
+                    _moveState.value = null
+                    reconcileJobs(File(destination.value))
+                    _messages.send("Move cancelled. Files already moved stay at the new place; the rest stay where they were.")
+                }
+                throw e
+            } finally {
+                _moveState.value = null
+            }
+        }
+    }
+
     /** Keys of files present in the library, to flag queue items that left TorBox. */
     val libraryFileKeys: StateFlow<Set<Pair<Long, Long>>> =
         repo.files.map { f -> f.mapTo(HashSet()) { it.torrentId to it.fileId } as Set<Pair<Long, Long>> }
@@ -329,9 +471,9 @@ class LibraryViewModel(
 
     init {
         viewModelScope.launch {
-            combine(destination, run.map { it.running }.distinctUntilChanged()) { d, r -> d to r }
-                .collectLatest { (dest, running) ->
-                    if (!running) {
+            combine(destination, run.map { it.running }.distinctUntilChanged(), repo.rules, _moveState) { d, r, _, m -> Triple(d, r, m) }
+                .collectLatest { (dest, running, moving) ->
+                    if (!running && moving == null) {
                         reconcileJobs(File(dest))
                         _interrupted.value = scanInterrupted(File(dest))
                     }
@@ -344,8 +486,9 @@ class LibraryViewModel(
      * on disk from its file and sidecar, through plain paths. Only while no run is active.
      */
     private suspend fun reconcileJobs(dest: File) = withContext(Dispatchers.IO) {
+        val resolve = repo.resolver(dest.path)
         for (item in repo.queueNow()) {
-            val target = File(dest, item.path)
+            val target = File(resolve(item).destination, item.path)
             val disk = DiskFacts(target.isFile, if (target.isFile) target.length() else 0, Sidecar.fileFor(target).exists() || Sidecar.tmpFor(target).exists())
             val next = reconcile(item.job, item.reason, item.bytesOnDisk, item.size, disk, target.path) ?: continue
             repo.setJob(item.torrentId, item.fileId, next.state, next.reason, next.bytes)
@@ -379,6 +522,7 @@ class LibraryViewModel(
         val backup = _restore.value ?: return
         _restore.value = null
         viewModelScope.launch {
+            backup.rules.forEach { repo.setRule(it.torrentId, it.relPath, it.destination) }
             repo.enqueue(backup.jobs.map { QueueItemEntity(it.torrentId, it.fileId, 0, it.path, it.size, it.state, it.reason) })
             reconcileJobs(File(destination.value))
             _messages.send("Restored ${backup.jobs.size} job(s)")
@@ -396,7 +540,7 @@ class LibraryViewModel(
     private suspend fun backupQueue() {
         restoreChecked.first { it }
         var sawJobs = false
-        repo.queue.debounce(BACKUP_DEBOUNCE_MS).collectLatest { q ->
+        combine(repo.queue, repo.rules) { q, rules -> q to rules }.debounce(BACKUP_DEBOUNCE_MS).collectLatest { (q, rules) ->
             if (q.isNotEmpty()) sawJobs = true
             if (!sawJobs || _restore.value != null) return@collectLatest
             val file = backupFile()
@@ -404,6 +548,7 @@ class LibraryViewModel(
                 accountId = repo.accountId,
                 writtenAt = Instant.now().truncatedTo(ChronoUnit.SECONDS).toString(),
                 jobs = q.map { QueueBackup.Job(it.torrentId, it.fileId, it.path, it.size, it.state, it.reason) },
+                rules = rules.map { QueueBackup.Rule(it.torrentId, it.relPath, it.destination) },
             )
             withContext(Dispatchers.IO) {
                 runCatching {
@@ -416,11 +561,14 @@ class LibraryViewModel(
     }
 
     private suspend fun scanInterrupted(dest: File): Interrupted = withContext(Dispatchers.IO) {
-        if (!dest.isDirectory) return@withContext Interrupted()
+        // The default destination and every folder a rule points to; folders inside another root are walked once.
+        val all = (listOf(dest) + repo.rulesNow().map { File(it.destination) }).distinct().filter { it.isDirectory }
+        val roots = all.filter { r -> all.none { o -> o != r && r.absoluteFile.normalize().path.startsWith(o.absoluteFile.normalize().path.trimEnd('/') + "/") } }
+        if (roots.isEmpty()) return@withContext Interrupted()
         val queued = repo.queueNow().mapTo(HashSet()) { it.torrentId to it.fileId }
         val found = ArrayList<QueueItemEntity>()
         var unknown = 0
-        dest.walkTopDown().filter { it.isFile && it.name.endsWith(Sidecar.SUFFIX) }.forEach { f ->
+        roots.asSequence().flatMap { it.walkTopDown() }.filter { it.isFile && it.name.endsWith(Sidecar.SUFFIX) }.forEach { f ->
             val sc = Sidecar.read(f)
             if (sc == null) { unknown++; return@forEach }
             if (sc.accountId != null && repo.accountId != null && sc.accountId != repo.accountId) return@forEach

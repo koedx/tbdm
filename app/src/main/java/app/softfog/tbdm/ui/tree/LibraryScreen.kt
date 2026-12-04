@@ -45,7 +45,10 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.softfog.tbdm.AppInfo
+import app.softfog.tbdm.data.DestinationRuleEntity
 import app.softfog.tbdm.data.JobState
+import app.softfog.tbdm.data.RuleIndex
+import androidx.compose.foundation.clickable
 import app.softfog.tbdm.ui.LocalTime
 import app.softfog.tbdm.update.UpdateRelease
 import androidx.compose.material3.DropdownMenu
@@ -81,6 +84,7 @@ fun LibraryScreen(
     val interrupted by vm.interrupted.collectAsStateWithLifecycle()
     val run by vm.run.collectAsStateWithLifecycle()
     val restore by vm.restore.collectAsStateWithLifecycle()
+    val rules by vm.rules.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     val startDownloads = rememberDownloadStarter(vm, snackbar)
     LaunchedEffect(vm) { vm.messages.collect { snackbar.showSnackbar(it) } }
@@ -189,8 +193,9 @@ fun LibraryScreen(
         bottomBar = {
             Surface(tonalElevation = 3.dp) {
                 Column(Modifier.fillMaxWidth()) {
+                    MoveStrip(vm)
                     DownloadStrip(vm, onStart = startDownloads, onOpenQueue = onOpenQueue)
-                    focused?.let { InfoPane(it, vm) }
+                    focused?.let { InfoPane(it, vm, destination, rules) }
                     HorizontalDivider()
                     val list = torrents.orEmpty()
                     Text(
@@ -240,6 +245,7 @@ fun LibraryScreen(
         }
     }
     RemoveJobsDialog(vm)
+    DestinationAskDialog(vm)
 }
 
 /**
@@ -288,10 +294,22 @@ private fun TreeLine(row: TreeRow, focused: Boolean, onTap: () -> Unit, onLongPr
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun InfoPane(node: Node, vm: LibraryViewModel) {
+private fun InfoPane(node: Node, vm: LibraryViewModel, defaultDestination: String, rules: List<DestinationRuleEntity>) {
+    var picking by remember(node.key) { mutableStateOf(false) }
+    val index = remember(rules) { RuleIndex(rules) }
+    val resolved = index.resolve(node.owningTorrentId, node.path, defaultDestination)
+    val own = index.own(node.owningTorrentId, node.ruleKey)
     Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(node.path, style = MaterialTheme.typography.bodySmall)
         Text(infoLine(node), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        // The destination field: tap to choose where this item (and everything below it) is saved.
+        Text(
+            "Saves to: ${resolved.destination} · ${destinationSource(resolved.from, own != null)} ›",
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.fillMaxWidth().clickable { picking = true }.padding(vertical = 8.dp),
+        )
+        if (picking) DestinationDialog(node, resolved.destination, hasOwnRule = own != null, vm = vm, onDismiss = { picking = false })
         if (node !is Node.File) {
             // Each action is one chip, so a label never wraps away from its action.
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -300,6 +318,14 @@ private fun InfoPane(node: Node, vm: LibraryViewModel) {
             }
         }
     }
+}
+
+/** "default", "set here" or "set on Season 1" for the info panel. */
+private fun destinationSource(from: String?, here: Boolean): String = when {
+    from == null -> "default folder"
+    here -> "set here"
+    from == "" -> "set on the torrent"
+    else -> "set on ${from.substringAfterLast('/')}"
 }
 
 private fun infoLine(node: Node): String = when (node) {

@@ -9,11 +9,13 @@ import kotlinx.serialization.json.Json
  */
 @Serializable
 data class QueueBackup(
-    val version: Int = 1,
+    val version: Int = 2,
     val accountId: Long? = null,
     /** UTC, ISO-8601 with Z. */
     val writtenAt: String,
     val jobs: List<Job>,
+    /** Destination rules (D-034); added in version 2. */
+    val rules: List<Rule> = emptyList(),
 ) {
     @Serializable
     data class Job(
@@ -24,6 +26,9 @@ data class QueueBackup(
         val state: String,
         val reason: String? = null,
     )
+
+    @Serializable
+    data class Rule(val torrentId: Long, val relPath: String, val destination: String)
 
     fun encode(): String = JSON.encodeToString(serializer(), this)
 

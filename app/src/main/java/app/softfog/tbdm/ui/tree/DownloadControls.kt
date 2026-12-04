@@ -43,7 +43,6 @@ import app.softfog.tbdm.download.progressLine
 @Composable
 fun rememberDownloadStarter(vm: LibraryViewModel, snackbar: SnackbarHostState): () -> Unit {
     val context = LocalContext.current
-    val destination by vm.destination.collectAsStateWithLifecycle()
     var requested by remember { mutableStateOf(false) }
     var preflight by remember { mutableStateOf<Preflight?>(null) }
     val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
@@ -51,6 +50,10 @@ fun rememberDownloadStarter(vm: LibraryViewModel, snackbar: SnackbarHostState): 
     LaunchedEffect(requested) {
         if (!requested) return@LaunchedEffect
         requested = false
+        if (vm.moveState.value != null) {
+            snackbar.showSnackbar("Files are being moved. Start downloading when the move has finished.")
+            return@LaunchedEffect
+        }
         if (!StorageAccess.granted(context)) {
             snackbar.showSnackbar("Storage access is off. Turn it on in Android settings for TBxDM, then start again.")
             return@LaunchedEffect
@@ -63,11 +66,11 @@ fun rememberDownloadStarter(vm: LibraryViewModel, snackbar: SnackbarHostState): 
     preflight?.let { p ->
         AlertDialog(
             onDismissRequest = { preflight = null },
-            title = { Text(if (p.fits) "This run needs ${formatBytes(p.need)}" else "Not enough space") },
+            title = { Text(if (p.fits) "This run needs ${formatBytes(p.total)}" else "Not enough space") },
             text = {
                 Text(
-                    if (p.fits) "The queue needs ${formatBytes(p.need)} more on the tablet; ${p.free?.let(::formatBytes) ?: "unknown"} is free at $destination."
-                    else "The queue needs ${formatBytes(p.need)}, but only ${p.free?.let(::formatBytes) ?: "unknown"} is free at $destination (keeping 64 MiB spare). Remove items or free space first.",
+                    if (p.fits) "The queue needs ${formatBytes(p.total)} more in total; the most on one storage volume is ${formatBytes(p.need)}, with ${p.free?.let(::formatBytes) ?: "unknown"} free at ${p.where}."
+                    else "The queue needs ${formatBytes(p.need)} at ${p.where}, but only ${p.free?.let(::formatBytes) ?: "unknown"} is free there (keeping 64 MiB spare). Remove items, change their destination or free space first.",
                 )
             },
             confirmButton = {
@@ -145,4 +148,50 @@ fun RemoveJobsDialog(vm: LibraryViewModel) {
         confirmButton = { TextButton(onClick = vm::confirmRemove) { Text("Remove") } },
         dismissButton = { TextButton(onClick = vm::cancelRemove) { Text("Cancel") } },
     )
+}
+
+/** Asks what to do with files already started or finished when a destination changes (D-034). */
+@Composable
+fun DestinationAskDialog(vm: LibraryViewModel) {
+    val ask by vm.destAsk.collectAsStateWithLifecycle()
+    val a = ask ?: return
+    val bytes = a.moves.sumOf { it.from.length() }
+    AlertDialog(
+        onDismissRequest = vm::cancelDestination,
+        title = { Text("Move ${a.moves.size} started or finished file(s)?") },
+        text = {
+            Text(
+                "${a.label} now goes to ${a.newDestination ?: "its inherited folder"}. ${a.moves.size} file(s) (${formatBytes(bytes)}) " +
+                    "are already started or finished at the old place.\n\n" +
+                    "Move them: they are copied to the new place, checked, and then removed from the old one. A running download is paused first.\n\n" +
+                    "Leave them: they stay where they are and download again, from zero, at the new place.",
+            )
+        },
+        confirmButton = { TextButton(onClick = { vm.confirmDestination(move = true) }) { Text("Move them") } },
+        dismissButton = {
+            Row {
+                TextButton(onClick = { vm.confirmDestination(move = false) }) { Text("Leave them") }
+                TextButton(onClick = vm::cancelDestination) { Text("Cancel") }
+            }
+        },
+    )
+}
+
+/** A strip with the progress of a move: file i/N, bytes, and a Cancel button. */
+@Composable
+fun MoveStrip(vm: LibraryViewModel) {
+    val move by vm.moveState.collectAsStateWithLifecycle()
+    val m = move ?: return
+    Surface(tonalElevation = 2.dp, modifier = Modifier.fillMaxWidth()) {
+        Column {
+            LinearProgressIndicator(progress = { if (m.total > 0) (m.done.toFloat() / m.total).coerceIn(0f, 1f) else 0f }, modifier = Modifier.fillMaxWidth())
+            Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(if (m.index == 0) "Preparing to move files…" else "Moving file ${m.index}/${m.count} · ${m.name}", style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                    Text("${formatBytes(m.done)} of ${formatBytes(m.total)}", style = MaterialTheme.typography.bodySmall)
+                }
+                OutlinedButton(onClick = vm::cancelMove) { Text("Cancel") }
+            }
+        }
+    }
 }

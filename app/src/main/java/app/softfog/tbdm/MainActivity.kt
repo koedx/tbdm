@@ -13,6 +13,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import app.softfog.tbdm.data.Profile
+import app.softfog.tbdm.download.DownloadService
 import app.softfog.tbdm.ui.onboarding.OnboardingScreen
 import app.softfog.tbdm.ui.onboarding.OnboardingViewModel
 import app.softfog.tbdm.ui.theme.TbdmTheme
@@ -54,6 +55,7 @@ class MainActivity : ComponentActivity() {
                                     graph.downloads,
                                     graph.profiles.destination,
                                     graph.storage,
+                                    pauseRun = { DownloadService.pause(applicationContext) },
                                 )
                             }
                         })

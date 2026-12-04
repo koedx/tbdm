@@ -58,8 +58,10 @@ class DownloadRunner(private val downloader: FileDownloader) {
 
     @Synchronized fun restartFromZero(torrentId: Long, fileId: Long) { restart += torrentId to fileId }
 
+    /** [destination] is the default; destination rules (D-034) are read before each file, so changes apply from the next one. */
     suspend fun run(repo: LibraryRepository, destination: File) {
         val attempted = HashSet<Pair<Long, Long>>()
+        var curTarget: File? = null
         _state.value = RunState(running = true, message = "Starting")
         try {
             while (true) {
@@ -69,11 +71,13 @@ class DownloadRunner(private val downloader: FileDownloader) {
                 attempted += key
                 val index = attempted.size
                 val count = index + queue.count { (it.torrentId to it.fileId) !in attempted }
-                val target = File(destination, item.path)
+                val where = repo.resolver(destination.path)(item).destination
+                val target = File(where, item.path)
+                curTarget = target
                 repo.setJob(item.torrentId, item.fileId, JobState.Downloading, bytes = target.length())
                 _state.update { it.copy(index = index, count = count, current = item, done = 0, total = item.size, bytesPerSecond = 0, etaSeconds = null, message = "Resolving link for file $index/$count") }
 
-                val result = runOne(repo, destination, item, restart = synchronized(this) { restart.remove(key) })
+                val result = runOne(repo, File(where), item, restart = synchronized(this) { restart.remove(key) })
                 if (result is FileResult.Done || result is FileResult.AlreadyComplete) {
                     repo.setJob(item.torrentId, item.fileId, JobState.Completed, bytes = item.size)
                     _state.update { it.copy(finished = it.finished + 1, message = "${item.path.substringAfterLast('/')}: ${result.message}") }
@@ -93,7 +97,7 @@ class DownloadRunner(private val downloader: FileDownloader) {
         } catch (e: CancellationException) {
             withContext(NonCancellable) {
                 _state.value.current?.let { c ->
-                    runCatching { repo.setJob(c.torrentId, c.fileId, JobState.Paused, bytes = File(destination, c.path).length()) }
+                    runCatching { repo.setJob(c.torrentId, c.fileId, JobState.Paused, bytes = curTarget?.length() ?: 0) }
                 }
                 _state.update {
                     it.copy(running = false, paused = true, message = "Paused. ${it.current?.path?.substringAfterLast('/') ?: "The partial file"} resumes where it stopped.")
@@ -103,7 +107,7 @@ class DownloadRunner(private val downloader: FileDownloader) {
         } catch (e: Exception) {
             // Never silent: an unexpected error ends the run with its reason; partials stay resumable.
             _state.value.current?.let { c ->
-                runCatching { repo.setJob(c.torrentId, c.fileId, JobState.NeedsAttention, "Stopped by an error: ${Redact.text(e.message ?: e.javaClass.simpleName)}", File(destination, c.path).length()) }
+                runCatching { repo.setJob(c.torrentId, c.fileId, JobState.NeedsAttention, "Stopped by an error: ${Redact.text(e.message ?: e.javaClass.simpleName)}", curTarget?.length() ?: 0) }
             }
             _state.update { it.copy(running = false, current = null, message = "Stopped by an error: ${Redact.text(e.message ?: e.javaClass.simpleName)}. Partial files resume next time.") }
         }

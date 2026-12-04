@@ -62,6 +62,17 @@ sealed class Node {
     }
 }
 
+/** The torrent a node belongs to (a folder's id is in its key, "d<torrent id>:<path>"). */
+val Node.owningTorrentId: Long
+    get() = when (this) {
+        is Node.Torrent -> id
+        is Node.File -> torrentId
+        is Node.Folder -> key.substring(1).substringBefore(':').toLong()
+    }
+
+/** The path destination rules use for this node: "" for a whole torrent, else its tree path. */
+val Node.ruleKey: String get() = if (this is Node.Torrent) "" else path
+
 val Node.children: List<Node>
     get() = when (this) {
         is Node.Torrent -> children

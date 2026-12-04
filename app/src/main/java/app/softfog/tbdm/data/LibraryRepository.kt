@@ -63,6 +63,21 @@ class LibraryRepository(
     suspend fun dequeue(keys: Set<Pair<Long, Long>>) = dao.dequeue(keys)
     suspend fun moveTo(torrentId: Long, fileId: Long, position: Int) = dao.moveTo(torrentId, fileId, position)
 
+    val rules: Flow<List<DestinationRuleEntity>> = dao.destinationRules()
+    suspend fun rulesNow(): List<DestinationRuleEntity> = dao.rulesNow()
+    /** The destination of each queue item under the current rules, for [defaultDestination] (D-034). */
+    suspend fun resolver(defaultDestination: String, rules: List<DestinationRuleEntity>? = null): (QueueItemEntity) -> Resolved {
+        val index = RuleIndex(rules ?: dao.rulesNow())
+        val names = dao.torrentNames().associate { it.id to it.name }
+        return { item -> index.resolve(item.torrentId, TreePaths.of(names[item.torrentId] ?: "", item.path), defaultDestination) }
+    }
+
+    /** The tree path of each file, by torrent name, for rules set on nodes. */
+    suspend fun torrentName(id: Long): String? = dao.torrentNames().firstOrNull { it.id == id }?.name
+
+    suspend fun setRule(torrentId: Long, relPath: String, destination: String) = dao.putRule(DestinationRuleEntity(torrentId, relPath, destination))
+    suspend fun clearRule(torrentId: Long, relPath: String) = dao.deleteRule(torrentId, relPath)
+
     /** Records a job's state (D-033); [bytes] null keeps the stored bytes on disk. */
     suspend fun setJob(torrentId: Long, fileId: Long, state: JobState, reason: String? = null, bytes: Long? = null) =
         dao.setJob(torrentId, fileId, state.name, reason, bytes, java.time.Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS).toString())
