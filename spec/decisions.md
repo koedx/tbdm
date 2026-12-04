@@ -236,3 +236,8 @@ Supersedes: nothing.
 What: Destination rules (D-034) are built, together with moving started files, in 0.4.7. A rule on a folder or torrent always covers everything below it; there is no "this folder only" variant, and a rule on a file or sub-folder overrides it. The picker is Android's folder picker (`OpenDocumentTree`): its result becomes a path and the grant is kept, so one step both chooses the folder and, on Android 10, gives write access to a card. Rules are keyed by the tree path the info panel shows. The queue backup carries the rules. Preflight adds up the need per storage volume.
 Why: Matches the approved design (D-034) with two simplifications: "this item only" on a folder had no clear meaning (files directly inside it can be given file rules), and a separate grant step for the SD card is unnecessary when the folder picker already gives one.
 Supersedes: the "this item only / this folder and everything below" scope choice in the 0.4 design draft; the single-destination preflight in 08-downloads.md.
+
+## D-048 · 2026-12-04
+What: An install started from Settings → Updates is followed by a notification in the shade: download progress with speed, time left and Cancel, the Android confirmation prompt, the install-permission request, and failures. Checks stay without notifications.
+Why: The user wants to see the update's state without keeping the app in front, and the confirmation screen can be hidden behind other apps. The notification gives a way back to it.
+Supersedes: nothing; D-044 (no notification for silent checks) still holds.

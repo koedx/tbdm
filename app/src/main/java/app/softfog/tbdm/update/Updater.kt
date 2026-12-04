@@ -65,6 +65,23 @@ class Updater(
     val state: StateFlow<UpdateState> = _state.asStateFlow()
 
     private var job: Job? = null
+    private val notifier = UpdateNotifier(context)
+
+    /** True from the start of an install until it ends: only then does the state show in the shade. */
+    @Volatile private var installing = false
+
+    init {
+        scope.launch {
+            _state.collect { s ->
+                if (!installing) return@collect
+                if (s is UpdateState.Idle || s is UpdateState.Checking) { notifier.clear(); installing = false } else notifier.show(s)
+                if (s is UpdateState.Failed || s == UpdateState.NeedsInstallPermission) installing = false
+            }
+        }
+    }
+
+    /** Android's confirmation screen was started; the notification can reopen it. */
+    fun confirmation(intent: Intent) = notifier.confirmation(intent)
 
     /** The newest build if it is newer than the installed one, else null. */
     val available: kotlinx.coroutines.flow.Flow<UpdateRelease?> = store.data.map { d ->
@@ -158,6 +175,7 @@ class Updater(
     // ---- installing
 
     private suspend fun doInstall(rel: UpdateRelease) {
+        installing = true
         if (!context.packageManager.canRequestPackageInstalls()) {
             _state.value = UpdateState.NeedsInstallPermission
             return
