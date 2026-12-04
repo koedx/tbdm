@@ -17,6 +17,7 @@ import app.softfog.tbdm.ui.onboarding.OnboardingScreen
 import app.softfog.tbdm.ui.onboarding.OnboardingViewModel
 import app.softfog.tbdm.ui.theme.TbdmTheme
 import app.softfog.tbdm.ui.storage.StorageScreen
+import app.softfog.tbdm.ui.update.UpdateScreen
 import app.softfog.tbdm.ui.tree.LibraryScreen
 import app.softfog.tbdm.ui.tree.LibraryViewModel
 import app.softfog.tbdm.ui.tree.QueueScreen
@@ -27,6 +28,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val graph = (application as TbdmApp).graph
+        // Look for a newer build once per real start (not on rotation); the limits in spec 12-updates.md still apply.
+        if (savedInstanceState == null) graph.updater.checkOnOpen()
         // One flow, so onboarding state and profile always arrive together (no flicker).
         val start = combine(graph.profiles.onboarded, graph.profiles.activeProfile) { done, profile -> Start(done, profile) }
         setContent {
@@ -57,10 +60,19 @@ class MainActivity : ComponentActivity() {
                         val destination by graph.profiles.destination.collectAsStateWithLifecycle(initialValue = "")
                         var showQueue by rememberSaveable { mutableStateOf(false) }
                         var showStorage by rememberSaveable { mutableStateOf(false) }
+                        var showUpdates by rememberSaveable { mutableStateOf(false) }
+                        val update by graph.updater.available.collectAsStateWithLifecycle(initialValue = null)
                         when {
                             showStorage -> StorageScreen(destination, onBack = { showStorage = false })
+                            showUpdates -> UpdateScreen(graph.updater, onBack = { showUpdates = false })
                             showQueue -> QueueScreen(vm, onBack = { showQueue = false })
-                            else -> LibraryScreen(vm, p, destination, onOpenQueue = { showQueue = true }, onOpenStorage = { showStorage = true })
+                            else -> LibraryScreen(
+                                vm, p, destination,
+                                onOpenQueue = { showQueue = true },
+                                onOpenStorage = { showStorage = true },
+                                onOpenUpdates = { showUpdates = true },
+                                update = update,
+                            )
                         }
                     }
                 }

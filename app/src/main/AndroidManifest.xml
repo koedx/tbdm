@@ -12,6 +12,9 @@
     <!-- Keeps the CPU awake while a file downloads with the screen off. -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
+    <!-- The in-app updater installs new builds of this app itself (spec 12-updates.md). -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
     <!-- Storage (spec 09-storage.md): runtime permission + legacy storage on API 29,
          All files access on API 30+. Sideloaded, so Play policy does not apply. -->
     <uses-permission
@@ -45,6 +48,11 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Receives the system installer's answer for an in-app update. -->
+        <receiver
+            android:name=".update.InstallResultReceiver"
+            android:exported="false" />
 
         <service
             android:name=".download.DownloadService"

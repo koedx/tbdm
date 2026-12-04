@@ -8,8 +8,11 @@ plugins {
 
 // Version constants. APP_VERSION is semantic; REVISION_DATE is the ISO date of the
 // revision. They are separate on purpose and are shown together in the HUD.
-val appVersion = "0.4.2"
+val appVersion = "0.4.3"
 val revisionDate = "2026-12-04"
+
+// The CI run number (GITHUB_RUN_NUMBER) identifies the build to the in-app updater; 0 for local builds.
+val buildRun = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0
 
 // versionCode derived from APP_VERSION: major * 10000 + minor * 100 + patch.
 val appVersionCode = appVersion.split(".").map(String::toInt).let { (ma, mi, pa) -> ma * 10000 + mi * 100 + pa }
@@ -36,6 +39,7 @@ android {
         versionName = appVersion
         buildConfigField("String", "APP_VERSION", "\"$appVersion\"")
         buildConfigField("String", "REVISION_DATE", "\"$revisionDate\"")
+        buildConfigField("int", "BUILD_RUN", "$buildRun")
     }
 
     signingConfigs {

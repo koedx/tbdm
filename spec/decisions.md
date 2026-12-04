@@ -216,3 +216,8 @@ Supersedes: the private repository in D-024 (and the `private = true` setup in a
 What: tbdm gets an in-app updater (`12-updates.md`). It finds releases with one unauthenticated API request, rate-limited by the app itself: silent checks are at least 15 minutes apart, at most 10 in any rolling hour, and stop when the server reports fewer than 15 requests left; the manual check is always allowed until the server's limit is used up. The silent schedule is a setting: On open (default), Daily, Weekly, Never. Silent checks only notify; the user starts the update.
 Why: User request (2026-12-04) to avoid hitting GitHub's 60 requests an hour per IP, to stop rapid app switching or debugging from using up checks, and to configure the schedule in Settings. 15 minutes (the user suggested 5) still gives at most 4 checks an hour on open, well under the cap of 10; builds arrive a few minutes apart at most, so a longer gap loses little.
 Supersedes: nothing.
+
+## D-044 · 2026-12-04
+What: The updater (0.4.3) differs from the plan in three ways: automatic checks run only when the app opens (Daily and Weekly mean at most one per day or week), so there is no background job and no notification; a banner on the library screen announces a newer build; an interrupted update download restarts instead of resuming the installer session.
+Why: A background schedule needs WorkManager or alarms, a new dependency whose current stable version I can't verify here, and the app being open is when a banner helps; a session resume would need the hash state saved, for an APK of a few MB. Each can be added later without changing the rest.
+Supersedes: the notification and background schedule wording in D-043 and the first version of 12-updates.md.

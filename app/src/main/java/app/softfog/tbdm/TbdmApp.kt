@@ -8,6 +8,8 @@ import app.softfog.tbdm.data.ProfileStore
 import app.softfog.tbdm.download.DownloadRunner
 import app.softfog.tbdm.download.FileDownloader
 import app.softfog.tbdm.storage.SafBackend
+import app.softfog.tbdm.update.UpdateStore
+import app.softfog.tbdm.update.Updater
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
@@ -46,4 +48,7 @@ class AppGraph(app: Application) {
     val storage = SafBackend.router(context)
 
     val downloads = DownloadRunner(FileDownloader(http, storage))
+
+    /** Looks for new builds and updates the app in place (spec 12-updates.md). */
+    val updater = Updater(context, http, UpdateStore(context), downloads)
 }

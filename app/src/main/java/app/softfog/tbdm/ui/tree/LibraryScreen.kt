@@ -36,7 +36,9 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -44,6 +46,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.softfog.tbdm.AppInfo
 import app.softfog.tbdm.data.JobState
+import app.softfog.tbdm.update.UpdateRelease
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import app.softfog.tbdm.data.Profile
 import app.softfog.tbdm.download.formatBytes
 import java.time.Instant
@@ -56,7 +61,15 @@ import java.time.format.DateTimeFormatter
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun LibraryScreen(vm: LibraryViewModel, profile: Profile, destination: String, onOpenQueue: () -> Unit, onOpenStorage: () -> Unit) {
+fun LibraryScreen(
+    vm: LibraryViewModel,
+    profile: Profile,
+    destination: String,
+    onOpenQueue: () -> Unit,
+    onOpenStorage: () -> Unit,
+    onOpenUpdates: () -> Unit,
+    update: UpdateRelease?,
+) {
     val rows by vm.rows.collectAsStateWithLifecycle()
     val torrents by vm.torrents.collectAsStateWithLifecycle()
     val refresh by vm.refresh.collectAsStateWithLifecycle()
@@ -86,7 +99,14 @@ fun LibraryScreen(vm: LibraryViewModel, profile: Profile, destination: String, o
                     },
                     actions = {
                         TextButton(onClick = onOpenQueue) { Text("Queue (${queue.size})") }
-                        TextButton(onClick = onOpenStorage) { Text("Storage") }
+                        var menu by remember { mutableStateOf(false) }
+                        Box {
+                            TextButton(onClick = { menu = true }) { Text("⋮") }
+                            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                DropdownMenuItem(text = { Text("Storage volumes") }, onClick = { menu = false; onOpenStorage() })
+                                DropdownMenuItem(text = { Text("Updates") }, onClick = { menu = false; onOpenUpdates() })
+                            }
+                        }
                         TextButton(onClick = vm::toggleOrder) {
                             Text("alpha ⇄ new (now: ${if (order == RootOrder.Alpha) "alpha" else "new"})")
                         }
@@ -116,6 +136,19 @@ fun LibraryScreen(vm: LibraryViewModel, profile: Profile, destination: String, o
                         style = MaterialTheme.typography.labelMedium,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                     )
+                }
+                // A newer build exists (spec 12-updates.md): one line, one action.
+                update?.let { rel ->
+                    Surface(color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth()) {
+                        Row(Modifier.padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                "Update available: ${rel.versionName ?: "new build"} (build ${rel.run})",
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.weight(1f),
+                            )
+                            TextButton(onClick = onOpenUpdates) { Text("Update…") }
+                        }
+                    }
                 }
                 // Jobs from the queue backup when this profile's queue is empty (D-032).
                 restore?.let { b ->
