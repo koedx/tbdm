@@ -34,14 +34,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.softfog.tbdm.AppInfo
 import app.softfog.tbdm.BuildConfig
 import app.softfog.tbdm.download.formatBytes
+import app.softfog.tbdm.ui.LocalTime
 import app.softfog.tbdm.update.CheckLimits
 import app.softfog.tbdm.update.UpdateData
 import app.softfog.tbdm.update.UpdateSchedule
 import app.softfog.tbdm.update.UpdateState
 import app.softfog.tbdm.update.Updater
 import kotlinx.coroutines.launch
-import java.time.Instant
-import java.time.temporal.ChronoUnit
 
 /** Settings → Updates (spec 12-updates.md): what is installed, what is new, checking and the schedule. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -135,7 +134,7 @@ fun UpdateScreen(updater: Updater, onBack: () -> Unit) {
             )
             Text(
                 "GitHub requests left: ${l.remaining ?: "not known yet"}" +
-                    (l.resetAtSec?.let { " · window resets ${Instant.ofEpochSecond(it).truncatedTo(ChronoUnit.MINUTES)}" } ?: ""),
+                    (l.resetAtSec?.let { " · window resets ${LocalTime.dateTime(it * 1000)}" } ?: ""),
                 style = MaterialTheme.typography.bodySmall,
             )
         }

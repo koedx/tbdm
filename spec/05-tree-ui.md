@@ -7,6 +7,9 @@
 - Expand or collapse a node; expand everything below a node.
 - The whole row is the touch target (at least 48 dp tall). Tapping the row focuses and expands it. Tapping the checkbox marks it.
 
+## Times
+- Every time or date the UI shows (date added, last refresh, last update check, queue backup time, rate-limit reset) is in the device's time zone and locale (D-045). Stored values stay UTC.
+
 ## Marking
 - Tri-state checkboxes: marked, partly marked, unmarked. Marking a folder marks every file below it; sub-folders can then be unmarked.
 - Marking while filtered affects only the visible files.

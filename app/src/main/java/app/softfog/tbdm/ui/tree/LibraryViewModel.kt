@@ -10,6 +10,7 @@ import app.softfog.tbdm.download.RunState
 import app.softfog.tbdm.download.Sidecar
 import app.softfog.tbdm.download.StorageAccess
 import app.softfog.tbdm.download.QueueBackup
+import app.softfog.tbdm.ui.LocalTime
 import app.softfog.tbdm.data.DiskFacts
 import app.softfog.tbdm.data.JobState
 import app.softfog.tbdm.data.reconcile
@@ -308,7 +309,7 @@ class LibraryViewModel(
                 "TorBox rejected the API key"
             } catch (e: TorBoxException.Network) {
                 val at = refreshedAt.value
-                if (at != null) "Offline, showing cache from $at" else "Offline, no cached library yet"
+                if (at != null) "Offline, showing cache from ${LocalTime.dateTimeIso(at)}" else "Offline, no cached library yet"
             } catch (e: TorBoxException) {
                 "Refresh failed: ${e.message}"
             } finally {

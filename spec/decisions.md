@@ -221,3 +221,8 @@ Supersedes: nothing.
 What: The updater (0.4.3) differs from the plan in three ways: automatic checks run only when the app opens (Daily and Weekly mean at most one per day or week), so there is no background job and no notification; a banner on the library screen announces a newer build; an interrupted update download restarts instead of resuming the installer session.
 Why: A background schedule needs WorkManager or alarms, a new dependency whose current stable version I can't verify here, and the app being open is when a banner helps; a session resume would need the hash state saved, for an APK of a few MB. Each can be added later without changing the rest.
 Supersedes: the notification and background schedule wording in D-043 and the first version of 12-updates.md.
+
+## D-045 · 2026-12-04
+What: Times the app shows to the user use the device's time zone and locale (`ui/LocalTime.kt`). Stored and written timestamps (database, sidecars, queue backup, logs, spec, decision log) stay UTC with a `Z` suffix.
+Why: User preference (2026-12-04): UTC suits files and logs, but users expect an app's UX in their own local time.
+Supersedes: the blanket UTC rule in CLAUDE.md and the "UTC" display notes in 03-accounts-onboarding.md and 12-updates.md; the UTC dates in the tree and info pane.

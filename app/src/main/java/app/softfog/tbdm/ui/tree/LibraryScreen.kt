@@ -46,14 +46,12 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.softfog.tbdm.AppInfo
 import app.softfog.tbdm.data.JobState
+import app.softfog.tbdm.ui.LocalTime
 import app.softfog.tbdm.update.UpdateRelease
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import app.softfog.tbdm.data.Profile
 import app.softfog.tbdm.download.formatBytes
-import java.time.Instant
-import java.time.ZoneOffset
-import java.time.format.DateTimeFormatter
 
 /**
  * The library tree (spec 05-tree-ui.md): drawn from the cache at once and refreshed in the
@@ -155,7 +153,7 @@ fun LibraryScreen(
                     Surface(color = MaterialTheme.colorScheme.tertiaryContainer, modifier = Modifier.fillMaxWidth()) {
                         Row(Modifier.padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                "Queue backup from ${b.writtenAt}: ${b.jobs.size} job(s)",
+                                "Queue backup from ${LocalTime.dateTimeIso(b.writtenAt)}: ${b.jobs.size} job(s)",
                                 color = MaterialTheme.colorScheme.onTertiaryContainer,
                                 modifier = Modifier.weight(1f),
                             )
@@ -202,7 +200,7 @@ fun LibraryScreen(
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
                     )
                     Text(
-                        "${refreshedAt?.let { "cache: $it" } ?: "no cache yet"}  │  ${AppInfo.HUD}",
+                        "${refreshedAt?.let { "cache: ${LocalTime.dateTimeIso(it)}" } ?: "no cache yet"}  │  ${AppInfo.HUD}",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp),
@@ -329,6 +327,5 @@ private fun secondLine(node: Node): String = when (node) {
     is Node.File -> formatBytes(node.size)
 }
 
-private val DATE = DateTimeFormatter.ofPattern("yyyy-MM-dd").withZone(ZoneOffset.UTC)
 
-private fun formatDate(epochMillis: Long): String = DATE.format(Instant.ofEpochMilli(epochMillis))
+private fun formatDate(epochMillis: Long): String = LocalTime.date(epochMillis)

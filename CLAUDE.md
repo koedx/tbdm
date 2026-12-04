@@ -4,7 +4,7 @@ Principles and invariants only. Details live in `spec/`.
 
 - Spec workflow: small topic files in `spec/`, edited in place, each stating the current design only. Every decision gets one dated entry appended to `spec/decisions.md` (what, why, what it supersedes), never edited afterwards. Mark unverified claims (TorBox API fields, Android behaviours) UNVERIFIED where stated and list them in `spec/status.md`. No dated addenda.
 - Versioning: `APP_VERSION` (semantic) and `REVISION_DATE` (ISO date) are separate constants, shown together in the HUD.
-- Timestamps are UTC with a `Z` suffix. No rolling "-current" filenames.
+- Timestamps that are stored or written (database, files, logs, sidecars, backups, docs, spec) are UTC with a `Z` suffix. Times shown in the app's UI use the device's time zone and locale. No rolling "-current" filenames.
 - Offline-first: browsing the cached library, editing the queue and scanning for interrupted downloads work offline. Go online only for the step that needs it (refresh, link resolution, download, add or delete a torrent), never as an up-front gate.
 - Never silent: every long action shows visible progress (file i/N, %, speed, ETA) and every state change is explained in the UI.
 - Downloads are strictly one file at a time, in queue order. Resolve each link right before its turn. Resume partial files; never restart a finished or partial file from zero without saying so.

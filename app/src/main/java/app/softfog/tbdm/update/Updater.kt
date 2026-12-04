@@ -14,6 +14,7 @@ import app.softfog.tbdm.download.DownloadService
 import app.softfog.tbdm.download.SpeedMeter
 import app.softfog.tbdm.download.formatBytes
 import app.softfog.tbdm.download.roundedEta
+import app.softfog.tbdm.ui.LocalTime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -33,8 +34,6 @@ import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
 import java.security.MessageDigest
-import java.time.Instant
-import java.time.temporal.ChronoUnit
 import kotlin.coroutines.coroutineContext
 
 /** What the updater is doing now (spec 12-updates.md). */
@@ -331,7 +330,8 @@ class Updater(
         }
     }
 
-    private fun stamp(ms: Long) = Instant.ofEpochMilli(ms).truncatedTo(ChronoUnit.MINUTES).toString()
+    /** For sentences the user reads: local time (D-045). */
+    private fun stamp(ms: Long) = LocalTime.dateTime(ms)
 
     companion object {
         const val RELEASES_URL = "https://api.github.com/repos/koedx/tbdm/releases?per_page=30"

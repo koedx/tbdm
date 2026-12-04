@@ -15,7 +15,7 @@ Built in 0.4.3 (D-042, D-043, D-044). The updater is apkdelta's method ported to
 
 ## Schedule (Settings → Updates)
 - Choices: **On open** (default; limited as above), **Daily**, **Weekly**, **Never** (manual only). Daily and weekly mean at most one automatic check per day or week, made when the app is opened; nothing runs in the background (D-044). A check is made on a real start of the app, not on rotation.
-- Settings → Updates also shows the installed build, the newest one found, the last check (UTC) and its result, and GitHub's remaining requests with the reset time.
+- Settings → Updates also shows the installed build, the newest one found, the last check (local time) and its result, and GitHub's remaining requests with the reset time.
 
 ## Install
 - The delta download and install design follows apkdelta: the app's own installed APK is the seed (`applicationInfo.sourceDir`), the new APK's zip layout is read with two small range requests, unchanged zip entries of 64 KiB or more are copied from the seed and everything else is fetched with one range request per piece, retried up to 5 times. The bytes stream into a `PackageInstaller` session (no temp file) while a SHA-256 is computed; the session is committed only if it equals the digest GitHub reports, else it is abandoned. A delta that doesn't verify is retried once as a whole-file download. An interrupted download restarts (the delta is a few MB); the session isn't resumed.

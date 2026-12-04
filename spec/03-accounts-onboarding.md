@@ -24,7 +24,7 @@ After the last step the library screen opens and runs the first refresh with its
 - `EncryptedSharedPreferences` is not used, because androidx security-crypto is deprecated.
 
 ## Settings → TorBox accounts
-- A list of profiles: email, "key …last 4", plan, last successful check (UTC).
+- A list of profiles: email, "key …last 4", plan, last successful check (shown in local time).
 - Per profile: **Replace key** (same screen as onboarding), **Test key**, **Remove** (asks first, then clears the key, cache and queue of that profile).
 - **Add account** runs the key step of onboarding.
 - Anywhere in the app, a 401 shows a persistent banner, "API key rejected, open Settings", and pauses downloads.
