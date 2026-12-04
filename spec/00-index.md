@@ -21,6 +21,7 @@ TBxDM is the Android successor to tbx (fish function + Python Textual TUI). It b
 | `09-storage.md` | Storage access, SD card through SAF, volumes check, destination folder |
 | `10-torrent-management.md` | Adding and deleting torrents |
 | `11-build-signing.md` | Toolchain, CI, signing, permissions, versioning |
+| `12-updates.md` | In-app updater: release lookup, check limits and schedule, delta install |
 | `decisions.md` | Append-only dated decision log |
 | `status.md` | UNVERIFIED claims and open questions |
 
@@ -32,4 +33,4 @@ TBxDM is the Android successor to tbx (fish function + Python Textual TUI). It b
 - v0.4.0: cache schema 3 (job state, bytes on disk, destination rules), jobs that stay until removed, reconcile scan, folder progress, queue backup.
 - v0.4.1: direct SD card writes with All files access on API 30+ (D-040).
 - v0.4.2: fix for the 0.4.0/0.4.1 startup crash.
-- Next, in this order (version numbers are given when built): destination rules, picker, info panel fields, moving files; the Library | Queue dashboard, command bar, long press, swipe, drag, speed cap; add and delete torrents, accounts in Settings; then polish. An in-app updater is under discussion.
+- Next, in this order (version numbers are given when built): destination rules, picker, info panel fields, moving files; the Library | Queue dashboard, command bar, long press, swipe, drag, speed cap; add and delete torrents, accounts in Settings; then polish. The in-app updater (`12-updates.md`) comes first, as 0.4.3.

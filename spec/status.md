@@ -18,6 +18,9 @@ Spec version 0.3.0 · Revision date 2026-12-03. v0.1 checked on the tablet by th
 - A persisted SAF tree grant survives reboot and app update on the tablet.
 - On API 29, legacy storage plus `WRITE_EXTERNAL_STORAGE` is enough to write and resume files under `Download/torbox` on the tablet.
 
+- A conditional GitHub API request answered with 304 doesn't count against the unauthenticated rate limit of 60 an hour.
+- An app can open a `PackageInstaller` session, stream a verified APK into it and update itself with only Android's confirmation on Android 10 and 11.
+
 ## Open questions
 - Real fzf's ranking for the fixture list (`tools/fzf-compare.fish`) not yet captured.
 - Not yet checked on the tablet: downloads (resume after Stop, after killing the app, and after a reboot), the notification and its Stop action, the interrupted-download banner.
