@@ -54,6 +54,15 @@
             android:name=".update.InstallResultReceiver"
             android:exported="false" />
 
+        <!-- After an in-app update, tells the user the app was updated and offers to open it (D-046). -->
+        <receiver
+            android:name=".update.UpdatedReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
         <service
             android:name=".download.DownloadService"
             android:exported="false"

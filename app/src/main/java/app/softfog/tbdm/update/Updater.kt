@@ -188,6 +188,7 @@ class Updater(
             while (true) {
                 try {
                     val id = stage(rel, attempt, seedFile, note)
+                    UpdatedReceiver.markPending(context)
                     commit(id)
                     _state.value = UpdateState.Installing
                     return
@@ -200,9 +201,11 @@ class Updater(
                 }
             }
         } catch (e: CancellationException) {
+            UpdatedReceiver.clearPending(context)
             _state.value = UpdateState.Failed("Update cancelled; nothing was installed.")
             throw e
         } catch (e: Exception) {
+            UpdatedReceiver.clearPending(context)
             _state.value = UpdateState.Failed("Update failed: ${e.message ?: e.javaClass.simpleName}. Nothing was installed.")
         }
     }
@@ -286,6 +289,7 @@ class Updater(
 
     /** Called by [InstallResultReceiver] when Android reports the install failed or was declined. */
     fun installFailed(message: String) {
+        UpdatedReceiver.clearPending(context)
         _state.value = UpdateState.Failed(message)
     }
 

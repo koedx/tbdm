@@ -226,3 +226,8 @@ Supersedes: the notification and background schedule wording in D-043 and the fi
 What: Times the app shows to the user use the device's time zone and locale (`ui/LocalTime.kt`). Stored and written timestamps (database, sidecars, queue backup, logs, spec, decision log) stay UTC with a `Z` suffix.
 Why: User preference (2026-12-04): UTC suits files and logs, but users expect an app's UX in their own local time.
 Supersedes: the blanket UTC rule in CLAUDE.md and the "UTC" display notes in 03-accounts-onboarding.md and 12-updates.md; the UTC dates in the tree and info pane.
+
+## D-046 · 2026-12-04
+What: After an in-app update the new version posts an "Updated to X · tap to open" notification, from a receiver for `MY_PACKAGE_REPLACED`, only when the updater marked the install as its own just before committing. The app doesn't reopen by itself.
+Why: User asked whether the app should relaunch (2026-12-04). Android stops the old process and apps can't start their screen from the background on Android 10+, so a notification is the supported way; the user chose it over leaving it.
+Supersedes: nothing.
