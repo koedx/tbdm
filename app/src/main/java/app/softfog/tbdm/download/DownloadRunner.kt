@@ -64,7 +64,8 @@ class DownloadRunner(private val downloader: FileDownloader) {
         val attempted = HashSet<Pair<Long, Long>>()
         var curTarget: File? = null
         _state.value = RunState(running = true, message = "Starting")
-        AppLog.i("Run") { "Run begins: ${repo.queueNow().count { it.job.pending }} pending job(s)" }
+        val pendingAtStart = repo.queueNow().count { it.job.pending }
+        AppLog.i("Run") { "Run begins: $pendingAtStart pending job(s)" }
         try {
             while (true) {
                 val queue = repo.queueNow().filter { it.job.pending }
