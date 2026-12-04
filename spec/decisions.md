@@ -206,3 +206,8 @@ Supersedes: SAF as the only way to write an SD card in D-031; the version number
 What: Planned work is listed by feature and order, not by version number; a version is assigned when a build is made. 0.4.2 is the fix for the 0.4.0/0.4.1 startup crash.
 Why: Fixes and device changes (D-040, this crash) kept shifting pre-assigned numbers.
 Supersedes: the version numbers in D-038 and D-040's build-order note.
+
+## D-042 · 2026-12-04
+What: The repository `koedx/tbdm` is public. Releases stay `dev-<sha7>-run<N>` pre-releases in the same repo; no separate releases-only repo. apkdelta reads them without a token, and the planned in-app updater will look up releases without authentication. Signing material stays in Actions secrets, and fork pull requests need approval before their workflows run.
+Why: User choice (2026-12-04) after comparing a read-only token in the app, a public releases-only repo and a public main repo: nothing to set up or renew per device or in CI, one place for source and releases. The full history was scanned first (31 commits): no keys, tokens or passwords, only the GitHub no-reply and noreply@anthropic.com addresses.
+Supersedes: the private repository in D-024 (and the `private = true` setup in apkdelta's tbdm config).

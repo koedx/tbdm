@@ -1,7 +1,7 @@
 # Build and signing
 
 ## Project layout
-- Application id and root Kotlin package `app.softfog.tbdm` (chosen by the user; never change it without asking). Sub-packages (D-017): `api`, `data`, `secure`, `filter`, `download`, `ui.{tree,queue,onboarding,settings,addtorrent,theme}`. New ones are proposed to the user before use. The repository is `koedx/tbdm` (private).
+- Application id and root Kotlin package `app.softfog.tbdm` (chosen by the user; never change it without asking). Sub-packages (D-017): `api`, `data`, `secure`, `filter`, `download`, `ui.{tree,queue,onboarding,settings,addtorrent,theme}`. New ones are proposed to the user before use. The repository is `koedx/tbdm` (public since 2026-12-04, D-042).
 - `:app` — the Compose app. Further modules only if a part has pure logic worth testing on the JVM alone (the fzf port is the likely first).
 - `tools/` — fish scripts run on the tablet (API shape check, install helpers).
 
@@ -17,7 +17,7 @@
 - Push to `main`: publishes a pre-release tagged `dev-<sha7>-run<N>` with `tbdm-<version>-<sha7>.apk`. The 10 newest are kept; older ones are deleted with their tags.
 
 ## Install on the tablet
-- `apkdelta tbdm` (koedx/apkdelta, `apps/tbdm.toml`): picks the highest run number, fetches only what changed against the installed APK, verifies the release's SHA-256 digest, and installs over loopback adb. The repo is private, so apkdelta needs a GitHub token (`gh auth login` in Termux, or `GH_TOKEN`).
+- `apkdelta tbdm` (koedx/apkdelta, `apps/tbdm.toml`): picks the highest run number, fetches only what changed against the installed APK, verifies the release's SHA-256 digest, and installs over loopback adb. The repo is public, so apkdelta needs no token for it.
 - Fallback without apkdelta: `gh release download <tag> -R koedx/tbdm`, then `adb -s emulator-5554 install -r`.
 - Tag `v*`: publishes a normal release, which ObtainX can track.
 - Pull requests build unsigned.
