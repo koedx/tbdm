@@ -1,5 +1,6 @@
 package app.softfog.tbdm.ui.tree
 
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -234,6 +235,8 @@ private fun QueueLine(item: QueueItemEntity, gone: Boolean, run: app.softfog.tbd
     val bytes = if (live) run.done else item.bytesOnDisk
     val state = if (live) JobState.Downloading else item.job
     val pct = if (item.size > 0) (bytes * 100 / item.size).toInt() else 0
+    val fraction = if (item.size > 0) (bytes.toDouble() / item.size).toFloat().coerceIn(0f, 1f) else 0f
+    val fillColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.24f)
     val status = when (state) {
         JobState.Completed -> "completed"
         JobState.Queued -> if (bytes > 0) "queued · $pct% on disk" else "queued"
@@ -244,6 +247,8 @@ private fun QueueLine(item: QueueItemEntity, gone: Boolean, run: app.softfog.tbd
     Row(
         Modifier.fillMaxWidth()
             .background(if (checked) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface)
+            // Same progress fill as the library rows (D-035): bytes on disk behind the text, from the left.
+            .then(if (fraction > 0f) Modifier.drawBehind { drawRect(fillColor, size = size.copy(width = size.width * fraction)) } else Modifier)
             .combinedClickable(onClick = onClick, onLongClick = onCheck)
             .padding(end = 16.dp),
         verticalAlignment = Alignment.Top,

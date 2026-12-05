@@ -28,7 +28,7 @@
 
 ## Dashboard (D-036, D-053)
 - A segmented button under the top bar switches **Library | Queue (N)**. Back from Queue returns to Library.
-- Queue view: jobs numbered in download order, each with a checkbox (long press selects too). Tapping a job opens "Move or remove" (position field). Finished and skipped jobs are in a collapsible "Completed (N)" section at the end (no separate Done view).
+- Queue view: rows use the same progress fill as the library (bytes on disk behind the text, live for the current file). Jobs numbered in download order, each with a checkbox (long press selects too). Tapping a job opens "Move or remove" (position field). Finished and skipped jobs are in a collapsible "Completed (N)" section at the end (no separate Done view).
 - Queue command bar (while jobs are selected): × clear, "N job(s) selected", **Move to top** (keeps their order; Undo restores positions), **Remove from queue** (asks once; Undo), ⋮ Skip, Download again (unskip), Clear selection. A Select all icon in the top bar selects every job still to download.
 - The selection is shared by both views: files selected in the Library are selected jobs in the Queue, and the reverse.
 - The selection command bar (above) is shared by both views; the Queue view adds pause or resume, move to top and destination for the selected jobs.
