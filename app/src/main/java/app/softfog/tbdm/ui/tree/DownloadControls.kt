@@ -57,26 +57,25 @@ import app.softfog.tbdm.download.progressLine
 @Composable
 fun rememberDownloadStarter(vm: LibraryViewModel, snackbar: SnackbarHostState): () -> Unit {
     val context = LocalContext.current
-    var requested by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     var preflight by remember { mutableStateOf<Preflight?>(null) }
     val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
-    LaunchedEffect(requested) {
-        if (!requested) return@LaunchedEffect
-        requested = false
+    // Launched from the tap, not from an effect keyed on a flag: resetting the flag restarted the effect and cancelled the preflight (0.4.7-0.4.9).
+    fun begin() = scope.launch {
         AppLog.i("Start") { "Start/Resume requested: move=${vm.moveState.value != null}, running=${vm.run.value.running}, paused=${vm.run.value.paused}" }
         if (vm.moveState.value != null) {
             AppLog.i("Start") { "Refused: a move is running" }
             snackbar.showSnackbar("Files are being moved. Start downloading when the move has finished.")
-            return@LaunchedEffect
+            return@launch
         }
         if (!StorageAccess.granted(context)) {
             AppLog.i("Start") { "Refused: storage access is off" }
             snackbar.showSnackbar("Storage access is off. Turn it on in Android settings for TBxDM, then start again.")
-            return@LaunchedEffect
+            return@launch
         }
         if (Build.VERSION.SDK_INT >= 33) notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
-        val p = vm.preflight()
+        val p = try { vm.preflight() } catch (e: kotlinx.coroutines.CancellationException) { AppLog.e("Start", e) { "Preflight cancelled" }; throw e } catch (e: Exception) { AppLog.e("Start", e) { "Preflight failed" }; snackbar.showSnackbar("Couldn't check free space: ${e.message}. Long-press Start for 'Start anyway'."); return@launch }
         AppLog.i("Start") { "Preflight: need ${p.need} B on ${p.where}, free ${p.free}, total ${p.total}, fits=${p.fits}, large=${p.large}" }
         if (!p.fits || p.large) preflight = p else { AppLog.i("Start") { "Starting the service" }; DownloadService.start(context) }
     }
@@ -98,7 +97,7 @@ fun rememberDownloadStarter(vm: LibraryViewModel, snackbar: SnackbarHostState): 
             dismissButton = { if (p.fits) TextButton(onClick = { preflight = null }) { Text("Cancel") } },
         )
     }
-    return { requested = true }
+    return { begin() }
 }
 
 /**

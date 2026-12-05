@@ -246,3 +246,8 @@ Supersedes: nothing; D-044 (no notification for silent checks) still holds.
 What: The app keeps its own rolling log (about 1 MiB, four levels, secrets redacted, UTC with `Z`) with a Diagnostics screen (filter, copy, share, clear, level). The Start/Resume button is never disabled; a tap that can't act says why, and a long press opens tools (start anyway, rescan, what the app sees, show log).
 Why: A Start button that did nothing on the tablet could not be diagnosed: nothing was logged and adb showed nothing. The user asked for tooling to troubleshoot from the device itself.
 Supersedes: the greyed-out Start button of 08-downloads.md.
+
+## D-050 · 2026-12-05
+What: The Start/Resume checks run in a coroutine launched from the tap, not in an effect keyed on a request flag.
+Why: The effect reset its own key, restarted, and cancelled the free-space check before it finished, so Start did nothing (diagnosed from the 0.4.9 log).
+Supersedes: the flag-driven effect in the starter.
