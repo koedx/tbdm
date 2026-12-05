@@ -49,7 +49,10 @@ class AppGraph(app: Application) {
     /** Picks how each path is written: directly, or through a granted SD card folder (D-031). */
     val storage = SafBackend.router(context)
 
-    val downloads = DownloadRunner(FileDownloader(http, storage))
+    /** The download speed cap (D-054). */
+    val speedCap = app.softfog.tbdm.download.SpeedCap(context)
+
+    val downloads = DownloadRunner(FileDownloader(http, storage) { speedCap.limit.value })
 
     /** Looks for new builds and updates the app in place (spec 12-updates.md). */
     val updater = Updater(context, http, UpdateStore(context), downloads)

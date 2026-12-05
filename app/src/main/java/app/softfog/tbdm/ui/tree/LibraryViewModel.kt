@@ -381,6 +381,45 @@ class LibraryViewModel(
     /** Skip from the Queue view (same as the library's Skip, on jobs). */
     fun skipSelectedJobs() = skipSelection()
 
+    /** Swipe left on a job: removed at once, with Undo in the message (no dialog; D-054). */
+    fun removeJobNow(item: QueueItemEntity) {
+        viewModelScope.launch {
+            repo.dequeue(setOf(item.torrentId to item.fileId))
+            AppLog.i("Queue") { "Swiped away ${item.path}" }
+            _undoable.send(Undoable("Removed ${item.path.substringAfterLast('/')}" + if (item.bytesOnDisk > 0) "; its file stays on disk" else "") {
+                viewModelScope.launch {
+                    repo.enqueue(listOf(item))
+                    repo.moveTo(item.torrentId, item.fileId, item.position)
+                }
+            })
+        }
+    }
+
+    /** Swipe right on a job: Skip, or Download again when it is skipped. */
+    fun toggleSkip(item: QueueItemEntity) {
+        viewModelScope.launch {
+            if (item.job == JobState.Skipped) {
+                repo.setJob(item.torrentId, item.fileId, JobState.Queued, null, item.bytesOnDisk)
+                if (!run.value.running) reconcileJobs(File(destination.value))
+                _messages.send("${item.path.substringAfterLast('/')} will download again")
+            } else if (item.job != JobState.Completed) {
+                repo.setJob(item.torrentId, item.fileId, JobState.Skipped, "Skipped by you", item.bytesOnDisk)
+                _undoable.send(Undoable("Skipped ${item.path.substringAfterLast('/')}") {
+                    viewModelScope.launch { repo.setJob(item.torrentId, item.fileId, item.job, item.reason, item.bytesOnDisk) }
+                })
+            } else _messages.send("Completed jobs can't be skipped")
+        }
+    }
+
+    /** Drag to reorder: puts [item] at queue [position] (1-based). */
+    fun moveJobTo(item: QueueItemEntity, position: Int) {
+        if (position == item.position) return
+        viewModelScope.launch {
+            AppLog.d("Queue") { "Dragged ${item.path} from ${item.position} to $position" }
+            repo.moveTo(item.torrentId, item.fileId, position.coerceIn(1, queue.value.size.coerceAtLeast(1)))
+        }
+    }
+
     /** True while Start's checks run, so the button can show "Checking…". */
     val checking = MutableStateFlow(false)
 

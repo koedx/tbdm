@@ -48,3 +48,7 @@
 - Before a run, free space is compared per storage volume with the remaining bytes of the files going there (missing part of partials, nothing for finished files), keeping 64 MiB spare. If a volume is short, the run doesn't start and the dialog names it and says why. A total need of 1 GiB or more is stated in a dialog and confirmed before the run.
 - Storage access is checked at start; on API 33+ the notification permission is requested.
 - Each file checks free space before it starts. If space runs short, the current file stops cleanly (resumable) and the run ends with an explanation.
+
+## Speed limit (D-054)
+- ⋮ → Speed limit: No limit (default), 256 KiB/s, 512 KiB/s, 1, 2 or 5 MiB/s. Kept across restarts. Applies at once, also to the file downloading now; the strip shows "limit X" while one is set.
+- The downloader pauses after each read so the average over a window of at most 2 s stays at the limit; a slow stretch never turns into a burst afterwards.

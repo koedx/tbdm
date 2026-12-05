@@ -8,7 +8,7 @@ plugins {
 
 // Version constants. APP_VERSION is semantic; REVISION_DATE is the ISO date of the
 // revision. They are separate on purpose and are shown together in the HUD.
-val appVersion = "0.4.13"
+val appVersion = "0.4.14"
 val revisionDate = "2026-12-05"
 
 // The CI run number (GITHUB_RUN_NUMBER) identifies the build to the in-app updater; 0 for local builds.
@@ -91,6 +91,8 @@ dependencies {
     implementation(libs.androidx.compose.material3)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.okhttp)
+    // Drag to reorder in lazy lists (queue view, D-054).
+    implementation(libs.reorderable)
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)

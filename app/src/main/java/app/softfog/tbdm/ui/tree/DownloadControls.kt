@@ -115,6 +115,7 @@ fun DownloadStrip(vm: LibraryViewModel, onStart: () -> Unit, onOpenQueue: () -> 
     if (pending.isEmpty() && !run.running && run.problems.isEmpty()) return
     val cur = run.current
     val checking by vm.checking.collectAsStateWithLifecycle()
+    val cap by rememberSpeedCap().limit.collectAsStateWithLifecycle()
     var menu by remember { mutableStateOf(false) }
     var report by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -138,7 +139,7 @@ fun DownloadStrip(vm: LibraryViewModel, onStart: () -> Unit, onOpenQueue: () -> 
                 Column(Modifier.weight(1f).combinedClickable(onClick = onOpenQueue, onLongClick = { menu = true })) {
                     if (run.running && cur != null) {
                         Text("File ${run.index}/${run.count} · ${cur.path.substringAfterLast('/')}", style = MaterialTheme.typography.labelLarge, maxLines = 1)
-                        Text(progressLine(run), style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                        Text(progressLine(run) + if (cap > 0) " · limit ${speedLabel(cap)}" else "", style = MaterialTheme.typography.bodySmall, maxLines = 1)
                     } else {
                         val status = when {
                             run.paused -> "Paused · ${pending.size} left"

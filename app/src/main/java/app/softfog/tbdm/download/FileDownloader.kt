@@ -56,7 +56,12 @@ fun interface ProgressSink {
  * complete. Cancelling the coroutine stops cleanly and keeps the partial for later. Writes go
  * through the back end [storage] picks for the path (plain files, or SAF on an SD card).
  */
-class FileDownloader(private val http: OkHttpClient, private val storage: StorageRouter = StorageRouter.plain) {
+class FileDownloader(
+    private val http: OkHttpClient,
+    private val storage: StorageRouter = StorageRouter.plain,
+    /** Speed cap in bytes per second, read on every chunk; 0 = none (D-054). */
+    private val speedLimit: () -> Long = { 0L },
+) {
 
     /**
      * [restart] = the user chose "restart from zero" after a [FileResult.NoResume].
@@ -120,6 +125,7 @@ class FileDownloader(private val http: OkHttpClient, private val storage: Storag
                     out.seek(have)
                     val buffer = ByteArray(BUFFER)
                     val input = response.body.byteStream()
+                    val limiter = RateLimiter()
                     progress.onProgress(have, expected)
                     while (true) {
                         coroutineContext.ensureActive()
@@ -129,6 +135,8 @@ class FileDownloader(private val http: OkHttpClient, private val storage: Storag
                         out.write(buffer, 0, n)
                         have += n
                         progress.onProgress(have, expected)
+                        val wait = limiter.waitNanos(n, speedLimit())
+                        if (wait > 0) kotlinx.coroutines.delay(wait / 1_000_000)
                     }
                     // Data reaches the disk before the sidecar says the file is complete.
                     out.sync()

@@ -135,9 +135,12 @@ fun LibraryScreen(
                             IconAction(R.drawable.ic_refresh, "Refresh library", onClick = { vm.refresh(bypassCache = true) })
                         }
                         var menu by remember { mutableStateOf(false) }
+                        var speedDialog by remember { mutableStateOf(false) }
+                        if (speedDialog) SpeedLimitDialog(onDismiss = { speedDialog = false })
                         Box {
                             IconAction(R.drawable.ic_more_vert, "More options", onClick = { menu = true })
                             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                DropdownMenuItem(text = { Text("Speed limit") }, onClick = { menu = false; speedDialog = true })
                                 DropdownMenuItem(text = { Text("Storage volumes") }, onClick = { menu = false; onOpenStorage() })
                                 DropdownMenuItem(text = { Text("Updates") }, onClick = { menu = false; onOpenUpdates() })
                                 DropdownMenuItem(text = { Text("Diagnostics") }, onClick = { menu = false; onOpenLog() })

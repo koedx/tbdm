@@ -1,5 +1,11 @@
 package app.softfog.tbdm.ui.tree
 
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
+import androidx.compose.material3.rememberSwipeToDismissBoxState
+import sh.calvin.reorderable.ReorderableItem
+import sh.calvin.reorderable.rememberReorderableLazyListState
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -143,7 +149,31 @@ fun QueueScreen(vm: LibraryViewModel, onBack: () -> Unit) {
                 Text("Nothing queued. Select files in the Library, then Add to queue.", style = MaterialTheme.typography.bodyLarge)
             }
         } else {
-            LazyColumn(Modifier.fillMaxSize().padding(padding)) {
+            // Drag to reorder (D-054): the list follows the finger locally; the queue is written once, on release.
+            val listState = rememberLazyListState()
+            var order by remember { mutableStateOf(pending) }
+            var dragging by remember { mutableStateOf(false) }
+            LaunchedEffect(pending) { if (!dragging) order = pending }
+            val reorder = rememberReorderableLazyListState(listState) { from, to ->
+                val a = order.indexOfFirst { jobKey(it) == from.key }
+                val b = order.indexOfFirst { jobKey(it) == to.key }
+                if (a >= 0 && b >= 0) order = order.toMutableList().apply { add(b, removeAt(a)) }
+            }
+            fun dropped(item: QueueItemEntity) {
+                dragging = false
+                val i = order.indexOfFirst { jobKey(it) == jobKey(item) }
+                if (i < 0) return
+                // Its new place in the whole queue: just after the job now above it, or just before the one below.
+                val prev = order.getOrNull(i - 1)
+                val next = order.getOrNull(i + 1)
+                val target = when {
+                    prev != null -> if (item.position < prev.position) prev.position else prev.position + 1
+                    next != null -> next.position
+                    else -> item.position
+                }
+                vm.moveJobTo(item, target)
+            }
+            LazyColumn(Modifier.fillMaxSize().padding(padding), state = listState) {
                 if (run.problems.isNotEmpty() && !run.running) {
                     item(key = "problems") {
                         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -162,8 +192,23 @@ fun QueueScreen(vm: LibraryViewModel, onBack: () -> Unit) {
                         HorizontalDivider()
                     }
                 }
-                itemsIndexed(pending, key = { _, q -> "${q.torrentId}:${q.fileId}" }) { _, item ->
-                    QueueLine(item, gone = (item.torrentId to item.fileId) !in present, run = run, checked = "f${item.torrentId}:${item.fileId}" in selectedKeys, onCheck = { vm.toggleJob(item) }, onClick = { selected = item })
+                itemsIndexed(order, key = { _, q -> jobKey(q) }) { _, item ->
+                    ReorderableItem(reorder, key = jobKey(item)) { isDragging ->
+                        SwipeJob(item, vm, enabled = !isDragging) {
+                            QueueLine(
+                                item, gone = (item.torrentId to item.fileId) !in present, run = run,
+                                checked = "f${item.torrentId}:${item.fileId}" in selectedKeys, onCheck = { vm.toggleJob(item) }, onClick = { selected = item },
+                                lifted = isDragging,
+                                handle = {
+                                    Icon(
+                                        painterResource(R.drawable.ic_drag_handle),
+                                        contentDescription = "Drag to reorder",
+                                        modifier = Modifier.draggableHandle(onDragStarted = { dragging = true }, onDragStopped = { dropped(item) }).padding(12.dp),
+                                    )
+                                },
+                            )
+                        }
+                    }
                 }
                 // Finished jobs stay until removed (D-033), collapsed at the end (D-036).
                 if (completed.isNotEmpty()) {
@@ -183,7 +228,9 @@ fun QueueScreen(vm: LibraryViewModel, onBack: () -> Unit) {
                     }
                     if (showCompleted) {
                         itemsIndexed(completed, key = { _, q -> "${q.torrentId}:${q.fileId}" }) { _, item ->
-                            QueueLine(item, gone = (item.torrentId to item.fileId) !in present, run = run, checked = "f${item.torrentId}:${item.fileId}" in selectedKeys, onCheck = { vm.toggleJob(item) }, onClick = { selected = item })
+                            SwipeJob(item, vm) {
+                                QueueLine(item, gone = (item.torrentId to item.fileId) !in present, run = run, checked = "f${item.torrentId}:${item.fileId}" in selectedKeys, onCheck = { vm.toggleJob(item) }, onClick = { selected = item })
+                            }
                         }
                     }
                 }
@@ -230,7 +277,10 @@ fun QueueScreen(vm: LibraryViewModel, onBack: () -> Unit) {
 /** One job: position, name, path, size and its state (with the reason when it needs attention). */
 @Composable
 @OptIn(ExperimentalFoundationApi::class)
-private fun QueueLine(item: QueueItemEntity, gone: Boolean, run: app.softfog.tbdm.download.RunState, checked: Boolean, onCheck: () -> Unit, onClick: () -> Unit) {
+private fun QueueLine(
+    item: QueueItemEntity, gone: Boolean, run: app.softfog.tbdm.download.RunState, checked: Boolean, onCheck: () -> Unit, onClick: () -> Unit,
+    lifted: Boolean = false, handle: (@Composable () -> Unit)? = null,
+) {
     val live = run.running && run.current?.let { it.torrentId == item.torrentId && it.fileId == item.fileId } == true
     val bytes = if (live) run.done else item.bytesOnDisk
     val state = if (live) JobState.Downloading else item.job
@@ -246,7 +296,13 @@ private fun QueueLine(item: QueueItemEntity, gone: Boolean, run: app.softfog.tbd
     }
     Row(
         Modifier.fillMaxWidth()
-            .background(if (checked) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface)
+            .background(
+                when {
+                    lifted -> MaterialTheme.colorScheme.surfaceContainerHighest
+                    checked -> MaterialTheme.colorScheme.secondaryContainer
+                    else -> MaterialTheme.colorScheme.surface
+                },
+            )
             // Same progress fill as the library rows (D-035): bytes on disk behind the text, from the left.
             .then(if (fraction > 0f) Modifier.drawBehind { drawRect(fillColor, size = size.copy(width = size.width * fraction)) } else Modifier)
             .combinedClickable(onClick = onClick, onLongClick = onCheck)
@@ -268,6 +324,7 @@ private fun QueueLine(item: QueueItemEntity, gone: Boolean, run: app.softfog.tbd
                 color = if (state == JobState.NeedsAttention) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
             )
         }
+        handle?.invoke()
     }
     HorizontalDivider()
 }
@@ -300,4 +357,36 @@ private fun QueueSelectionBar(vm: LibraryViewModel, count: Int) {
             }
         }
     }
+}
+
+private fun jobKey(q: QueueItemEntity) = "${q.torrentId}:${q.fileId}"
+
+/**
+ * Swipe a job (D-054): right = Skip, or Download again when skipped; left = Remove from the
+ * queue at once, with Undo in the message. The coloured background names the action.
+ */
+@Composable
+private fun SwipeJob(item: QueueItemEntity, vm: LibraryViewModel, enabled: Boolean = true, content: @Composable () -> Unit) {
+    val state = rememberSwipeToDismissBoxState()
+    LaunchedEffect(state.currentValue) {
+        when (state.currentValue) {
+            SwipeToDismissBoxValue.StartToEnd -> { vm.toggleSkip(item); state.snapTo(SwipeToDismissBoxValue.Settled) }
+            SwipeToDismissBoxValue.EndToStart -> { vm.removeJobNow(item); state.snapTo(SwipeToDismissBoxValue.Settled) }
+            SwipeToDismissBoxValue.Settled -> Unit
+        }
+    }
+    SwipeToDismissBox(
+        state = state,
+        gesturesEnabled = enabled,
+        backgroundContent = {
+            val toRight = state.dismissDirection == SwipeToDismissBoxValue.StartToEnd
+            val label = if (toRight) (if (item.job == JobState.Skipped) "Download again" else "Skip") else "Remove"
+            Box(
+                Modifier.fillMaxSize().background(if (toRight) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.errorContainer).padding(horizontal = 24.dp),
+                contentAlignment = if (toRight) Alignment.CenterStart else Alignment.CenterEnd,
+            ) {
+                Text(label, style = MaterialTheme.typography.labelLarge, color = if (toRight) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onErrorContainer)
+            }
+        },
+    ) { content() }
 }
