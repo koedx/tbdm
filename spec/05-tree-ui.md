@@ -3,17 +3,21 @@
 ## Rows
 - Every torrent is a root row. Line 1: checkbox, expand arrow, name. Long names wrap, aligned under the name, and are never cut off. Line 2 (secondary colour): files · date added · total size.
 - Sub-folders before files, numeric-aware natural sort (1 < 02 < 2 < 10).
-- Roots sort alphabetically or newest first. The toggle reads "alpha ⇄ new (now: X)".
+- Roots sort alphabetically or newest first, chosen from the Sort icon's menu (the current one is ticked).
 - Expand or collapse a node; expand everything below a node.
-- The whole row is the touch target (at least 48 dp tall). Tapping the row focuses and expands it. Tapping the checkbox marks it.
+- The whole row is the touch target (at least 48 dp tall). Tapping the row focuses and expands it. Tapping the checkbox, or long-pressing the row, selects or deselects it.
 
 ## Times
 - Every time or date the UI shows (date added, last refresh, last update check, queue backup time, rate-limit reset) is in the device's time zone and locale (D-045). Stored values stay UTC.
 
-## Marking
-- Tri-state checkboxes: marked, partly marked, unmarked. Marking a folder marks every file below it; sub-folders can then be unmarked.
-- Marking while filtered affects only the visible files.
-- Order of marking is queue order (`07-queue.md`).
+## Selection (D-052)
+- Select first, then act. Checkboxes change only a working selection kept in memory; nothing is queued, removed or changed by selecting.
+- Tri-state checkboxes: all files below selected, some, none. A folder's checkbox selects every file below it, or deselects them all when all are selected; sub-folders and files can then be changed one by one.
+- Selecting while filtered affects only the visible files. The selection survives scrolling, collapsing and changing the filter.
+- While anything is selected, a command bar sits above the download strip: × (clear), "N selected · size", Select all (shown), ⋮ (Invert shown, Skip, Clear selection), and the labelled actions **Add to queue** and **Remove from queue**.
+- Add to queue appends the selected files not yet queued, in tree order, then clears the selection; the message says how many were added and already queued and offers Undo.
+- Remove from queue asks once with counts (D-033), then removes them; the message offers Undo, which puts the jobs back, with their states, at the end of the queue.
+- Skip marks the selected unfinished jobs Skipped (Undo restores their states).
 
 ## Download progress in the tree
 - A download strip sits above the footer whenever files are queued or a run is active: one line of state ("File i/N · name", "% · speed · time left", or "Paused · N left"), a progress bar while a file downloads, and one button (Start, Pause or Resume). Tapping its text opens the queue screen.
@@ -24,7 +28,7 @@
 
 ## Dashboard (0.4.2, D-036)
 - One main screen with a segmented button: **Library | Queue**. Both use the same row style; the filter and sort stay.
-- Selecting a row turns the bottom strip into a contextual command bar: queue or remove, pause or resume this item, move to top, destination, expand all. Long press opens a menu with the same actions.
+- The selection command bar (above) is shared by both views; the Queue view adds pause or resume, move to top and destination for the selected jobs.
 - The info panel above it has tappable fields: Destination (where and why: "default" or "set on Season 1"; opens the picker with a scope choice: this item only, this folder and everything below, reset to inherited), Status (state, position, %, bytes), Free space at that destination against what is still needed.
 
 ## Info pane and footer

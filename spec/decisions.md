@@ -251,3 +251,13 @@ Supersedes: the greyed-out Start button of 08-downloads.md.
 What: The Start/Resume checks run in a coroutine launched from the tap, not in an effect keyed on a request flag.
 Why: The effect reset its own key, restarted, and cancelled the free-space check before it finished, so Start did nothing (diagnosed from the 0.4.9 log).
 Supersedes: the flag-driven effect in the starter.
+
+## D-051 · 2026-12-05
+What: The UI follows standard Material 3 patterns for icons and placement (bspp), recorded in `14-ui-conventions.md` and applied on every screen: icon actions at the top right with the overflow menu last, back arrows, sort as a menu, refresh icon with spinner, queue badge, search icon, tooltips and content descriptions. The filter gets an ⓘ help bottom sheet with tap-to-try examples. Start shows "Checking…" while its checks run.
+Why: The user asked for standard patterns applied consistently, broken only for stated reasons. A bottom sheet is the Material choice for short reference help; a dialog would block more of the screen for no answer.
+Supersedes: the text buttons in the top bar ("alpha ⇄ new", "Refresh", "Queue (N)", "⋮" in the middle, "‹ Library").
+
+## D-052 · 2026-12-05
+What: Checkboxes and long press only change a working selection; actions (Add to queue, Remove from queue, Skip) are applied from a command bar. Select all (shown) and Invert follow the filter. Add clears the selection; Add, Remove and Skip offer Undo.
+Why: Marking queued files directly, so one stray tap queued a whole torrent and undoing it meant removing jobs one at a time. The user asked to separate selection from the verb.
+Supersedes: "marked means queued" (07-queue.md) and long press = expand all below (expand all stays in the info pane).

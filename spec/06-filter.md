@@ -13,4 +13,7 @@
 - While filtering, the whole result tree is shown expanded. Results stay grouped under their parents. A folder's rank is its best descendant's rank.
 - Siblings sort by rank; folders and files interleave by rank while filtering.
 - Clearing the filter restores alpha or newest-first order.
-- Marking while filtered affects only visible files.
+- Selecting while filtered affects only visible files.
+
+## Help
+- An ⓘ icon at the end of the filter field opens a bottom sheet with the syntax and examples; tapping an example puts it in the field (D-051).

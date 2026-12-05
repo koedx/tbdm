@@ -1,5 +1,15 @@
 package app.softfog.tbdm.ui.tree
 
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.ui.res.painterResource
+import app.softfog.tbdm.R
+import app.softfog.tbdm.ui.common.IconAction
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -89,6 +99,12 @@ fun LibraryScreen(
     val snackbar = remember { SnackbarHostState() }
     val startDownloads = rememberDownloadStarter(vm, snackbar)
     LaunchedEffect(vm) { vm.messages.collect { snackbar.showSnackbar(it) } }
+    // Batch actions offer Undo in their message (D-052).
+    LaunchedEffect(vm) {
+        vm.undoable.collect { u ->
+            if (snackbar.showSnackbar(u.text, actionLabel = "Undo", duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) u.undo()
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -100,38 +116,61 @@ fun LibraryScreen(
                             Text(profile.label, style = MaterialTheme.typography.labelMedium)
                         }
                     },
+                    // Standard order (spec 14-ui-conventions.md): queue, sort, refresh, then the overflow menu last, at the top right.
                     actions = {
-                        TextButton(onClick = onOpenQueue) { Text("Queue (${queue.size})") }
+                        BadgedBox(badge = { if (queue.isNotEmpty()) Badge { Text("${queue.size}") } }) {
+                            IconAction(R.drawable.ic_queue, "Queue (${queue.size})", onClick = onOpenQueue)
+                        }
+                        var sortMenu by remember { mutableStateOf(false) }
+                        Box {
+                            IconAction(R.drawable.ic_sort, "Sort", onClick = { sortMenu = true })
+                            DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
+                                listOf(RootOrder.Newest to "Newest first", RootOrder.Alpha to "Name (A–Z)").forEach { (o, label) ->
+                                    DropdownMenuItem(
+                                        text = { Text(label) },
+                                        leadingIcon = { if (order == o) Icon(painterResource(R.drawable.ic_check), contentDescription = "Current") },
+                                        onClick = { sortMenu = false; vm.setOrder(o) },
+                                    )
+                                }
+                            }
+                        }
+                        if (refresh is RefreshState.Running) {
+                            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp) }
+                        } else {
+                            IconAction(R.drawable.ic_refresh, "Refresh library", onClick = { vm.refresh(bypassCache = true) })
+                        }
                         var menu by remember { mutableStateOf(false) }
                         Box {
-                            TextButton(onClick = { menu = true }) { Text("⋮") }
+                            IconAction(R.drawable.ic_more_vert, "More options", onClick = { menu = true })
                             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                                 DropdownMenuItem(text = { Text("Storage volumes") }, onClick = { menu = false; onOpenStorage() })
                                 DropdownMenuItem(text = { Text("Updates") }, onClick = { menu = false; onOpenUpdates() })
                                 DropdownMenuItem(text = { Text("Diagnostics") }, onClick = { menu = false; onOpenLog() })
                             }
                         }
-                        TextButton(onClick = vm::toggleOrder) {
-                            Text("alpha ⇄ new (now: ${if (order == RootOrder.Alpha) "alpha" else "new"})")
-                        }
-                        TextButton(onClick = { vm.refresh(bypassCache = true) }, enabled = refresh == RefreshState.Idle) {
-                            Text("Refresh")
-                        }
                     },
                 )
-                // fzf syntax: space = AND, 'exact, ^start, end$, !not, a | b (spec 06-filter.md).
+                // The filter: search icon, then clear and the syntax help (ⓘ) at the end (spec 06-filter.md).
+                var help by remember { mutableStateOf(false) }
                 OutlinedTextField(
                     value = query,
                     onValueChange = vm::setQuery,
                     placeholder = { Text("Filter (fzf syntax)") },
                     singleLine = true,
+                    leadingIcon = { Icon(painterResource(R.drawable.ic_search), contentDescription = null) },
                     supportingText = if (matchCount != null) {
-                        { Text("${matchCount ?: 0} matching files · marking affects only these") }
+                        { Text("${matchCount ?: 0} matching files · selecting affects only these") }
                     } else null,
-                    trailingIcon = if (query.isNotEmpty()) { { TextButton(onClick = { vm.setQuery("") }) { Text("Clear") } } } else null,
+                    trailingIcon = {
+                        Row {
+                            if (query.isNotEmpty()) IconAction(R.drawable.ic_close, "Clear filter", onClick = { vm.setQuery("") })
+                            IconAction(R.drawable.ic_info, "Filter syntax help", onClick = { help = true })
+                        }
+                    },
                     keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search),
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
                 )
+                if (help) FilterHelpSheet(onTry = { vm.setQuery(it); help = false }, onDismiss = { help = false })
                 // Thin bar + text while refreshing; gone when done (D-010).
                 (refresh as? RefreshState.Running)?.let { r ->
                     LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -195,6 +234,7 @@ fun LibraryScreen(
         bottomBar = {
             Surface(tonalElevation = 3.dp) {
                 Column(Modifier.fillMaxWidth()) {
+                    SelectionBar(vm, filtering = matchCount != null)
                     MoveStrip(vm)
                     DownloadStrip(vm, onStart = startDownloads, onOpenQueue = onOpenQueue, onOpenLog = onOpenLog)
                     focused?.let { InfoPane(it, vm, destination, rules) }
@@ -237,7 +277,7 @@ fun LibraryScreen(
                             row,
                             focused = row.node.key == focused?.key,
                             onTap = { vm.tap(row.node) },
-                            onLongPress = { vm.expandAllBelow(row.node) },
+                            onLongPress = { vm.toggleMark(row) },
                             onMark = { vm.toggleMark(row) },
                             fill = row.progress,
                         )
@@ -252,7 +292,7 @@ fun LibraryScreen(
 
 /**
  * One tree line. The whole line is the touch target (at least 48 dp tall): tap to focus
- * and expand, long-press to expand everything below. Long names wrap under the name.
+ * and expand, long-press to select or deselect it (like its checkbox). Long names wrap under the name.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -271,7 +311,7 @@ private fun TreeLine(row: TreeRow, focused: Boolean, onTap: () -> Unit, onLongPr
             .padding(start = (row.depth * 20).dp, end = 16.dp),
         verticalAlignment = Alignment.Top,
     ) {
-        // Tri-state: all files below marked, some, or none. The checkbox has its own 48 dp target.
+        // Tri-state selection: all files below selected, some, or none. Never queues anything (D-052). The checkbox has its own 48 dp target.
         TriStateCheckbox(
             state = when (row.state) { Mark.All -> ToggleableState.On; Mark.Some -> ToggleableState.Indeterminate; Mark.None -> ToggleableState.Off },
             onClick = onMark,

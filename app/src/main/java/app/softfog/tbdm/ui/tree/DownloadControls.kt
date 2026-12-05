@@ -75,7 +75,7 @@ fun rememberDownloadStarter(vm: LibraryViewModel, snackbar: SnackbarHostState): 
             return@launch
         }
         if (Build.VERSION.SDK_INT >= 33) notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
-        val p = try { vm.preflight() } catch (e: kotlinx.coroutines.CancellationException) { AppLog.e("Start", e) { "Preflight cancelled" }; throw e } catch (e: Exception) { AppLog.e("Start", e) { "Preflight failed" }; snackbar.showSnackbar("Couldn't check free space: ${e.message}. Long-press Start for 'Start anyway'."); return@launch }
+        val p = try { vm.checking.value = true; vm.preflight() } catch (e: kotlinx.coroutines.CancellationException) { AppLog.e("Start", e) { "Preflight cancelled" }; throw e } catch (e: Exception) { AppLog.e("Start", e) { "Preflight failed" }; snackbar.showSnackbar("Couldn't check free space: ${e.message}. Long-press Start for 'Start anyway'."); return@launch } finally { vm.checking.value = false }
         AppLog.i("Start") { "Preflight: need ${p.need} B on ${p.where}, free ${p.free}, total ${p.total}, fits=${p.fits}, large=${p.large}" }
         if (!p.fits || p.large) preflight = p else { AppLog.i("Start") { "Starting the service" }; DownloadService.start(context) }
     }
@@ -114,6 +114,7 @@ fun DownloadStrip(vm: LibraryViewModel, onStart: () -> Unit, onOpenQueue: () -> 
     val pending = queue.filter { it.job.pending }
     if (pending.isEmpty() && !run.running && run.problems.isEmpty()) return
     val cur = run.current
+    val checking by vm.checking.collectAsStateWithLifecycle()
     var menu by remember { mutableStateOf(false) }
     var report by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -159,7 +160,7 @@ fun DownloadStrip(vm: LibraryViewModel, onStart: () -> Unit, onOpenQueue: () -> 
                             if (pending.isEmpty()) vm.say("Nothing to download: every job is completed or skipped.") else onStart()
                         },
                         interactionSource = press,
-                    ) { Text(if (run.paused) "Resume" else "Start") }
+                    ) { Text(if (checking) "Checking…" else if (run.paused) "Resume" else "Start") }
                 }
                 Box {
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {

@@ -1,5 +1,6 @@
 package app.softfog.tbdm.ui.log
 
+import app.softfog.tbdm.ui.common.BackAction
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -73,7 +74,7 @@ fun DiagnosticsScreen(onBack: () -> Unit) {
     LaunchedEffect(shown.size) { if (shown.isNotEmpty()) listState.scrollToItem(shown.size - 1) }
 
     Scaffold(topBar = {
-        TopAppBar(title = { Text("Diagnostics") }, navigationIcon = { TextButton(onClick = onBack) { Text("← Back") } })
+        TopAppBar(title = { Text("Diagnostics") }, navigationIcon = { BackAction(onBack) })
     }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Log detail (applies at once, kept across restarts)", style = MaterialTheme.typography.labelMedium)

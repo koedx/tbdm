@@ -1,0 +1,37 @@
+package app.softfog.tbdm.ui.common
+
+import androidx.annotation.DrawableRes
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.PlainTooltip
+import androidx.compose.material3.Text
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
+import androidx.compose.material3.rememberTooltipState
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import app.softfog.tbdm.R
+
+/**
+ * A standard icon button (spec 14-ui-conventions.md): Material icon, 48 dp target with the
+ * ripple, a content description for screen readers, and the label as a tooltip on long press.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun IconAction(@DrawableRes icon: Int, label: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
+    TooltipBox(
+        positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
+        tooltip = { PlainTooltip { Text(label) } },
+        state = rememberTooltipState(),
+    ) {
+        IconButton(onClick = onClick, enabled = enabled, modifier = modifier) {
+            Icon(painterResource(icon), contentDescription = label)
+        }
+    }
+}
+
+/** The standard back arrow for a sub-screen's top bar. */
+@Composable
+fun BackAction(onBack: () -> Unit) = IconAction(R.drawable.ic_arrow_back, "Back", onClick = onBack)

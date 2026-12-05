@@ -218,7 +218,20 @@ class LibraryViewModel(
     val queue: StateFlow<List<QueueItemEntity>> =
         repo.queue.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    private val markedKeys = queue.map { q -> q.mapTo(HashSet()) { "f${it.torrentId}:${it.fileId}" } as Set<String> }
+    /**
+     * The working selection (D-052), as file keys. Checkboxes change only this; actions in the
+     * command bar apply to it. Nothing is queued by selecting.
+     */
+    private val _selected = MutableStateFlow<Set<String>>(emptySet())
+    val selected: StateFlow<Set<String>> = _selected.asStateFlow()
+
+    /** Selected files in tree order (unfiltered), with their sizes, for the command bar and actions. */
+    val selection: StateFlow<List<Node.File>> =
+        combine(roots, _selected) { r, sel -> if (sel.isEmpty() || r == null) emptyList() else r.flatMap { TreeBuilder.filesUnder(it) }.filter { it.key in sel } }
+            .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** Files the user can see now: every file, or only the matches while filtering. */
+    private fun shownFiles(): List<Node.File> = shown.value?.roots.orEmpty().flatMap { TreeBuilder.filesUnder(it) }
 
     /**
      * Each queued file's progress, by tree key: bytes on disk from the database, live bytes for
@@ -236,7 +249,7 @@ class LibraryViewModel(
 
     /** Visible lines; null until the cache has loaded. Filtering shows everything expanded. */
     val rows: StateFlow<List<TreeRow>?> =
-        combine(shown, expanded, markedKeys, jobs) { s, e, m, j -> s?.let { TreeBuilder.flatten(it.roots, if (it.filtering) null else e, m, j) } }
+        combine(shown, expanded, _selected, jobs) { s, e, m, j -> s?.let { TreeBuilder.flatten(it.roots, if (it.filtering) null else e, m, j) } }
             .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /** "N matches" while filtering, else null. */
@@ -244,21 +257,76 @@ class LibraryViewModel(
         shown.map { if (it?.filtering == true) it.matches else null }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /**
-     * Checkbox: marks every unmarked file below [row] (appended in displayed order), or
-     * unmarks them all when all are marked. While filtering, only visible files count.
+     * Checkbox: selects every file below [row], or deselects them all when all are selected.
+     * While filtering, only visible files count. Selection never queues anything (D-052).
      */
     fun toggleMark(row: TreeRow) {
-        val files = TreeBuilder.filesUnder(row.node)
+        val keys = TreeBuilder.filesUnder(row.node).map { it.key }
+        _selected.update { if (row.state == Mark.All) it - keys.toSet() else it + keys }
+    }
+
+    fun selectAllShown() { _selected.update { it + shownFiles().map { f -> f.key } } }
+
+    /** Flips the selection of the visible files; hidden selected files stay selected. */
+    fun invertShown() {
+        val shownKeys = shownFiles().mapTo(HashSet()) { it.key }
+        _selected.update { cur -> (cur - shownKeys) + shownKeys.filter { it !in cur } }
+    }
+
+    fun clearSelection() { _selected.value = emptySet() }
+
+    /** Undo for the last batch action, offered with its message. */
+    data class Undoable(val text: String, val undo: () -> Unit)
+    private val _undoable = Channel<Undoable>(Channel.BUFFERED)
+    val undoable = _undoable.receiveAsFlow()
+
+    /** Adds the selected files that aren't queued yet, in tree order; then clears the selection. */
+    fun queueSelection() {
+        val files = selection.value
+        if (files.isEmpty()) return
         viewModelScope.launch {
-            if (row.state == Mark.All) {
-                askRemove(files.mapTo(HashSet()) { it.torrentId to it.fileId }, row.node.name)
-            } else {
-                repo.enqueue(files.map { QueueItemEntity(it.torrentId, it.fileId, 0, it.path, it.size) })
-                // Files already (partly) on disk show their real state right away.
-                if (!run.value.running) reconcileJobs(File(destination.value))
-            }
+            val have = repo.queueNow().mapTo(HashSet()) { it.torrentId to it.fileId }
+            val add = files.filter { (it.torrentId to it.fileId) !in have }
+            AppLog.i("Select") { "Add to queue: ${add.size} of ${files.size} selected" }
+            repo.enqueue(add.map { QueueItemEntity(it.torrentId, it.fileId, 0, it.path, it.size) })
+            if (!run.value.running) reconcileJobs(File(destination.value))
+            val already = files.size - add.size
+            _selected.value = emptySet()
+            if (add.isEmpty()) { _messages.send("All ${files.size} selected file(s) are already queued"); return@launch }
+            val keys = add.mapTo(HashSet()) { it.torrentId to it.fileId }
+            _undoable.send(Undoable("Queued ${add.size} file(s)" + if (already > 0) "; $already already queued" else "") {
+                viewModelScope.launch { repo.dequeue(keys) }
+            })
         }
     }
+
+    /** Asks once, then removes the selected files' jobs; their files stay on disk. */
+    fun dequeueSelection() {
+        val keys = selection.value.mapTo(HashSet()) { it.torrentId to it.fileId }
+        if (queue.value.none { (it.torrentId to it.fileId) in keys }) { say("None of the selected files are queued"); return }
+        askRemove(keys, "selected")
+    }
+
+    /** Marks the selected queued jobs Skipped: they stay listed, and runs pass over them. */
+    fun skipSelection() {
+        val keys = selection.value.mapTo(HashSet()) { it.torrentId to it.fileId }
+        viewModelScope.launch {
+            val jobs = repo.queueNow().filter { (it.torrentId to it.fileId) in keys && it.job != JobState.Completed }
+            if (jobs.isEmpty()) { _messages.send("None of the selected files are queued and unfinished"); return@launch }
+            jobs.forEach { repo.setJob(it.torrentId, it.fileId, JobState.Skipped, "Skipped by you", it.bytesOnDisk) }
+            _selected.value = emptySet()
+            _undoable.send(Undoable("Skipped ${jobs.size} job(s)") {
+                viewModelScope.launch {
+                    jobs.forEach { repo.setJob(it.torrentId, it.fileId, it.job, it.reason, it.bytesOnDisk) }
+                }
+            })
+        }
+    }
+
+    /** True while Start's checks run, so the button can show "Checking…". */
+    val checking = MutableStateFlow(false)
+
+    fun setOrder(o: RootOrder) { _order.value = o }
 
     /** Asks before removing [item] from the queue (D-033). */
     fun removeFromQueue(item: QueueItemEntity) = askRemove(setOf(item.torrentId to item.fileId), item.path.substringAfterLast('/'))
@@ -284,7 +352,16 @@ class LibraryViewModel(
     fun confirmRemove() {
         val ask = _removeAsk.value ?: return
         _removeAsk.value = null
-        viewModelScope.launch { repo.dequeue(ask.keys) }
+        viewModelScope.launch {
+            val removed = repo.queueNow().filter { (it.torrentId to it.fileId) in ask.keys }
+            repo.dequeue(ask.keys)
+            AppLog.i("Queue") { "Removed ${removed.size} job(s)" }
+            _selected.update { it - removed.map { r -> "f${r.torrentId}:${r.fileId}" }.toSet() }
+            _undoable.send(Undoable("Removed ${removed.size} job(s) from the queue") {
+                // Undo puts them back, with their states, at the end of the queue.
+                viewModelScope.launch { repo.enqueue(removed) }
+            })
+        }
     }
 
     fun cancelRemove() { _removeAsk.value = null }

@@ -1,0 +1,72 @@
+package app.softfog.tbdm.ui.tree
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.softfog.tbdm.R
+import app.softfog.tbdm.download.formatBytes
+import app.softfog.tbdm.ui.common.IconAction
+
+/**
+ * The contextual command bar (D-052): shown while anything is selected. Select first, then
+ * choose the action; nothing here runs on its own. Close (×) clears the selection.
+ */
+@Composable
+fun SelectionBar(vm: LibraryViewModel, filtering: Boolean) {
+    val files by vm.selection.collectAsStateWithLifecycle()
+    val selectedKeys by vm.selected.collectAsStateWithLifecycle()
+    if (selectedKeys.isEmpty()) return
+    var more by remember { mutableStateOf(false) }
+    Surface(color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(horizontal = 4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconAction(R.drawable.ic_close, "Clear selection", onClick = vm::clearSelection)
+                Text(
+                    "${files.size} selected · ${formatBytes(files.sumOf { it.size })}",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.weight(1f),
+                )
+                IconAction(R.drawable.ic_select_all, if (filtering) "Select all shown" else "Select all", onClick = vm::selectAllShown)
+                Box {
+                    IconAction(R.drawable.ic_more_vert, "More selection actions", onClick = { more = true })
+                    DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
+                        DropdownMenuItem(text = { Text(if (filtering) "Invert (shown files)" else "Invert") }, onClick = { more = false; vm.invertShown() })
+                        DropdownMenuItem(text = { Text("Skip (keep in queue, don't download)") }, onClick = { more = false; vm.skipSelection() })
+                        DropdownMenuItem(text = { Text("Clear selection") }, onClick = { more = false; vm.clearSelection() })
+                    }
+                }
+            }
+            // The main actions carry text labels: clearer than icons alone for verbs that change the queue.
+            Row(Modifier.padding(bottom = 4.dp)) {
+                TextButton(onClick = vm::queueSelection) {
+                    Icon(painterResource(R.drawable.ic_playlist_add), contentDescription = null)
+                    Text("  Add to queue")
+                }
+                TextButton(onClick = vm::dequeueSelection) {
+                    Icon(painterResource(R.drawable.ic_remove_queue), contentDescription = null)
+                    Text("  Remove from queue")
+                }
+            }
+        }
+    }
+}

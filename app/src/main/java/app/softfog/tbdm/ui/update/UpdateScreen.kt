@@ -1,5 +1,6 @@
 package app.softfog.tbdm.ui.update
 
+import app.softfog.tbdm.ui.common.BackAction
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
@@ -56,7 +57,7 @@ fun UpdateScreen(updater: Updater, onBack: () -> Unit) {
     val busy = state is UpdateState.Checking || state is UpdateState.Downloading || state == UpdateState.Installing
 
     Scaffold(topBar = {
-        TopAppBar(title = { Text("Updates") }, navigationIcon = { TextButton(onClick = onBack) { Text("‹ Library") } })
+        TopAppBar(title = { Text("Updates") }, navigationIcon = { BackAction(onBack) })
     }) { padding ->
         Column(
             Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp).verticalScroll(rememberScrollState()),

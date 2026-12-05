@@ -1,5 +1,6 @@
 package app.softfog.tbdm.ui.tree
 
+import app.softfog.tbdm.ui.common.BackAction
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -75,7 +76,7 @@ fun QueueScreen(vm: LibraryViewModel, onBack: () -> Unit) {
         topBar = {
             TopAppBar(
                 title = { Text("Queue: ${pending.size} to download · ${completed.size} done") },
-                navigationIcon = { TextButton(onClick = onBack) { Text("‹ Library") } },
+                navigationIcon = { BackAction(onBack) },
             )
         },
         bottomBar = {

@@ -1,5 +1,6 @@
 package app.softfog.tbdm.ui.storage
 
+import app.softfog.tbdm.ui.common.BackAction
 import android.Manifest
 import android.content.Context
 import android.net.Uri
@@ -135,7 +136,7 @@ fun StorageScreen(defaultDestination: String, onBack: () -> Unit) {
         topBar = {
             TopAppBar(
                 title = { Text("Storage volumes") },
-                navigationIcon = { TextButton(onClick = onBack) { Text("‹ Library") } },
+                navigationIcon = { BackAction(onBack) },
             )
         },
     ) { padding ->
