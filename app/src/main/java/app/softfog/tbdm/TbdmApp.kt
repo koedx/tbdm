@@ -8,6 +8,7 @@ import app.softfog.tbdm.data.Profile
 import app.softfog.tbdm.data.ProfileStore
 import app.softfog.tbdm.download.DownloadRunner
 import app.softfog.tbdm.download.FileDownloader
+import app.softfog.tbdm.download.SpeedCap
 import app.softfog.tbdm.storage.SafBackend
 import app.softfog.tbdm.update.UpdateStore
 import app.softfog.tbdm.update.Updater
@@ -50,7 +51,7 @@ class AppGraph(app: Application) {
     val storage = SafBackend.router(context)
 
     /** The download speed cap (D-054). */
-    val speedCap = app.softfog.tbdm.download.SpeedCap(context)
+    val speedCap = SpeedCap(context)
 
     val downloads = DownloadRunner(FileDownloader(http, storage) { speedCap.limit.value })
 

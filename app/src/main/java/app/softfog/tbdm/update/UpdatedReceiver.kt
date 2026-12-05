@@ -10,6 +10,7 @@ import androidx.core.app.NotificationCompat
 import app.softfog.tbdm.AppInfo
 import app.softfog.tbdm.MainActivity
 import app.softfog.tbdm.R
+import app.softfog.tbdm.log.AppLog
 
 /**
  * After the in-app updater replaces the app, Android stops it and doesn't reopen it, and an app
@@ -19,8 +20,14 @@ import app.softfog.tbdm.R
  */
 class UpdatedReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != Intent.ACTION_MY_PACKAGE_REPLACED || !consumePending(context)) return
+        if (intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
+        val pending = consumePending(context)
         val manager = context.getSystemService(NotificationManager::class.java)
+        AppLog.i("Updated") {
+            "Package replaced, now ${AppInfo.APP_VERSION}; started by the in-app updater: $pending; notifications enabled: ${manager.areNotificationsEnabled()}; " +
+                "updates channel importance: ${manager.getNotificationChannel(CHANNEL)?.importance ?: "not created yet"}"
+        }
+        if (!pending) return
         manager.cancel(UpdateNotifier.ID) // the progress notification outlived the old process
         manager.createNotificationChannel(NotificationChannel(CHANNEL, "Updates", NotificationManager.IMPORTANCE_DEFAULT))
         val open = PendingIntent.getActivity(
@@ -37,6 +44,7 @@ class UpdatedReceiver : BroadcastReceiver() {
                 .setAutoCancel(true)
                 .build(),
         )
+        AppLog.i("Updated") { "Posted the updated notification" }
     }
 
     companion object {
@@ -47,6 +55,7 @@ class UpdatedReceiver : BroadcastReceiver() {
 
         /** Remembered just before an update is committed, so the new version knows the app started it. */
         fun markPending(context: Context) {
+            AppLog.i("Update") { "Marked pending: the next version will post the updated notification" }
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY, true).commit()
         }
 
