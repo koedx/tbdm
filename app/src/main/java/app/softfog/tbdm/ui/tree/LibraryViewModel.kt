@@ -309,7 +309,7 @@ class LibraryViewModel(
 
     /** Marks the selected queued jobs Skipped: they stay listed, and runs pass over them. */
     fun skipSelection() {
-        val keys = selection.value.mapTo(HashSet()) { it.torrentId to it.fileId }
+        val keys = selectedJobs().mapTo(HashSet()) { it.torrentId to it.fileId }
         viewModelScope.launch {
             val jobs = repo.queueNow().filter { (it.torrentId to it.fileId) in keys && it.job != JobState.Completed }
             if (jobs.isEmpty()) { _messages.send("None of the selected files are queued and unfinished"); return@launch }
@@ -322,6 +322,64 @@ class LibraryViewModel(
             })
         }
     }
+
+    /** Selected jobs in queue order (the Queue view's selection; it shares the same keys). */
+    fun selectedJobs(): List<QueueItemEntity> {
+        val sel = _selected.value
+        return queue.value.filter { "f${it.torrentId}:${it.fileId}" in sel }
+    }
+
+    fun toggleJob(item: QueueItemEntity) {
+        val k = "f${item.torrentId}:${item.fileId}"
+        _selected.update { if (k in it) it - k else it + k }
+    }
+
+    /** Selects every job in [jobs] (the Queue view's "Select all"), or deselects them when all are selected. */
+    fun toggleAllJobs(jobs: List<QueueItemEntity>) {
+        val keys = jobs.map { "f${it.torrentId}:${it.fileId}" }.toSet()
+        _selected.update { if (it.containsAll(keys)) it - keys else it + keys }
+    }
+
+    /** Moves the selected jobs to the top, keeping their order among themselves; Undo puts them back. */
+    fun moveSelectedToTop() {
+        val jobs = selectedJobs()
+        if (jobs.isEmpty()) return
+        viewModelScope.launch {
+            val before = repo.queueNow().associate { (it.torrentId to it.fileId) to it.position }
+            jobs.asReversed().forEach { repo.moveTo(it.torrentId, it.fileId, 1) }
+            AppLog.i("Queue") { "Moved ${jobs.size} job(s) to the top" }
+            _selected.value = emptySet()
+            _undoable.send(Undoable("Moved ${jobs.size} job(s) to the top") {
+                viewModelScope.launch {
+                    // Restore old positions from the top down, so each lands where it was.
+                    jobs.sortedBy { before[it.torrentId to it.fileId] ?: Int.MAX_VALUE }
+                        .forEach { j -> before[j.torrentId to j.fileId]?.let { repo.moveTo(j.torrentId, j.fileId, it) } }
+                }
+            })
+        }
+    }
+
+    /** Skipped jobs go back to Queued; the reconcile scan then sets their real state from disk. */
+    fun unskipSelection() {
+        val jobs = selectedJobs().filter { it.job == JobState.Skipped }
+        if (jobs.isEmpty()) { say("None of the selected jobs are skipped"); return }
+        viewModelScope.launch {
+            jobs.forEach { repo.setJob(it.torrentId, it.fileId, JobState.Queued, null, it.bytesOnDisk) }
+            if (!run.value.running) reconcileJobs(File(destination.value))
+            _selected.value = emptySet()
+            _messages.send("${jobs.size} job(s) will download again")
+        }
+    }
+
+    /** Remove from the Queue view: works for jobs whose file is no longer in the library, too. */
+    fun dequeueSelectedJobs() {
+        val keys = selectedJobs().mapTo(HashSet()) { it.torrentId to it.fileId }
+        if (keys.isEmpty()) return
+        askRemove(keys, "selected")
+    }
+
+    /** Skip from the Queue view (same as the library's Skip, on jobs). */
+    fun skipSelectedJobs() = skipSelection()
 
     /** True while Start's checks run, so the button can show "Checking…". */
     val checking = MutableStateFlow(false)

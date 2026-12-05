@@ -1,6 +1,18 @@
 package app.softfog.tbdm.ui.tree
 
-import app.softfog.tbdm.ui.common.BackAction
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.res.painterResource
+import app.softfog.tbdm.R
+import app.softfog.tbdm.ui.common.IconAction
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -52,8 +64,9 @@ import app.softfog.tbdm.download.progressLine
 import kotlinx.coroutines.launch
 
 /**
- * The queue (spec 07-queue.md): numbered in download order. Tap an item to move it to a
- * position or remove it. Start downloads the queue in order, one file at a time.
+ * The dashboard's Queue view (spec 07-queue.md, D-053): numbered in download order. Checkboxes
+ * (or a long press) select jobs for the command bar; tapping a job moves it to a position or
+ * removes it. Start downloads the queue in order, one file at a time.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -71,16 +84,35 @@ fun QueueScreen(vm: LibraryViewModel, onBack: () -> Unit) {
     val pending = queue.filter { it.job.pending }
     val completed = queue.filter { !it.job.pending }
     var showCompleted by rememberSaveable { mutableStateOf(false) }
+    val selectedKeys by vm.selected.collectAsStateWithLifecycle()
+    LaunchedEffect(vm) {
+        vm.undoable.collect { u ->
+            if (snackbar.showSnackbar(u.text, actionLabel = "Undo", duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) u.undo()
+        }
+    }
+    LaunchedEffect(vm) { vm.messages.collect { snackbar.showSnackbar(it) } }
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("Queue: ${pending.size} to download · ${completed.size} done") },
-                navigationIcon = { BackAction(onBack) },
-            )
+            Column {
+                TopAppBar(
+                    title = {
+                        Column {
+                            Text("TBxDM")
+                            Text("${pending.size} to download · ${completed.size} done", style = MaterialTheme.typography.labelMedium)
+                        }
+                    },
+                    actions = {
+                        if (pending.isNotEmpty()) IconAction(R.drawable.ic_select_all, "Select all to download", onClick = { vm.toggleAllJobs(pending) })
+                    },
+                )
+                ViewSwitcher(MainView.Queue, queue.size) { if (it == MainView.Library) onBack() }
+            }
         },
         bottomBar = {
             Surface(tonalElevation = 3.dp) {
+                Column(Modifier.fillMaxWidth()) {
+                QueueSelectionBar(vm, queue.count { "f${it.torrentId}:${it.fileId}" in selectedKeys })
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     val cur = run.current
                     if (run.running && cur != null) {
@@ -100,13 +132,14 @@ fun QueueScreen(vm: LibraryViewModel, onBack: () -> Unit) {
                     }
                     Text("Saving to $destination · ${AppInfo.HUD}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+                }
             }
         },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
         if (queue.isEmpty() && run.problems.isEmpty()) {
             Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
-                Text("Nothing queued. Mark files or folders in the library.", style = MaterialTheme.typography.bodyLarge)
+                Text("Nothing queued. Select files in the Library, then Add to queue.", style = MaterialTheme.typography.bodyLarge)
             }
         } else {
             LazyColumn(Modifier.fillMaxSize().padding(padding)) {
@@ -129,7 +162,7 @@ fun QueueScreen(vm: LibraryViewModel, onBack: () -> Unit) {
                     }
                 }
                 itemsIndexed(pending, key = { _, q -> "${q.torrentId}:${q.fileId}" }) { _, item ->
-                    QueueLine(item, gone = (item.torrentId to item.fileId) !in present, run = run, onClick = { selected = item })
+                    QueueLine(item, gone = (item.torrentId to item.fileId) !in present, run = run, checked = "f${item.torrentId}:${item.fileId}" in selectedKeys, onCheck = { vm.toggleJob(item) }, onClick = { selected = item })
                 }
                 // Finished jobs stay until removed (D-033), collapsed at the end (D-036).
                 if (completed.isNotEmpty()) {
@@ -149,7 +182,7 @@ fun QueueScreen(vm: LibraryViewModel, onBack: () -> Unit) {
                     }
                     if (showCompleted) {
                         itemsIndexed(completed, key = { _, q -> "${q.torrentId}:${q.fileId}" }) { _, item ->
-                            QueueLine(item, gone = (item.torrentId to item.fileId) !in present, run = run, onClick = { selected = item })
+                            QueueLine(item, gone = (item.torrentId to item.fileId) !in present, run = run, checked = "f${item.torrentId}:${item.fileId}" in selectedKeys, onCheck = { vm.toggleJob(item) }, onClick = { selected = item })
                         }
                     }
                 }
@@ -195,7 +228,8 @@ fun QueueScreen(vm: LibraryViewModel, onBack: () -> Unit) {
 
 /** One job: position, name, path, size and its state (with the reason when it needs attention). */
 @Composable
-private fun QueueLine(item: QueueItemEntity, gone: Boolean, run: app.softfog.tbdm.download.RunState, onClick: () -> Unit) {
+@OptIn(ExperimentalFoundationApi::class)
+private fun QueueLine(item: QueueItemEntity, gone: Boolean, run: app.softfog.tbdm.download.RunState, checked: Boolean, onCheck: () -> Unit, onClick: () -> Unit) {
     val live = run.running && run.current?.let { it.torrentId == item.torrentId && it.fileId == item.fileId } == true
     val bytes = if (live) run.done else item.bytesOnDisk
     val state = if (live) JobState.Downloading else item.job
@@ -204,14 +238,19 @@ private fun QueueLine(item: QueueItemEntity, gone: Boolean, run: app.softfog.tbd
         JobState.Completed -> "completed"
         JobState.Queued -> if (bytes > 0) "queued · $pct% on disk" else "queued"
         JobState.NeedsAttention -> "needs attention: ${item.reason ?: "see the run's list"}"
+        JobState.Skipped -> "skipped${item.reason?.let { " ($it)" } ?: ""}"
         else -> "${state.label} · $pct%"
     }
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth()
+            .background(if (checked) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface)
+            .combinedClickable(onClick = onClick, onLongClick = onCheck)
+            .padding(end = 16.dp),
         verticalAlignment = Alignment.Top,
     ) {
-        Text("${item.position}.", style = MaterialTheme.typography.titleSmall, modifier = Modifier.width(48.dp))
-        Column(Modifier.weight(1f)) {
+        Checkbox(checked = checked, onCheckedChange = { onCheck() })
+        Text("${item.position}.", style = MaterialTheme.typography.titleSmall, modifier = Modifier.width(44.dp).padding(top = 12.dp))
+        Column(Modifier.weight(1f).padding(vertical = 10.dp)) {
             Text(item.path.substringAfterLast('/'), style = MaterialTheme.typography.bodyMedium)
             Text(
                 item.path + " · " + formatBytes(item.size) + if (gone) " · no longer on TorBox" else "",
@@ -226,4 +265,34 @@ private fun QueueLine(item: QueueItemEntity, gone: Boolean, run: app.softfog.tbd
         }
     }
     HorizontalDivider()
+}
+
+/** The Queue view's command bar (D-053): shown while jobs are selected. */
+@Composable
+private fun QueueSelectionBar(vm: LibraryViewModel, count: Int) {
+    if (count == 0) return
+    var more by remember { mutableStateOf(false) }
+    Surface(color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(horizontal = 4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconAction(R.drawable.ic_close, "Clear selection", onClick = vm::clearSelection)
+                Text("$count job(s) selected", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.weight(1f))
+                Box {
+                    IconAction(R.drawable.ic_more_vert, "More job actions", onClick = { more = true })
+                    DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
+                        DropdownMenuItem(text = { Text("Skip (don't download)") }, onClick = { more = false; vm.skipSelectedJobs() })
+                        DropdownMenuItem(text = { Text("Download again (unskip)") }, onClick = { more = false; vm.unskipSelection() })
+                        DropdownMenuItem(text = { Text("Clear selection") }, onClick = { more = false; vm.clearSelection() })
+                    }
+                }
+            }
+            Row(Modifier.padding(bottom = 4.dp)) {
+                TextButton(onClick = vm::moveSelectedToTop) { Text("Move to top") }
+                TextButton(onClick = vm::dequeueSelectedJobs) {
+                    Icon(painterResource(R.drawable.ic_remove_queue), contentDescription = null)
+                    Text("  Remove from queue")
+                }
+            }
+        }
+    }
 }

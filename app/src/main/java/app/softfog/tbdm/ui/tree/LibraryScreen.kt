@@ -1,8 +1,6 @@
 package app.softfog.tbdm.ui.tree
 
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.SnackbarDuration
@@ -116,11 +114,8 @@ fun LibraryScreen(
                             Text(profile.label, style = MaterialTheme.typography.labelMedium)
                         }
                     },
-                    // Standard order (spec 14-ui-conventions.md): queue, sort, refresh, then the overflow menu last, at the top right.
+                    // Standard order (spec 14-ui-conventions.md): sort, refresh, then the overflow menu last, at the top right.
                     actions = {
-                        BadgedBox(badge = { if (queue.isNotEmpty()) Badge { Text("${queue.size}") } }) {
-                            IconAction(R.drawable.ic_queue, "Queue (${queue.size})", onClick = onOpenQueue)
-                        }
                         var sortMenu by remember { mutableStateOf(false) }
                         Box {
                             IconAction(R.drawable.ic_sort, "Sort", onClick = { sortMenu = true })
@@ -150,6 +145,7 @@ fun LibraryScreen(
                         }
                     },
                 )
+                ViewSwitcher(MainView.Library, queue.size) { if (it == MainView.Queue) onOpenQueue() }
                 // The filter: search icon, then clear and the syntax help (ⓘ) at the end (spec 06-filter.md).
                 var help by remember { mutableStateOf(false) }
                 OutlinedTextField(

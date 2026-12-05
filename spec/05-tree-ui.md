@@ -26,8 +26,11 @@
 - Each file row shows its job state: queued, % on disk, completed, paused, skipped or needs attention.
 - The percentage is also shown as text on line 2 and exposed to accessibility services, so progress never depends on colour alone.
 
-## Dashboard (0.4.2, D-036)
-- One main screen with a segmented button: **Library | Queue**. Both use the same row style; the filter and sort stay.
+## Dashboard (D-036, D-053)
+- A segmented button under the top bar switches **Library | Queue (N)**. Back from Queue returns to Library.
+- Queue view: jobs numbered in download order, each with a checkbox (long press selects too). Tapping a job opens "Move or remove" (position field). Finished and skipped jobs are in a collapsible "Completed (N)" section at the end (no separate Done view).
+- Queue command bar (while jobs are selected): × clear, "N job(s) selected", **Move to top** (keeps their order; Undo restores positions), **Remove from queue** (asks once; Undo), ⋮ Skip, Download again (unskip), Clear selection. A Select all icon in the top bar selects every job still to download.
+- The selection is shared by both views: files selected in the Library are selected jobs in the Queue, and the reverse.
 - The selection command bar (above) is shared by both views; the Queue view adds pause or resume, move to top and destination for the selected jobs.
 - The info panel above it has tappable fields: Destination (where and why: "default" or "set on Season 1"; opens the picker with a scope choice: this item only, this folder and everything below, reset to inherited), Status (state, position, %, bytes), Free space at that destination against what is still needed.
 

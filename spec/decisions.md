@@ -261,3 +261,8 @@ Supersedes: the text buttons in the top bar ("alpha ⇄ new", "Refresh", "Queue 
 What: Checkboxes and long press only change a working selection; actions (Add to queue, Remove from queue, Skip) are applied from a command bar. Select all (shown) and Invert follow the filter. Add clears the selection; Add, Remove and Skip offer Undo.
 Why: Marking queued files directly, so one stray tap queued a whole torrent and undoing it meant removing jobs one at a time. The user asked to separate selection from the verb.
 Supersedes: "marked means queued" (07-queue.md) and long press = expand all below (expand all stays in the info pane).
+
+## D-053 · 2026-12-05
+What: The Library | Queue dashboard (D-036) as a segmented button under the top bar of both views; the Queue view gets checkboxes, a shared selection and a command bar (Move to top, Remove, Skip, Download again) with Undo. "Pause/resume this item" from D-036 is Skip / Download again, since a run only ever works on one file. Destination for a selection is not built: per-file rules for many files would clutter the rules; a rule on the common folder (info pane) does the same.
+Why: Completes the dashboard with the select-then-act pattern (D-052) and lets jobs be removed or reordered in batches instead of one at a time.
+Supersedes: the Queue icon with a badge (D-051) and the one-at-a-time queue editing; D-036's per-item pause/resume and destination actions in the command bar.
