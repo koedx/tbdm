@@ -14,8 +14,6 @@ import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Transaction
-import androidx.room.migration.Migration
-import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 /** A torrent as cached for offline browsing (spec 04-library-cache.md). */
@@ -265,9 +263,8 @@ interface LibraryDao {
     entities = [TorrentEntity::class, FileEntity::class, MetaEntity::class, QueueItemEntity::class, DestinationRuleEntity::class, JournalEntity::class],
     version = 4,
     exportSchema = true,
-    // Schema JSON lives in app/schemas/. 3 -> 4 is a manual migration (MIGRATION_3_4): schema 3's
-    // JSON was never committed, and an automatic migration needs it.
-    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3)],
+    // Schema JSON lives in app/schemas/ (committed; CI warns when one isn't); each new version adds an automatic migration here.
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4)],
 )
 abstract class LibraryDb : RoomDatabase() {
     abstract fun dao(): LibraryDao
@@ -283,23 +280,8 @@ abstract class LibraryDb : RoomDatabase() {
         @Synchronized
         fun open(context: Context, profileId: String): LibraryDb =
             open.getOrPut(profileId) {
-                Room.databaseBuilder(context.applicationContext, LibraryDb::class.java, "library-$profileId.db")
-                    .addMigrations(MIGRATION_3_4)
-                    .build()
+                Room.databaseBuilder(context.applicationContext, LibraryDb::class.java, "library-$profileId.db").build()
             }
     }
 }
 
-/** Schema 4 adds the download journal (D-059). The SQL is what Room generates for [JournalEntity]. */
-val MIGRATION_3_4 = object : Migration(3, 4) {
-    override fun migrate(db: SupportSQLiteDatabase) {
-        db.execSQL(
-            "CREATE TABLE IF NOT EXISTS `download_journal` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
-                "`torrentId` INTEGER NOT NULL, `fileId` INTEGER NOT NULL, `path` TEXT NOT NULL, `size` INTEGER NOT NULL, " +
-                "`destination` TEXT NOT NULL, `startedAt` TEXT NOT NULL, `finishedAt` TEXT NOT NULL, `seconds` INTEGER NOT NULL, " +
-                "`bytesFetched` INTEGER NOT NULL, `avgBytesPerSecond` INTEGER NOT NULL, `peakBytesPerSecond` INTEGER NOT NULL, " +
-                "`resumed` INTEGER NOT NULL)",
-        )
-        db.execSQL("CREATE INDEX IF NOT EXISTS `index_download_journal_torrentId_fileId` ON `download_journal` (`torrentId`, `fileId`)")
-    }
-}

@@ -41,7 +41,7 @@
 ## Download journal (D-059)
 - Each file a run downloads to the end appends one row to `download_journal` (Room schema 4): torrent and file ids, path, size, destination folder, start and finish (UTC, Z), seconds, bytes fetched, average and peak speed (peak = the fastest whole-second rate, unsmoothed), and whether it resumed a partial file (then the figures cover the final session only). Files found already complete get no row.
 - Append-only and kept forever (about 200 bytes a download), apart from the queue: removing or clearing jobs never touches it. The Completed tab shows each file's newest row; History (views build 3) shows all of them.
-- Schema 3 to 4 is a manual migration (`MIGRATION_3_4`), because schema 3's JSON was never committed and an automatic migration needs it.
+- Schema 3 to 4 is an automatic Room migration. Schema JSON files are committed (schema 3's was recovered from CI); CI warns and prints any schema file that isn't.
 
 ## Speed cap
 - One cap for the whole run, saved in settings and set from a chip on the download strip; Okio `Throttler` in the read loop, changeable mid-file (D-037).

@@ -110,6 +110,16 @@ jobs:
 
       # Room writes its schema JSON during the build; it is committed so later versions can
       # migrate the cache. A changed schema shows up here for committing.
+      # An uncommitted schema breaks the next automatic migration (D-059). Print any new or changed
+      # file (base64, so it can be copied from the log exactly) and warn; the build still publishes.
+      - name: Check Room schemas are committed
+        run: |
+          changed=$(git status --porcelain -- app/schemas | awk '{print $2}')
+          for f in $changed; do
+            echo "::warning::Room schema $f is not committed. Copy it from this log (base64) and commit it."
+            echo "== $f"; base64 -w0 "$f"; echo
+          done
+
       - name: Upload Room schemas
         uses: actions/upload-artifact@v5
         with:
