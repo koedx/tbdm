@@ -10,8 +10,20 @@ import app.softfog.tbdm.download.DownloadRunner
 import app.softfog.tbdm.download.FileDownloader
 import app.softfog.tbdm.download.SpeedCap
 import app.softfog.tbdm.storage.SafBackend
-import app.softfog.tbdm.update.UpdateStore
-import app.softfog.tbdm.update.Updater
+import app.softfog.core.ApkVariant
+import app.softfog.core.AppLicense
+import app.softfog.core.AppVersion
+import app.softfog.core.SoftFog
+import app.softfog.core.SoftFogConfig
+import app.softfog.core.update.BusyHook
+import app.softfog.core.update.Readiness
+import app.softfog.core.update.UpdateChannel
+import app.softfog.tbdm.download.DownloadService
+import android.app.NotificationManager
+import android.content.Context
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
+import java.io.File
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
@@ -27,6 +39,68 @@ class TbdmApp : Application() {
         super.onCreate()
         AppLog.init(this)
         graph = AppGraph(this)
+        // softfog core: in-app updater, About, licences and changelog (D-056).
+        SoftFog.init(
+            this,
+            SoftFogConfig(
+                appName = "tbdm",
+                icon = R.drawable.ic_launcher_foreground,
+                version = AppVersion(AppInfo.APP_VERSION, AppInfo.REVISION_DATE, run = BuildConfig.BUILD_RUN, commit = BuildConfig.COMMIT),
+                repo = "koedx/tbdm",
+                apks = listOf(ApkVariant("tbdm-*.apk")),
+                license = AppLicense("All rights reserved", "SoftFog Studios"),
+                noticeAsset = "licenses/NOTICE.txt",
+                aboutLibraries = R.raw.aboutlibraries,
+                changelogAsset = "changelog/CHANGELOG.md",
+                busy = TbdmBusyHook(this, graph),
+                updatedNote = "Paused downloads resume when you press Start.",
+            ),
+        )
+        retireOldUpdater()
+    }
+
+    /**
+     * tbdm's own updater (0.4.3 to 0.5.0) followed dev builds and kept its state in a DataStore
+     * file and two notification channels. Once, on the first start after moving to softfog core:
+     * keep following dev builds (tbdm has no stable release yet), then remove the old state (D-056).
+     */
+    private fun retireOldUpdater() {
+        val old = File(filesDir, "datastore/updates.preferences_pb")
+        if (!old.exists()) return
+        SoftFog.updater.showDevOptions()
+        SoftFog.updater.setChannel(UpdateChannel.Dev)
+        getSystemService(NotificationManager::class.java)?.run {
+            deleteNotificationChannel("update_progress")
+            deleteNotificationChannel("updates")
+        }
+        old.delete()
+        AppLog.i("Update") { "Moved to softfog core's updater: Dev channel kept, old update state removed" }
+    }
+}
+
+/**
+ * Before an update replaces the app: a running download is paused (its partial file resumes later)
+ * and the updater waits up to 10 s for it to stop. If the update is abandoned, the paused run
+ * starts again on its own (softfog D-005).
+ */
+private class TbdmBusyHook(private val context: Context, private val graph: AppGraph) : BusyHook {
+    @Volatile private var pausedForUpdate = false
+
+    override suspend fun prepareForInstall(): Readiness {
+        if (!graph.downloads.state.value.running) return Readiness.Ready
+        AppLog.i("Update") { "Pausing the download run for the update" }
+        pausedForUpdate = true
+        DownloadService.pause(context)
+        val stopped = withTimeoutOrNull(10_000) { graph.downloads.state.first { !it.running } }
+        return if (stopped != null) Readiness.Ready else Readiness.Busy("a download is still stopping")
+    }
+
+    override fun installAbandoned() {
+        if (!pausedForUpdate) return
+        pausedForUpdate = false
+        AppLog.i("Update") { "Update abandoned: resuming the download run" }
+        // Android 12+ may refuse a foreground service start from the background; then Start in the app resumes it.
+        runCatching { DownloadService.start(context) }.onFailure { e -> AppLog.e("Update", e) { "Couldn't resume the download run: ${e.message}" } }
     }
 }
 
@@ -54,7 +128,4 @@ class AppGraph(app: Application) {
     val speedCap = SpeedCap(context)
 
     val downloads = DownloadRunner(FileDownloader(http, storage) { speedCap.limit.value })
-
-    /** Looks for new builds and updates the app in place (spec 12-updates.md). */
-    val updater = Updater(context, http, UpdateStore(context), downloads)
 }

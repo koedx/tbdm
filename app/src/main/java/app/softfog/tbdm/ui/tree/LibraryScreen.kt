@@ -58,7 +58,7 @@ import app.softfog.tbdm.data.JobState
 import app.softfog.tbdm.data.RuleIndex
 import androidx.compose.foundation.clickable
 import app.softfog.tbdm.ui.LocalTime
-import app.softfog.tbdm.update.UpdateRelease
+import app.softfog.core.update.ui.UpdateBanner
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import app.softfog.tbdm.data.Profile
@@ -76,10 +76,9 @@ fun LibraryScreen(
     destination: String,
     onOpenQueue: () -> Unit,
     onOpenStorage: () -> Unit,
-    onOpenUpdates: () -> Unit,
+    onOpenAbout: () -> Unit,
     onOpenLog: () -> Unit,
     onNavigate: (Dest) -> Unit,
-    update: UpdateRelease?,
 ) {
     val rows by vm.rows.collectAsStateWithLifecycle()
     val torrents by vm.torrents.collectAsStateWithLifecycle()
@@ -152,8 +151,8 @@ fun LibraryScreen(
                             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                                 DropdownMenuItem(text = { Text("Speed limit") }, onClick = { menu = false; speedDialog = true })
                                 DropdownMenuItem(text = { Text("Storage volumes") }, onClick = { menu = false; onOpenStorage() })
-                                DropdownMenuItem(text = { Text("Updates") }, onClick = { menu = false; onOpenUpdates() })
                                 DropdownMenuItem(text = { Text("Diagnostics") }, onClick = { menu = false; onOpenLog() })
+                                DropdownMenuItem(text = { Text("About") }, onClick = { menu = false; onOpenAbout() })
                             }
                         }
                     },
@@ -188,19 +187,8 @@ fun LibraryScreen(
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                     )
                 }
-                // A newer build exists (spec 12-updates.md): one line, one action.
-                update?.let { rel ->
-                    Surface(color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth()) {
-                        Row(Modifier.padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                "Update available: ${rel.versionName ?: "new build"} (build ${rel.run})",
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                modifier = Modifier.weight(1f),
-                            )
-                            TextButton(onClick = onOpenUpdates) { Text("Update…") }
-                        }
-                    }
-                }
+                // A newer build exists: softfog's banner, installed from About (softfog D-005).
+                UpdateBanner(onOpen = onOpenAbout, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
                 // Jobs from the queue backup when this profile's queue is empty (D-032).
                 restore?.let { b ->
                     Surface(color = MaterialTheme.colorScheme.tertiaryContainer, modifier = Modifier.fillMaxWidth()) {

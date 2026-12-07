@@ -1,0 +1,156 @@
+# Changelog
+
+Changes to tbdm (TBxDM), the TorBox download manager. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions are semantic. Each section
+starts with its highlights; changes land in Unreleased with the commit that makes them
+(softfog spec `04-changelog.md`).
+
+## [Unreleased]
+
+### Highlights
+- Updates now show what they save: the full APK size beside the much smaller download of only what changed
+- What's new: tap ⓘ next to an available update to read its changes, including those of builds you skipped
+- ⋮ → About: version, updates, What's new in this version, the full changelog and open-source licences
+
+### Added
+- softfog core 0.3.0, the updater and About shared by every SoftFog app (D-056).
+- Release notes on every build, written from this changelog and the build's commits.
+- Update channels: Stable and Dev. tbdm has no stable release yet, so the first start of this build keeps you on Dev.
+- Delta savings on the update card ("full APK 9.4 MiB · this update ≈ 1.3 MiB (86% less)"), during the download and in the "updated" notification.
+
+### Changed
+- ⋮ → Updates is now ⋮ → About; the update banner on the library opens it.
+- A download running when an update starts is paused first and resumes on its own if the update doesn't go ahead.
+
+### Removed
+- tbdm's own updater code; its saved state and notification channels are cleaned up on the first start.
+
+## [0.5.0] - 2026-12-07
+
+### Highlights
+- Bottom navigation bar: Library, Transfers, History and Saved (the last two arrive in coming builds)
+- Cleaner library rows: quick add ⊕ / remove ⊖, queue position chip, offline badge, added and cached dates
+- Sort by name, date added or size, in either direction
+
+### Added
+- Long-press starts selection; tap toggles. Folders always ask before being added or removed.
+- Tap a row's #position to move it in the queue.
+- R8 mapping file attached to each release, for reading crash traces.
+
+### Changed
+- The progress fill shows only while a file is partly downloaded.
+
+## [0.4.14] - 2026-12-05
+
+### Highlights
+- Drag to reorder the queue, swipe to skip or remove (with Undo), and a speed limit that applies live
+
+## [0.4.13] - 2026-12-05
+
+### Highlights
+- Queue rows show the same progress fill as the library
+
+## [0.4.12] - 2026-12-05
+
+### Highlights
+- Library | Queue dashboard, with queue selection: Move to top, Remove, Skip and Undo
+
+## [0.4.11] - 2026-12-05
+
+### Highlights
+- Select first, then act: a command bar for selected files, standard icons and placement, and fzf filter help (ⓘ)
+
+## [0.4.10] - 2026-12-05
+
+### Highlights
+- Fixed: Start did nothing (its preflight was cancelled before it ran)
+
+## [0.4.9] - 2026-12-04
+
+### Highlights
+- Diagnostics: an in-app log with adjustable detail, and long-press tools on Start
+
+## [0.4.8] - 2026-12-04
+
+### Highlights
+- A notification follows an in-app update: progress, speed, time left and Cancel
+
+## [0.4.7] - 2026-12-04
+
+### Highlights
+- Destination rules, a folder picker, and moving files that have already started
+
+## [0.4.6] - 2026-12-04
+
+### Highlights
+- After an in-app update, a notification offers to reopen tbdm
+
+## [0.4.5] - 2026-12-04
+
+### Highlights
+- Times are shown in the device's time zone
+
+## [0.4.4] - 2026-12-04
+
+### Highlights
+- Test build for the in-app updater
+
+## [0.4.3] - 2026-12-04
+
+### Highlights
+- In-app updates with rate-limited checks, downloading only what changed
+
+## [0.4.2] - 2026-12-04
+
+### Highlights
+- Fixed a crash at startup
+
+## [0.4.1] - 2026-12-03
+
+### Highlights
+- Android 11 and later write to the SD card directly with All files access
+
+## [0.4.0] - 2026-12-03
+
+### Highlights
+- Jobs stay until you remove them, a scan finds files already on disk, folders show their progress, and the queue is backed up
+
+## [0.3.5] - 2026-12-03
+
+### Highlights
+- Storage volumes check, and SD card writes through the system folder picker
+
+## [0.3.4] - 2026-12-03
+
+### Highlights
+- Pause and Resume switch the download notification in place
+
+## [0.3.3] - 2026-12-03
+
+### Highlights
+- Start, Pause and Resume with a progress strip on the library screen
+
+## [0.3.2] - 2026-12-03
+
+### Highlights
+- Pause and Resume, and a richer download notification
+
+## [0.3.1] - 2026-12-03
+
+### Highlights
+- Calmer speed and time-left readings
+
+## [0.3.0] - 2026-12-01
+
+### Highlights
+- Downloads: one file at a time in queue order, resuming partial files
+
+## [0.2.0] - 2026-12-01
+
+### Highlights
+- fzf-style filter, marking files and folders, and the download queue
+
+## [0.0.5] - 2026-11-27
+
+### Highlights
+- First usable build: TorBox sign-in with the key kept in the Android Keystore, a cached library that refreshes in the background, and the library tree

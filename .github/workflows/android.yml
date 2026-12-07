@@ -23,6 +23,32 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+        with:
+          submodules: true
+
+      # softfog core is built with the app as a composite build: AGP, Kotlin and AboutLibraries
+      # must match its catalog (softfog D-004), and a stable version must not be built again as dev.
+      - name: Check softfog versions and the app version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v() { sed -nE "s/^$1 = \"([^\"]+)\"/\1/p" "$2"; }
+          bad=0
+          for key in agp kotlin aboutLibraries; do
+            ours=$(v "$key" gradle/libs.versions.toml); theirs=$(v "$key" softfog/gradle/libs.versions.toml)
+            echo "$key: tbdm $ours, softfog $theirs"
+            if [ "$ours" != "$theirs" ]; then
+              echo "::error::$key differs: tbdm $ours, softfog $theirs. Use softfog's version (its catalog is the reference)."
+              bad=1
+            fi
+          done
+          version=$(sed -nE 's/^val appVersion = "([^"]+)"/\1/p' app/build.gradle.kts)
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" = refs/heads/main ] \
+             && gh release view "v$version" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::v$version is already a stable release: bump appVersion in app/build.gradle.kts first (apkdelta docs/design.md, Release conventions)."
+            bad=1
+          fi
+          exit $bad
 
       - uses: actions/setup-java@v5
         with:
@@ -105,12 +131,26 @@ jobs:
           # R8's mapping decodes obfuscated crash traces of this exact build (D-055). Its name never matches tbdm-*.apk.
           map="dist/mapping-run${GITHUB_RUN_NUMBER}.txt"
           cp app/build/outputs/mapping/release/mapping.txt "$map" 2>/dev/null || map=""
+          # Release notes (softfog spec 04-changelog.md): Unreleased highlights from CHANGELOG.md, then the
+          # commits since the previous dev build, newest first; the in-app updater shows them as What's new.
+          prev=$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=30" \
+            --jq '[.[] | select(.tag_name | test("^dev-[0-9a-f]+-run[0-9]+$")) | select(.tag_name != "'"$tag"'")] | sort_by(.tag_name | capture("-run(?<n>[0-9]+)$").n | tonumber) | last | .tag_name // empty' 2>/dev/null || true)
+          prev_sha=$(sed -nE 's/^dev-([0-9a-f]+)-run[0-9]+$/\1/p' <<< "$prev")
+          commits=""
+          if [ -n "$prev_sha" ]; then
+            commits=$(gh api "repos/${GITHUB_REPOSITORY}/compare/${prev_sha}...${GITHUB_SHA}" \
+              --jq '.commits[] | "\(.sha) \(.commit.message | split("\n")[0])"' 2>/dev/null | tac || true)
+          fi
+          echo "Notes: commits since ${prev:-no earlier dev build}"
+          notes=$(python3 softfog/tools/release_notes.py dev --changelog CHANGELOG.md --version "${{ steps.apk.outputs.version }}" <<< "$commits")
+          notes+=$'\n'"Development build of ${GITHUB_SHA::7} (v${{ steps.apk.outputs.version }}), workflow run ${GITHUB_RUN_NUMBER}. Install or update in the app (⋮ → About) or with: apkdelta tbdm"
+          printf '%s\n' "$notes"
           if gh release view "$tag" >/dev/null 2>&1; then   # a re-run of the same run
             gh release upload "$tag" "dist/${{ steps.apk.outputs.name }}" $map --clobber
+            gh release edit "$tag" --notes "$notes"
           else
-          gh release create "$tag" "dist/${{ steps.apk.outputs.name }}" $map --prerelease --target "$GITHUB_SHA" \
-            --title "Development build ${GITHUB_SHA::7} (run ${GITHUB_RUN_NUMBER})" \
-            --notes "Development build of ${GITHUB_SHA::7} (v${{ steps.apk.outputs.version }}). Install with \`apkdelta tbdm\`."
+            gh release create "$tag" "dist/${{ steps.apk.outputs.name }}" $map --prerelease --target "$GITHUB_SHA" \
+              --title "Development build ${GITHUB_SHA::7} (run ${GITHUB_RUN_NUMBER})" --notes "$notes"
           fi
           # Keep the 10 newest dev builds; older ones (and the retired rolling "dev") are removed.
           gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" --paginate \
@@ -125,7 +165,13 @@ jobs:
         run: |
           map="dist/mapping-${GITHUB_REF_NAME}.txt"
           cp app/build/outputs/mapping/release/mapping.txt "$map" 2>/dev/null || map=""
-          gh release create "${GITHUB_REF_NAME}" "dist/${{ steps.apk.outputs.name }}" $map --generate-notes
+          if [ "v${{ steps.apk.outputs.version }}" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME doesn't match appVersion ${{ steps.apk.outputs.version }}"; exit 1
+          fi
+          # A stable release needs its CHANGELOG.md section with highlights (softfog spec 04-changelog.md).
+          notes=$(python3 softfog/tools/release_notes.py stable --changelog CHANGELOG.md --version "${{ steps.apk.outputs.version }}")
+          gh release create "${GITHUB_REF_NAME}" "dist/${{ steps.apk.outputs.name }}" $map \
+            --verify-tag --latest --title "tbdm ${{ steps.apk.outputs.version }}" --notes "$notes"
 
       - name: Remove signing key
         if: always()

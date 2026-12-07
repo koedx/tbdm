@@ -1,18 +1,30 @@
+import org.gradle.api.DefaultTask
+import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.tasks.InputFile
+import org.gradle.api.tasks.OutputDirectory
+import org.gradle.api.tasks.PathSensitive
+import org.gradle.api.tasks.PathSensitivity
+import org.gradle.api.tasks.TaskAction
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
     alias(libs.plugins.room)
+    alias(libs.plugins.aboutlibraries.android)
 }
 
 // Version constants. APP_VERSION is semantic; REVISION_DATE is the ISO date of the
 // revision. They are separate on purpose and are shown together in the HUD.
-val appVersion = "0.5.0"
+val appVersion = "0.5.1"
 val revisionDate = "2026-12-07"
 
-// The CI run number (GITHUB_RUN_NUMBER) identifies the build to the in-app updater; 0 for local builds.
+// CI's run number and commit: the in-app updater (softfog spec 02-updates.md) orders dev builds by
+// the run, and About shows both. 0 and empty for local builds.
 val buildRun = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0
+val buildCommit: String = System.getenv("GITHUB_SHA") ?: ""
 
 // versionCode derived from APP_VERSION: major * 10000 + minor * 100 + patch.
 val appVersionCode = appVersion.split(".").map(String::toInt).let { (ma, mi, pa) -> ma * 10000 + mi * 100 + pa }
@@ -40,6 +52,7 @@ android {
         buildConfigField("String", "APP_VERSION", "\"$appVersion\"")
         buildConfigField("String", "REVISION_DATE", "\"$revisionDate\"")
         buildConfigField("int", "BUILD_RUN", "$buildRun")
+        buildConfigField("String", "COMMIT", "\"$buildCommit\"")
     }
 
     signingConfigs {
@@ -79,7 +92,29 @@ android {
     }
 }
 
+// CHANGELOG.md from the repository root, bundled into assets for About's What's new and full
+// changelog (softfog spec 04-changelog.md).
+abstract class DocAssets : DefaultTask() {
+    @get:InputFile @get:PathSensitive(PathSensitivity.NONE) abstract val changelog: RegularFileProperty
+    @get:OutputDirectory abstract val outputDir: DirectoryProperty
+
+    @TaskAction fun copy() {
+        changelog.get().asFile.copyTo(outputDir.get().asFile.resolve("changelog/CHANGELOG.md").apply { parentFile.mkdirs() }, overwrite = true)
+    }
+}
+
+val docAssets = tasks.register<DocAssets>("docAssets") {
+    changelog.set(rootProject.layout.projectDirectory.file("CHANGELOG.md"))
+}
+
+androidComponents {
+    onVariants { variant ->
+        variant.sources.assets?.addGeneratedSourceDirectory(docAssets, DocAssets::outputDir)
+    }
+}
+
 dependencies {
+    implementation(libs.softfog.core)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.ktx)

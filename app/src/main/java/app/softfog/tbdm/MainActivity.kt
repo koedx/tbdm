@@ -22,7 +22,9 @@ import app.softfog.tbdm.ui.onboarding.OnboardingViewModel
 import app.softfog.tbdm.ui.theme.TbdmTheme
 import app.softfog.tbdm.ui.storage.StorageScreen
 import app.softfog.tbdm.ui.log.DiagnosticsScreen
-import app.softfog.tbdm.ui.update.UpdateScreen
+import app.softfog.core.SoftFog
+import app.softfog.core.about.AboutScreen
+import app.softfog.core.about.LicensesScreen
 import app.softfog.tbdm.ui.tree.LibraryScreen
 import app.softfog.tbdm.ui.tree.LibraryViewModel
 import app.softfog.tbdm.ui.tree.QueueScreen
@@ -33,8 +35,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val graph = (application as TbdmApp).graph
-        // Look for a newer build once per real start (not on rotation); the limits in spec 12-updates.md still apply.
-        if (savedInstanceState == null) graph.updater.checkOnOpen()
+        // A real start, not a rotation: the silent update check, within its schedule and limits (softfog 02-updates.md).
+        if (savedInstanceState == null) SoftFog.updater.checkOnOpen()
         // One flow, so onboarding state and profile always arrive together (no flicker).
         val start = combine(graph.profiles.onboarded, graph.profiles.activeProfile) { done, profile -> Start(done, profile) }
         setContent {
@@ -66,9 +68,8 @@ class MainActivity : ComponentActivity() {
                         val destination by graph.profiles.destination.collectAsStateWithLifecycle(initialValue = "")
                         var dest by rememberSaveable { mutableStateOf(Dest.Library) }
                         var showStorage by rememberSaveable { mutableStateOf(false) }
-                        var showUpdates by rememberSaveable { mutableStateOf(false) }
+                        var about by rememberSaveable { mutableStateOf(AboutPage.None) }
                         var showLog by rememberSaveable { mutableStateOf(false) }
-                        val update by graph.updater.available.collectAsStateWithLifecycle(initialValue = null)
                         val queue by vm.queue.collectAsStateWithLifecycle()
                         val nav: (Dest) -> Unit = { dest = it }
                         val navBar: @androidx.compose.runtime.Composable () -> Unit = { AppNavBar(dest, queue.count { it.job.pending }, nav) }
@@ -77,7 +78,8 @@ class MainActivity : ComponentActivity() {
                         when {
                             showStorage -> StorageScreen(destination, onBack = { showStorage = false })
                             showLog -> DiagnosticsScreen(onBack = { showLog = false })
-                            showUpdates -> UpdateScreen(graph.updater, onBack = { showUpdates = false })
+                            about == AboutPage.About -> AboutScreen(onBack = { about = AboutPage.None }, onLicenses = { about = AboutPage.Licenses })
+                            about == AboutPage.Licenses -> LicensesScreen(onBack = { about = AboutPage.About })
                             dest == Dest.Transfers -> QueueScreen(vm, onBack = { dest = Dest.Library }, onNavigate = nav, onOpenLog = { showLog = true })
                             dest == Dest.History -> ComingSoonScreen(Dest.History, "The download history and usage dashboard arrive in a coming build.", navBar)
                             dest == Dest.Saved -> ComingSoonScreen(Dest.Saved, "Where your offline copies are: storage places, saved files and relinking arrive in a coming build.", navBar)
@@ -85,10 +87,9 @@ class MainActivity : ComponentActivity() {
                                 vm, p, destination,
                                 onOpenQueue = { dest = Dest.Transfers },
                                 onOpenStorage = { showStorage = true },
-                                onOpenUpdates = { showUpdates = true },
+                                onOpenAbout = { about = AboutPage.About },
                                 onOpenLog = { showLog = true },
                                 onNavigate = nav,
-                                update = update,
                             )
                         }
                     }
@@ -97,5 +98,8 @@ class MainActivity : ComponentActivity() {
         }
     }
 }
+
+/** ⋮ → About → Open-source licences (softfog core, D-056). */
+private enum class AboutPage { None, About, Licenses }
 
 private data class Start(val onboarded: Boolean, val profile: Profile?)
