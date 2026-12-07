@@ -3,7 +3,10 @@ package app.softfog.tbdm.download
 import app.softfog.tbdm.api.Redact
 import app.softfog.tbdm.storage.Backend
 import app.softfog.tbdm.storage.StorageRouter
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -101,8 +104,14 @@ class FileDownloader(
 
         val request = Request.Builder().url(url).apply { if (have > 0) header("Range", "bytes=$have-") }.build()
         val resumedFrom = have
+        // Pause or an update cancels the run: cancel the HTTP call too, so a read blocked on a dead
+        // connection ends at once instead of after the read timeout (D-060).
+        val call = http.newCall(request)
+        val cancelOnStop = launch(start = CoroutineStart.UNDISPATCHED) {
+            try { awaitCancellation() } finally { call.cancel() }
+        }
         try {
-            http.newCall(request).execute().use { response ->
+            call.execute().use { response ->
                 when {
                     have > 0 && response.code == 200 -> return@withContext FileResult.NoResume(have)
                     have > 0 && response.code == 206 -> {
@@ -143,8 +152,11 @@ class FileDownloader(
                 }
             }
         } catch (e: IOException) {
+            coroutineContext.ensureActive()   // cancelled (paused): not a failure
             if (dir.usableSpace < BUFFER) return@withContext FileResult.NoSpace(have, expected - have)
             return@withContext FileResult.Failed("Connection lost at ${formatBytes(have)} of ${formatBytes(expected)} (${Redact.text(e.message ?: e.javaClass.simpleName)}); resumes next run")
+        } finally {
+            cancelOnStop.cancel()
         }
         if (have < expected) return@withContext FileResult.Failed("Server ended early at ${formatBytes(have)} of ${formatBytes(expected)}; resumes next run")
         complete(backend, sideFile, expected, resumedFrom)

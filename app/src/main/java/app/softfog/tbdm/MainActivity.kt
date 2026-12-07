@@ -36,7 +36,11 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         val graph = (application as TbdmApp).graph
         // A real start, not a rotation: the silent update check, within its schedule and limits (softfog 02-updates.md).
-        if (savedInstanceState == null) SoftFog.updater.checkOnOpen()
+        if (savedInstanceState == null) {
+            SoftFog.updater.checkOnOpen()
+            // Downloads paused for an update resume on the new version's first start (D-060).
+            (application as TbdmApp).busyHook.resumeAfterUpdate()
+        }
         // One flow, so onboarding state and profile always arrive together (no flicker).
         val start = combine(graph.profiles.onboarded, graph.profiles.activeProfile) { done, profile -> Start(done, profile) }
         setContent {

@@ -321,7 +321,8 @@ private fun TreeLine(row: TreeRow, focused: Boolean, onTap: () -> Unit, onLongPr
             .background(bg)
             .then(if (fill != null) Modifier.drawBehind { drawRect(fillColor, size = size.copy(width = size.width * fill)) } else Modifier)
             .combinedClickable(onClick = onTap, onLongClick = onLongPress)
-            .padding(start = (row.depth * 16 + 4).dp, end = 4.dp),
+            // 12 dp at the end keeps ⊕/⊖ clear of the screen edge, where the back gesture takes taps (D-060).
+            .padding(start = (row.depth * 16 + 4).dp, end = 12.dp),
         verticalAlignment = Alignment.Top,
     ) {
         // Expand state of a folder or torrent: › collapsed, ⌄ expanded (Material's chevron_right /

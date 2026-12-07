@@ -8,6 +8,7 @@ starts with its highlights; changes land in Unreleased with the commit that make
 ## [Unreleased]
 
 ### Highlights
+- Updates can't get stuck any more, and downloads paused for an update resume on their own
 - Transfers has Active and Completed tabs; Completed shows when each file finished, how long it took, its average and peak speed, and where it was saved
 - Clear completed tidies Transfers with Undo; your download history is kept for the coming History view
 - Updates now show what they save: the full APK size beside the much smaller download of only what changed
@@ -23,6 +24,10 @@ starts with its highlights; changes land in Unreleased with the commit that make
 - Delta savings on the update card ("full APK 9.4 MiB · this update ≈ 1.3 MiB (86% less)"), during the download and in the "updated" notification.
 
 ### Changed
+- An update pauses downloads for at most 8 seconds and never waits on a stuck one; paused downloads resume after the update (or if it's cancelled). Pausing a download stuck on a dead connection now stops it at once (D-060).
+- The update card can reopen Android's confirmation or cancel while waiting for it (SoftFog Core 0.5.0).
+- Update steps appear in Diagnostics under "Update".
+- ⊕/⊖ in the library sits further from the screen edge, so it is easier to tap.
 - Transfers: Active and Completed tabs, no checkboxes (long press selects), selection per tab, Clear completed with Undo, swipe left on a completed file clears it (D-059).
 - Every finished download is recorded in a download journal (database schema 4) for History.
 - About and notifications say TBxDM.

@@ -33,11 +33,14 @@ import java.util.concurrent.TimeUnit
 class TbdmApp : Application() {
     lateinit var graph: AppGraph
         private set
+    lateinit var busyHook: TbdmBusyHook
+        private set
 
     override fun onCreate() {
         super.onCreate()
         AppLog.init(this)
         graph = AppGraph(this)
+        busyHook = TbdmBusyHook(this, graph)
         // softfog core: in-app updater, About, licences and changelog (D-056).
         SoftFog.init(
             this,
@@ -50,8 +53,10 @@ class TbdmApp : Application() {
                 noticeAsset = "licenses/NOTICE.txt",
                 aboutLibraries = R.raw.aboutlibraries,
                 changelogAsset = "changelog/CHANGELOG.md",
-                busy = TbdmBusyHook(this, graph),
-                updatedNote = "Paused downloads resume when you press Start.",
+                busy = busyHook,
+                updatedNote = "Downloads paused for the update resume when you open TBxDM.",
+                // The updater's steps go into Diagnostics (filter "Update").
+                log = { line -> AppLog.i("Update") { line } },
             ),
         )
         retireOldUpdater()
@@ -77,53 +82,45 @@ class TbdmApp : Application() {
 }
 
 /**
- * Before an update replaces the app: a running download is paused (its partial file resumes later)
- * and the updater waits up to 10 s for it to stop. If the update is abandoned, the paused run
- * starts again on its own (softfog D-005).
+ * Before an update replaces the app (D-060): a running download is paused (its partial file
+ * resumes later) and the hook waits up to 8 s for the run to stop. It then answers Ready even if
+ * the run hasn't stopped yet: being replaced mid-write is the same as a crash, which the sidecar
+ * and the reconcile scan already recover from, so an update never waits on a stuck download.
+ * Downloads paused for the update resume on their own: when the update is abandoned
+ * ([installAbandoned]), or on the first start of the new version ([resumeAfterUpdate]).
  */
-private class TbdmBusyHook(private val context: Context, private val graph: AppGraph) : BusyHook {
-    @Volatile private var pausedForUpdate = false
+class TbdmBusyHook(private val context: Context, private val graph: AppGraph) : BusyHook {
+    private val prefs = context.getSharedPreferences("tbdm_update_busy", Context.MODE_PRIVATE)
 
     override suspend fun prepareForInstall(): Readiness {
-        if (!graph.downloads.state.value.running) return Readiness.Ready
-        AppLog.i("Update") { "Pausing the download run for the update" }
-        pausedForUpdate = true
+        val s = graph.downloads.state.value
+        if (!s.running) return Readiness.Ready
+        AppLog.i("Update") { "Pausing the download run for the update (file ${s.index}/${s.count})" }
+        // commit, not apply: the process may be replaced soon after.
+        prefs.edit().putBoolean(KEY_RESUME, true).commit()
         DownloadService.pause(context)
-        val stopped = withTimeoutOrNull(10_000) { graph.downloads.state.first { !it.running } }
-        return if (stopped != null) Readiness.Ready else Readiness.Busy("a download is still stopping")
+        val stopped = withTimeoutOrNull(8_000) { graph.downloads.state.first { !it.running } }
+        AppLog.i("Update") { if (stopped != null) "Download run paused; ready" else "Download run still stopping after 8 s; ready anyway (it resumes from its partial file)" }
+        return Readiness.Ready
     }
 
     override fun installAbandoned() {
-        if (!pausedForUpdate) return
-        pausedForUpdate = false
+        if (!prefs.getBoolean(KEY_RESUME, false)) return
+        prefs.edit().putBoolean(KEY_RESUME, false).apply()
         AppLog.i("Update") { "Update abandoned: resuming the download run" }
         // Android 12+ may refuse a foreground service start from the background; then Start in the app resumes it.
         runCatching { DownloadService.start(context) }.onFailure { e -> AppLog.e("Update", e) { "Couldn't resume the download run: ${e.message}" } }
     }
-}
 
-class AppGraph(app: Application) {
-    /** One HTTP client for the whole app. No logging interceptor: URLs can carry the API key. */
-    val http: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(60, TimeUnit.SECONDS)
-        .build()
+    /** Called on a real start of the app (in the foreground): resumes downloads paused for an update that went through. */
+    fun resumeAfterUpdate() {
+        if (!prefs.getBoolean(KEY_RESUME, false)) return
+        prefs.edit().putBoolean(KEY_RESUME, false).apply()
+        AppLog.i("Update") { "First start after the update: resuming the download run" }
+        runCatching { DownloadService.start(context) }.onFailure { e -> AppLog.e("Update", e) { "Couldn't resume the download run: ${e.message}" } }
+    }
 
-    val profiles = ProfileStore(app)
-
-    private val context = app.applicationContext
-
-    fun api(apiKey: String) = TorBoxApi(http, apiKey)
-
-    /** The cached library of [profile]; shares one database instance per profile. */
-    fun library(profile: Profile) = LibraryRepository(context, profile, profiles, http)
-
-    /** The one download queue runner (strictly one file at a time, app-wide). */
-    /** Picks how each path is written: directly, or through a granted SD card folder (D-031). */
-    val storage = SafBackend.router(context)
-
-    /** The download speed cap (D-054). */
-    val speedCap = SpeedCap(context)
-
-    val downloads = DownloadRunner(FileDownloader(http, storage) { speedCap.limit.value })
+    private companion object {
+        const val KEY_RESUME = "resume_after_update"
+    }
 }
