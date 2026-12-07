@@ -102,10 +102,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="dev-${GITHUB_SHA::7}-run${GITHUB_RUN_NUMBER}"
+          # R8's mapping decodes obfuscated crash traces of this exact build (D-055). Its name never matches tbdm-*.apk.
+          map="dist/mapping-run${GITHUB_RUN_NUMBER}.txt"
+          cp app/build/outputs/mapping/release/mapping.txt "$map" 2>/dev/null || map=""
           if gh release view "$tag" >/dev/null 2>&1; then   # a re-run of the same run
-            gh release upload "$tag" "dist/${{ steps.apk.outputs.name }}" --clobber
+            gh release upload "$tag" "dist/${{ steps.apk.outputs.name }}" $map --clobber
           else
-          gh release create "$tag" "dist/${{ steps.apk.outputs.name }}" --prerelease --target "$GITHUB_SHA" \
+          gh release create "$tag" "dist/${{ steps.apk.outputs.name }}" $map --prerelease --target "$GITHUB_SHA" \
             --title "Development build ${GITHUB_SHA::7} (run ${GITHUB_RUN_NUMBER})" \
             --notes "Development build of ${GITHUB_SHA::7} (v${{ steps.apk.outputs.version }}). Install with \`apkdelta tbdm\`."
           fi
@@ -119,7 +122,10 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v') && env.TBDM_KEYSTORE_PATH != ''
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "${GITHUB_REF_NAME}" "dist/${{ steps.apk.outputs.name }}" --generate-notes
+        run: |
+          map="dist/mapping-${GITHUB_REF_NAME}.txt"
+          cp app/build/outputs/mapping/release/mapping.txt "$map" 2>/dev/null || map=""
+          gh release create "${GITHUB_REF_NAME}" "dist/${{ steps.apk.outputs.name }}" $map --generate-notes
 
       - name: Remove signing key
         if: always()

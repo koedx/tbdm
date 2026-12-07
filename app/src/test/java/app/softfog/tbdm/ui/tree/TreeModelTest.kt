@@ -1,6 +1,7 @@
 package app.softfog.tbdm.ui.tree
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TreeModelTest {
@@ -107,5 +108,29 @@ class TreeModelTest {
         assertEquals(null, rows.getValue("Extra").progress)
         assertEquals(null, rows.getValue("E2.mkv").job)
         assertEquals(1f, rows.getValue("E10.mkv").progress!!, 0f)
+    }
+
+    @Test fun sortByFieldAndDirection() {
+        assertEquals(listOf("single.iso", "Show S01", "Album"), TreeBuilder.build(torrents, files, Sort(SortField.Name, descending = true)).map { it.name })
+        val s = Sort(SortField.Name)
+        assertEquals(Sort(SortField.Name, true), s.tapped(SortField.Name))
+        assertEquals(Sort(SortField.Size, true), s.tapped(SortField.Size))
+    }
+
+    @Test fun fillOnlyWhilePartialAndSavedCounts() {
+        val roots = TreeBuilder.build(torrents, files, RootOrder.Alpha)
+        val show = roots.first { it.id == 1L }
+        val f = TreeBuilder.filesUnder(show).filter { it.name.endsWith(".mkv") }
+        val jobs = mapOf(
+            f[0].key to JobProgress(f[0].size, f[0].size, app.softfog.tbdm.data.JobState.Completed, 1),
+            f[1].key to JobProgress(f[1].size / 2, f[1].size, app.softfog.tbdm.data.JobState.Paused, 4),
+        )
+        val rows = TreeBuilder.flatten(roots, TreeBuilder.allBelow(show) + show.key, jobs = jobs)
+        val top = rows.first { it.node.key == show.key }
+        assertEquals(1, top.savedFiles)
+        assertEquals(1, top.queuedFiles)
+        assertEquals(1, top.firstPosition)
+        assertEquals(null, rows.first { it.node.key == f[0].key }.fill)
+        assertTrue(rows.first { it.node.key == f[1].key }.fill!! in 0.4f..0.6f)
     }
 }

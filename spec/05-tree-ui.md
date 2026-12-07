@@ -1,9 +1,14 @@
 # Tree UI
 
-## Rows
+## Rows (D-055)
+- Left slot (48 dp): `#3`, the queue position of the file (or of the first queued file below a folder); tapping it opens the reorder dialog (Move to top, Move to bottom, position; a folder's queued files move together). Otherwise the expand arrow ▸/▾ for folders.
+- Line 2: TorBox's facts, `12 files · added: Dec 3 · cached: Nov 30 · 4.2 GiB`; a date shows its year only when it isn't the current year. Line 3 only when something applies: `↓ 3 · 1.1 GiB · 42%  │  ✓ 5 · 1.9 GiB` (↓ queued, ✓ saved); a file shows `↓ 42% · paused`.
+- Right: ⊕ adds to the queue, ⊖ removes (quarter turn + crossfade). A file is added at once; its removal offers Undo. A folder or torrent always asks first (counts, size, files already queued keep their places; removal names partly downloaded files). When every file below is saved, the offline badge (`offline_pin`) replaces the button; a small outlined badge marks a partly saved folder.
+- The background fill shows only while something is partly downloaded; at 100% it goes and the badge shows, so a fill never looks like a selection.
+- No checkboxes. Long press starts selecting (or toggles a row); while anything is selected, a tap toggles a row, and Back or × clears. Selected rows are tinted (partly selected folders lighter).
 - Every torrent is a root row. Line 1: checkbox, expand arrow, name. Long names wrap, aligned under the name, and are never cut off. Line 2 (secondary colour): files · date added · total size.
 - Sub-folders before files, numeric-aware natural sort (1 < 02 < 2 < 10).
-- Roots sort alphabetically or newest first, chosen from the Sort icon's menu (the current one is ticked).
+- Roots sort by Name, Date added or Size from the Sort icon's menu (Google Drive's pattern): the active field shows ↑ or ↓; tapping it again reverses it; another field starts in its natural direction (A–Z, newest, largest). Ties sort by name.
 - Expand or collapse a node; expand everything below a node.
 - The whole row is the touch target (at least 48 dp tall). Tapping the row focuses and expands it. Tapping the checkbox, or long-pressing the row, selects or deselects it.
 

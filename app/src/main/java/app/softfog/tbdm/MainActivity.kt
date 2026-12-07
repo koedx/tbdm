@@ -1,5 +1,8 @@
 package app.softfog.tbdm
 
+import app.softfog.tbdm.ui.tree.AppNavBar
+import app.softfog.tbdm.ui.tree.ComingSoonScreen
+import app.softfog.tbdm.ui.tree.Dest
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -61,22 +64,30 @@ class MainActivity : ComponentActivity() {
                             }
                         })
                         val destination by graph.profiles.destination.collectAsStateWithLifecycle(initialValue = "")
-                        var showQueue by rememberSaveable { mutableStateOf(false) }
+                        var dest by rememberSaveable { mutableStateOf(Dest.Library) }
                         var showStorage by rememberSaveable { mutableStateOf(false) }
                         var showUpdates by rememberSaveable { mutableStateOf(false) }
                         var showLog by rememberSaveable { mutableStateOf(false) }
                         val update by graph.updater.available.collectAsStateWithLifecycle(initialValue = null)
+                        val queue by vm.queue.collectAsStateWithLifecycle()
+                        val nav: (Dest) -> Unit = { dest = it }
+                        val navBar: @androidx.compose.runtime.Composable () -> Unit = { AppNavBar(dest, queue.count { it.job.pending }, nav) }
+                        // Back from any other view returns to Library (Material's top-level navigation).
+                        if (dest != Dest.Library) androidx.activity.compose.BackHandler { dest = Dest.Library }
                         when {
                             showStorage -> StorageScreen(destination, onBack = { showStorage = false })
                             showLog -> DiagnosticsScreen(onBack = { showLog = false })
                             showUpdates -> UpdateScreen(graph.updater, onBack = { showUpdates = false })
-                            showQueue -> QueueScreen(vm, onBack = { showQueue = false })
+                            dest == Dest.Transfers -> QueueScreen(vm, onBack = { dest = Dest.Library }, onNavigate = nav, onOpenLog = { showLog = true })
+                            dest == Dest.History -> ComingSoonScreen(Dest.History, "The download history and usage dashboard arrive in a coming build.", navBar)
+                            dest == Dest.Saved -> ComingSoonScreen(Dest.Saved, "Where your offline copies are: storage places, saved files and relinking arrive in a coming build.", navBar)
                             else -> LibraryScreen(
                                 vm, p, destination,
-                                onOpenQueue = { showQueue = true },
+                                onOpenQueue = { dest = Dest.Transfers },
                                 onOpenStorage = { showStorage = true },
                                 onOpenUpdates = { showUpdates = true },
                                 onOpenLog = { showLog = true },
+                                onNavigate = nav,
                                 update = update,
                             )
                         }

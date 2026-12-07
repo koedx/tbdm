@@ -164,8 +164,11 @@ class LibraryViewModel(
     val torrents: StateFlow<List<TorrentEntity>?> =
         repo.torrents.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    private val _order = MutableStateFlow(RootOrder.Newest)
-    val order: StateFlow<RootOrder> = _order.asStateFlow()
+    private val _sort = MutableStateFlow(Sort())
+    val sort: StateFlow<Sort> = _sort.asStateFlow()
+
+    /** The sort menu: the active field reverses, another starts in its natural direction (D-055). */
+    fun tapSort(f: SortField) { _sort.update { it.tapped(f) } }
 
     private val expanded = MutableStateFlow<Set<String>>(emptySet())
 
@@ -174,7 +177,7 @@ class LibraryViewModel(
 
     /** The tree, rebuilt off the main thread when the library or the order changes. */
     private val roots: StateFlow<List<Node.Torrent>?> =
-        combine(repo.torrents, repo.files, _order) { t, f, o ->
+        combine(repo.torrents, repo.files, _sort) { t, f, o ->
             TreeBuilder.build(
                 t.map { TreeTorrent(it.id, it.name, it.size, it.createdAt, it.cachedAt) },
                 f.map { TreeFile(it.torrentId, it.fileId, it.path, it.size) },
@@ -243,7 +246,7 @@ class LibraryViewModel(
             val cur = r.current?.takeIf { r.running }
             q.associate { item ->
                 val live = cur != null && cur.torrentId == item.torrentId && cur.fileId == item.fileId
-                "f${item.torrentId}:${item.fileId}" to JobProgress(if (live) r.done else item.bytesOnDisk, item.size, if (live) JobState.Downloading else item.job)
+                "f${item.torrentId}:${item.fileId}" to JobProgress(if (live) r.done else item.bytesOnDisk, item.size, if (live) JobState.Downloading else item.job, item.position)
             }
         }
 
@@ -420,10 +423,69 @@ class LibraryViewModel(
         }
     }
 
+    // ---- Quick add (D-055)
+
+    /** A folder or torrent add that waits for confirmation: never one tap for many files. */
+    data class QueueAsk(val label: String, val add: List<Node.File>, val alreadyQueued: Int, val size: Long)
+    private val _queueAsk = MutableStateFlow<QueueAsk?>(null)
+    val queueAsk: StateFlow<QueueAsk?> = _queueAsk.asStateFlow()
+
+    /**
+     * The ⊕/⊖ on a row. A file is added or removed at once (removal offers Undo). A folder or
+     * torrent always asks first: adding names how many files and how much, removing names
+     * partly downloaded files. Files already queued keep their places.
+     */
+    fun quickToggle(row: TreeRow) {
+        val node = row.node
+        val q = queue.value
+        val byKey = q.associateBy { "f${it.torrentId}:${it.fileId}" }
+        if (node is Node.File) {
+            val job = byKey[node.key]
+            if (job != null) removeJobNow(job)
+            else viewModelScope.launch {
+                repo.enqueue(listOf(QueueItemEntity(node.torrentId, node.fileId, 0, node.path, node.size)))
+                if (!run.value.running) reconcileJobs(File(destination.value))
+                AppLog.i("Queue") { "Quick add ${node.path}" }
+            }
+            return
+        }
+        val files = TreeBuilder.filesUnder(node)
+        val missing = files.filter { it.key !in byKey }
+        if (missing.isEmpty()) askRemove(files.mapTo(HashSet()) { it.torrentId to it.fileId }, node.name)
+        else _queueAsk.value = QueueAsk(node.name, missing, files.size - missing.size, missing.sumOf { it.size })
+    }
+
+    fun confirmQueueAdd() {
+        val ask = _queueAsk.value ?: return
+        _queueAsk.value = null
+        viewModelScope.launch {
+            repo.enqueue(ask.add.map { QueueItemEntity(it.torrentId, it.fileId, 0, it.path, it.size) })
+            if (!run.value.running) reconcileJobs(File(destination.value))
+            val keys = ask.add.mapTo(HashSet()) { it.torrentId to it.fileId }
+            AppLog.i("Queue") { "Added ${keys.size} file(s) from ${ask.label}" }
+            _undoable.send(Undoable("Queued ${keys.size} file(s) from ${ask.label}") { viewModelScope.launch { repo.dequeue(keys) } })
+        }
+    }
+
+    fun cancelQueueAdd() { _queueAsk.value = null }
+
+    /** The reorder dialog's Top / Bottom for a folder: its queued jobs move together, in their order. */
+    fun moveGroup(node: Node, top: Boolean) {
+        val keys = TreeBuilder.filesUnder(node).mapTo(HashSet()) { it.torrentId to it.fileId }
+        viewModelScope.launch {
+            val jobs = repo.queueNow().filter { (it.torrentId to it.fileId) in keys }
+            if (top) jobs.asReversed().forEach { repo.moveTo(it.torrentId, it.fileId, 1) }
+            else jobs.forEach { repo.moveTo(it.torrentId, it.fileId, Int.MAX_VALUE) }
+            _messages.send("Moved ${jobs.size} job(s) to the ${if (top) "top" else "bottom"}")
+        }
+    }
+
+    /** The queued job of a file row, for the reorder dialog. */
+    fun jobFor(node: Node.File): QueueItemEntity? = queue.value.firstOrNull { it.torrentId == node.torrentId && it.fileId == node.fileId }
+
     /** True while Start's checks run, so the button can show "Checking…". */
     val checking = MutableStateFlow(false)
 
-    fun setOrder(o: RootOrder) { _order.value = o }
 
     /** Asks before removing [item] from the queue (D-033). */
     fun removeFromQueue(item: QueueItemEntity) = askRemove(setOf(item.torrentId to item.fileId), item.path.substringAfterLast('/'))
@@ -581,7 +643,6 @@ class LibraryViewModel(
         repo.files.map { f -> f.mapTo(HashSet()) { it.torrentId to it.fileId } as Set<Pair<Long, Long>> }
             .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
 
-    fun toggleOrder() { _order.update { if (it == RootOrder.Alpha) RootOrder.Newest else RootOrder.Alpha } }
 
     /** Tap on a row: focus it, and expand or collapse it if it has children. */
     fun tap(node: Node) {

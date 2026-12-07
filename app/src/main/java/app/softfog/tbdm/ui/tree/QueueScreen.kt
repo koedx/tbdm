@@ -77,7 +77,7 @@ import kotlinx.coroutines.launch
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun QueueScreen(vm: LibraryViewModel, onBack: () -> Unit) {
+fun QueueScreen(vm: LibraryViewModel, onBack: () -> Unit, onNavigate: (Dest) -> Unit, onOpenLog: () -> Unit) {
     BackHandler(onBack = onBack)
     val queue by vm.queue.collectAsStateWithLifecycle()
     val present by vm.libraryFileKeys.collectAsStateWithLifecycle()
@@ -105,7 +105,7 @@ fun QueueScreen(vm: LibraryViewModel, onBack: () -> Unit) {
                 TopAppBar(
                     title = {
                         Column {
-                            Text("TBxDM")
+                            Text("Transfers")
                             Text("${pending.size} to download · ${completed.size} done", style = MaterialTheme.typography.labelMedium)
                         }
                     },
@@ -113,32 +113,20 @@ fun QueueScreen(vm: LibraryViewModel, onBack: () -> Unit) {
                         if (pending.isNotEmpty()) IconAction(R.drawable.ic_select_all, "Select all to download", onClick = { vm.toggleAllJobs(pending) })
                     },
                 )
-                ViewSwitcher(MainView.Queue, queue.size) { if (it == MainView.Library) onBack() }
             }
         },
         bottomBar = {
             Surface(tonalElevation = 3.dp) {
                 Column(Modifier.fillMaxWidth()) {
-                QueueSelectionBar(vm, queue.count { "f${it.torrentId}:${it.fileId}" in selectedKeys })
-                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    val cur = run.current
-                    if (run.running && cur != null) {
-                        Text("File ${run.index}/${run.count}: ${cur.path.substringAfterLast('/')}", style = MaterialTheme.typography.titleSmall)
-                        LinearProgressIndicator(progress = { run.fraction }, modifier = Modifier.fillMaxWidth())
-                        Text(progressLine(run), style = MaterialTheme.typography.bodySmall)
-                    }
-                    run.message?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                    if (run.running) {
-                        OutlinedButton(onClick = { DownloadService.pause(context) }, modifier = Modifier.fillMaxWidth()) {
-                            Text("Pause (the current file resumes where it stopped)")
-                        }
-                    } else {
-                        Button(onClick = startDownloads, enabled = pending.isNotEmpty(), modifier = Modifier.fillMaxWidth()) {
-                            Text(if (run.paused) "Resume downloading" else "Start downloading")
-                        }
-                    }
-                    Text("Saving to $destination · ${AppInfo.HUD}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+                    QueueSelectionBar(vm, queue.count { "f${it.torrentId}:${it.fileId}" in selectedKeys })
+                    // The same mini-player as in Library (D-055): one place for name, %, speed, time left, Pause/Resume.
+                    DownloadStrip(vm, onStart = startDownloads, onOpenQueue = {}, onOpenLog = onOpenLog)
+                    Text(
+                        "Saving to $destination · ${AppInfo.HUD}", style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    )
+                    AppNavBar(Dest.Transfers, pending.size, onNavigate)
                 }
             }
         },
@@ -238,39 +226,7 @@ fun QueueScreen(vm: LibraryViewModel, onBack: () -> Unit) {
         }
     }
 
-    selected?.let { item ->
-        var input by remember(item) { mutableStateOf(item.position.toString()) }
-        AlertDialog(
-            onDismissRequest = { selected = null },
-            title = { Text("Move or remove") },
-            text = {
-                Column {
-                    Text(item.path, style = MaterialTheme.typography.bodySmall)
-                    OutlinedTextField(
-                        value = input,
-                        onValueChange = { input = it },
-                        label = { Text("Position (1–${queue.size})") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.padding(top = 12.dp),
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    val warning = vm.moveInQueue(item, input)
-                    selected = null
-                    if (warning != null) scope.launch { snackbar.showSnackbar(warning) }
-                }) { Text("Move") }
-            },
-            dismissButton = {
-                Row {
-                    TextButton(onClick = { vm.removeFromQueue(item); selected = null }) { Text("Remove…") }
-                    TextButton(onClick = { selected = null }) { Text("Cancel") }
-                }
-            },
-        )
-    }
+    selected?.let { item -> ReorderDialog(vm, item, onDismiss = { selected = null }, onRemove = { vm.removeFromQueue(item) }) }
     RemoveJobsDialog(vm)
 }
 

@@ -271,3 +271,8 @@ Supersedes: the Queue icon with a badge (D-051) and the one-at-a-time queue edit
 What: Queue view drag to reorder (handle, `sh.calvin.reorderable` 3.1.0, written on release), swipe right = Skip / Download again, swipe left = remove at once with Undo, and a download speed limit (⋮ → Speed limit, applied live) implemented as a small pure `RateLimiter` in the download loop.
 Why: Completes the D-036 dashboard. Swipe-to-remove with Undo instead of a dialog is the Material pattern. The rate limiter replaces Okio's `Throttler` (D-036): reading the limit on every chunk makes a change apply to the running file, and the pure class is covered by JVM tests.
 Supersedes: D-036's Okio Throttler choice.
+
+## D-055 · 2026-12-07
+What: Views redesign build 1 (approved design doc "TBxDM views redesign"): bottom navigation bar with Library, Transfers, History, Saved (the last two arrive in later builds); library rows without checkboxes (long press starts selection), `#position` chip with a reorder dialog (top, bottom, position), ⊕/⊖ quick add that always confirms for folders, offline badge for saved files, fill only while partly downloaded, a dense stats line (added:/cached:, year only when not current) and a ↓ queued │ ✓ saved line, sort by Name/Date added/Size with a reversible direction, and R8 mapping files attached to each CI release. Auto-sorting will be on by default; "Mark watched?" is never asked on completion (user answers, 2026-12-07).
+Why: Separates browsing from queueing, keeps progress and selection visually distinct, and follows standard Android patterns (navigation bar for 4 views, Drive's sort, offline_pin).
+Supersedes: the Library | Queue segmented button and checkboxes (D-052, D-053), the single "alpha ⇄ new" order.

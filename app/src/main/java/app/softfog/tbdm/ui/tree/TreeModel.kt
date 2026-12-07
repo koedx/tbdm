@@ -16,6 +16,16 @@ data class TreeFile(val torrentId: Long, val fileId: Long, val path: String, val
 
 enum class RootOrder { Alpha, Newest }
 
+/** What roots are sorted by (D-055): a field and a direction; tapping the active field again reverses it. */
+enum class SortField(val label: String, val defaultDescending: Boolean) {
+    Name("Name", false), Added("Date added", true), Size("Size", true)
+}
+
+data class Sort(val field: SortField = SortField.Added, val descending: Boolean = field.defaultDescending) {
+    /** The menu's tap: the active field reverses, another field starts in its natural direction. */
+    fun tapped(f: SortField) = if (f == field) copy(descending = !descending) else Sort(f)
+}
+
 sealed class Node {
     /** Stable across rebuilds: used for expansion state and list keys. */
     abstract val key: String
@@ -85,7 +95,7 @@ val Node.children: List<Node>
  * files while filtering) drive the tri-state checkbox.
  */
 /** A queued file's progress: bytes on disk (live for the current file) and its state. */
-data class JobProgress(val bytes: Long, val size: Long, val state: app.softfog.tbdm.data.JobState)
+data class JobProgress(val bytes: Long, val size: Long, val state: app.softfog.tbdm.data.JobState, val position: Int = 0)
 
 data class TreeRow(
     val node: Node,
@@ -99,9 +109,21 @@ data class TreeRow(
     val queuedDone: Long = 0,
     /** The job of a queued file row; null for folders and unqueued files. */
     val job: JobProgress? = null,
+    /** Queued files at or below this row, and the first queue position among them (0 = none). */
+    val queuedFiles: Int = 0,
+    val firstPosition: Int = 0,
+    /** Saved (completed) files at or below this row and their bytes. */
+    val savedFiles: Int = 0,
+    val savedBytes: Long = 0,
 ) {
     /** Progress of the queued files below (D-035); null when nothing below is queued. */
     val progress: Float? get() = if (queuedSize > 0) (queuedDone.toDouble() / queuedSize).toFloat().coerceIn(0f, 1f) else null
+
+    /** The background fill: only while something is partly downloaded (D-055); finished rows show the badge instead. */
+    val fill: Float? get() = progress?.takeIf { it > 0f && it < 1f && (job == null || job.state != app.softfog.tbdm.data.JobState.Completed) }
+
+    /** Every file at or below is saved. */
+    val allSaved: Boolean get() = total > 0 && savedFiles == node.fileCount
 
     val state: Mark get() = when {
         total == 0 || marked == 0 -> Mark.None
@@ -114,13 +136,20 @@ enum class Mark { None, Some, All }
 
 object TreeBuilder {
 
-    fun build(torrents: List<TreeTorrent>, files: List<TreeFile>, order: RootOrder): List<Node.Torrent> {
+    fun build(torrents: List<TreeTorrent>, files: List<TreeFile>, order: RootOrder): List<Node.Torrent> =
+        build(torrents, files, if (order == RootOrder.Alpha) Sort(SortField.Name) else Sort(SortField.Added))
+
+    fun build(torrents: List<TreeTorrent>, files: List<TreeFile>, sort: Sort): List<Node.Torrent> {
         val byTorrent = files.groupBy { it.torrentId }
         val roots = torrents.map { t -> Node.Torrent(t.id, t.name, t.createdAt, children(t, byTorrent[t.id].orEmpty()), t.cachedAt) }
-        return when (order) {
-            RootOrder.Alpha -> roots.sortedWith(compareBy(NaturalOrder) { it.name })
-            RootOrder.Newest -> roots.sortedWith(compareByDescending<Node.Torrent> { it.createdAt ?: Long.MIN_VALUE }.thenBy(NaturalOrder) { it.name })
+        val byName = compareBy<Node.Torrent, String>(NaturalOrder) { it.name }
+        val primary: Comparator<Node.Torrent> = when (sort.field) {
+            SortField.Name -> byName
+            SortField.Added -> compareBy { it.createdAt ?: Long.MIN_VALUE }
+            SortField.Size -> compareBy { it.size }
         }
+        // Ties always fall back to name A–Z, whatever the direction.
+        return roots.sortedWith((if (sort.descending) primary.reversed() else primary).then(byName))
     }
 
     /**
@@ -134,16 +163,26 @@ object TreeBuilder {
         marked: Set<String> = emptySet(),
         jobs: Map<String, JobProgress> = emptyMap(),
     ): List<TreeRow> {
-        class Count(var marked: Int = 0, var total: Int = 0, var queuedSize: Long = 0, var queuedDone: Long = 0)
+        class Count(
+            var marked: Int = 0, var total: Int = 0, var queuedSize: Long = 0, var queuedDone: Long = 0,
+            var queuedFiles: Int = 0, var firstPosition: Int = 0, var savedFiles: Int = 0, var savedBytes: Long = 0,
+        )
         val counts = HashMap<String, Count>()
         fun count(node: Node): Count = when (node) {
             is Node.File -> {
                 val j = jobs[node.key]
-                Count(if (node.key in marked) 1 else 0, 1, j?.size ?: 0, j?.let { it.bytes.coerceIn(0, it.size) } ?: 0)
+                val saved = j?.state == app.softfog.tbdm.data.JobState.Completed
+                Count(
+                    if (node.key in marked) 1 else 0, 1, j?.size ?: 0, j?.let { it.bytes.coerceIn(0, it.size) } ?: 0,
+                    queuedFiles = if (j != null && !saved) 1 else 0, firstPosition = j?.position ?: 0,
+                    savedFiles = if (saved) 1 else 0, savedBytes = if (saved) node.size else 0,
+                )
             }
             else -> node.children.fold(Count()) { acc, child ->
                 val c = count(child)
                 acc.marked += c.marked; acc.total += c.total; acc.queuedSize += c.queuedSize; acc.queuedDone += c.queuedDone
+                acc.queuedFiles += c.queuedFiles; acc.savedFiles += c.savedFiles; acc.savedBytes += c.savedBytes
+                if (c.firstPosition > 0 && (acc.firstPosition == 0 || c.firstPosition < acc.firstPosition)) acc.firstPosition = c.firstPosition
                 acc
             }
         }.also { counts[node.key] = it }
@@ -153,7 +192,10 @@ object TreeBuilder {
         fun walk(node: Node, depth: Int) {
             val open = node !is Node.File && (expanded == null || node.key in expanded)
             val c = counts.getValue(node.key)
-            out += TreeRow(node, depth, open, c.marked, c.total, c.queuedSize, c.queuedDone, if (node is Node.File) jobs[node.key] else null)
+            out += TreeRow(
+                node, depth, open, c.marked, c.total, c.queuedSize, c.queuedDone, if (node is Node.File) jobs[node.key] else null,
+                c.queuedFiles, c.firstPosition, c.savedFiles, c.savedBytes,
+            )
             if (open) node.children.forEach { walk(it, depth + 1) }
         }
         roots.forEach { walk(it, 0) }

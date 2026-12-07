@@ -1,5 +1,7 @@
 package app.softfog.tbdm.ui.tree
 
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -35,10 +37,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TriStateCheckbox
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
@@ -78,6 +78,7 @@ fun LibraryScreen(
     onOpenStorage: () -> Unit,
     onOpenUpdates: () -> Unit,
     onOpenLog: () -> Unit,
+    onNavigate: (Dest) -> Unit,
     update: UpdateRelease?,
 ) {
     val rows by vm.rows.collectAsStateWithLifecycle()
@@ -85,7 +86,10 @@ fun LibraryScreen(
     val refresh by vm.refresh.collectAsStateWithLifecycle()
     val refreshedAt by vm.refreshedAt.collectAsStateWithLifecycle()
     val keyRejected by vm.keyRejected.collectAsStateWithLifecycle()
-    val order by vm.order.collectAsStateWithLifecycle()
+    val sort by vm.sort.collectAsStateWithLifecycle()
+    val selectedKeys by vm.selected.collectAsStateWithLifecycle()
+    val selecting = selectedKeys.isNotEmpty()
+    var chipFor by remember { mutableStateOf<TreeRow?>(null) }
     val focused by vm.focused.collectAsStateWithLifecycle()
     val query by vm.query.collectAsStateWithLifecycle()
     val matchCount by vm.matchCount.collectAsStateWithLifecycle()
@@ -120,11 +124,17 @@ fun LibraryScreen(
                         Box {
                             IconAction(R.drawable.ic_sort, "Sort", onClick = { sortMenu = true })
                             DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
-                                listOf(RootOrder.Newest to "Newest first", RootOrder.Alpha to "Name (A–Z)").forEach { (o, label) ->
+                                // Google Drive's pattern (D-055): the active field shows its direction; tapping it again reverses.
+                                SortField.entries.forEach { f ->
                                     DropdownMenuItem(
-                                        text = { Text(label) },
-                                        leadingIcon = { if (order == o) Icon(painterResource(R.drawable.ic_check), contentDescription = "Current") },
-                                        onClick = { sortMenu = false; vm.setOrder(o) },
+                                        text = { Text(f.label) },
+                                        trailingIcon = {
+                                            if (sort.field == f) Icon(
+                                                painterResource(if (sort.descending) R.drawable.ic_arrow_down else R.drawable.ic_arrow_up),
+                                                contentDescription = if (sort.descending) "Descending" else "Ascending",
+                                            )
+                                        },
+                                        onClick = { vm.tapSort(f) },
                                     )
                                 }
                             }
@@ -148,7 +158,6 @@ fun LibraryScreen(
                         }
                     },
                 )
-                ViewSwitcher(MainView.Library, queue.size) { if (it == MainView.Queue) onOpenQueue() }
                 // The filter: search icon, then clear and the syntax help (ⓘ) at the end (spec 06-filter.md).
                 var help by remember { mutableStateOf(false) }
                 OutlinedTextField(
@@ -239,18 +248,16 @@ fun LibraryScreen(
                     focused?.let { InfoPane(it, vm, destination, rules) }
                     HorizontalDivider()
                     val list = torrents.orEmpty()
+                    // One footer line: library totals, cache age and the HUD (version + revision date).
                     Text(
-                        "all: ${list.size} torrents · ${list.sumOf { it.fileCount }} files · ${formatBytes(list.sumOf { it.size })}" +
-                            "  │  queue: ${queue.size} files · ${formatBytes(queue.sumOf { it.size })}  │  $destination",
-                        style = MaterialTheme.typography.labelMedium,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-                    )
-                    Text(
-                        "${refreshedAt?.let { "cache: ${LocalTime.dateTimeIso(it)}" } ?: "no cache yet"}  │  ${AppInfo.HUD}",
+                        "${list.size} torrents · ${formatBytes(list.sumOf { it.size })}  │  " +
+                            "${refreshedAt?.let { "cache ${LocalTime.dateTimeIso(it)}" } ?: "no cache yet"}  │  ${AppInfo.HUD}",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp),
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                     )
+                    AppNavBar(Dest.Library, queue.count { it.job.pending }, onNavigate)
                 }
             }
         },
@@ -275,10 +282,11 @@ fun LibraryScreen(
                         TreeLine(
                             row,
                             focused = row.node.key == focused?.key,
-                            onTap = { vm.tap(row.node) },
+                            // Selecting (D-055): long press starts it; while it lasts, a tap toggles a row.
+                            onTap = { if (selecting) vm.toggleMark(row) else vm.tap(row.node) },
                             onLongPress = { vm.toggleMark(row) },
-                            onMark = { vm.toggleMark(row) },
-                            fill = row.progress,
+                            onQuick = { vm.quickToggle(row) },
+                            onChip = { chipFor = row },
                         )
                     }
                 }
@@ -287,50 +295,128 @@ fun LibraryScreen(
     }
     RemoveJobsDialog(vm)
     DestinationAskDialog(vm)
+    QueueAddDialog(vm)
+    if (selecting) androidx.activity.compose.BackHandler { vm.clearSelection() }
+    chipFor?.let { r ->
+        val n = r.node
+        val job = if (n is Node.File) vm.jobFor(n) else null
+        when {
+            job != null -> ReorderDialog(vm, job, onDismiss = { chipFor = null })
+            n !is Node.File -> GroupReorderDialog(vm, r, onDismiss = { chipFor = null })
+            else -> chipFor = null
+        }
+    }
 }
 
 /**
- * One tree line. The whole line is the touch target (at least 48 dp tall): tap to focus
- * and expand, long-press to select or deselect it (like its checkbox). Long names wrap under the name.
+ * One tree line (D-055). Left: the queue position chip (#3) when something here is queued; tap it
+ * to reorder. Middle: name, the TorBox stats line, and a queued │ saved line when either applies.
+ * Right: ⊕/⊖ quick add, or the offline badge when everything here is saved. The whole line is
+ * the touch target (at least 48 dp). Selected rows are tinted; partly downloaded rows show a
+ * fill behind the text, which goes once the file is complete.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun TreeLine(row: TreeRow, focused: Boolean, onTap: () -> Unit, onLongPress: () -> Unit, onMark: () -> Unit, fill: Float? = null) {
+private fun TreeLine(row: TreeRow, focused: Boolean, onTap: () -> Unit, onLongPress: () -> Unit, onQuick: () -> Unit, onChip: () -> Unit) {
     val node = row.node
-    val fillColor = MaterialTheme.colorScheme.primary.copy(alpha = if (node is Node.File) 0.24f else 0.12f)
-    val doneColor = MaterialTheme.colorScheme.tertiary
+    val fill = row.fill
+    val fillColor = MaterialTheme.colorScheme.primary.copy(alpha = if (node is Node.File) 0.20f else 0.10f)
+    val bg = when (row.state) {
+        Mark.All -> MaterialTheme.colorScheme.secondaryContainer
+        Mark.Some -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)
+        Mark.None -> if (focused) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surface
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
-            .background(if (focused) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface)
-            // Progress of the queued files as a fill behind the row (D-035), lighter on folders.
+            .background(bg)
             .then(if (fill != null) Modifier.drawBehind { drawRect(fillColor, size = size.copy(width = size.width * fill)) } else Modifier)
             .combinedClickable(onClick = onTap, onLongClick = onLongPress)
-            .padding(start = (row.depth * 20).dp, end = 16.dp),
+            .padding(start = (row.depth * 16).dp, end = 4.dp),
         verticalAlignment = Alignment.Top,
     ) {
-        // Tri-state selection: all files below selected, some, or none. Never queues anything (D-052). The checkbox has its own 48 dp target.
-        TriStateCheckbox(
-            state = when (row.state) { Mark.All -> ToggleableState.On; Mark.Some -> ToggleableState.Indeterminate; Mark.None -> ToggleableState.Off },
-            onClick = onMark,
-        )
-        Text(
-            when { node is Node.File -> " "; row.expanded -> "▾"; else -> "▸" },
-            style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.width(24.dp).padding(top = 12.dp),
-        )
-        Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
-            Text(
-                node.name,
-                style = if (node is Node.Torrent) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyMedium,
-            )
-            Text(secondLine(node) + jobLine(row), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        // Queue position chip, or the expand arrow's room when nothing here is queued.
+        Box(Modifier.width(48.dp).heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
+            if (row.firstPosition > 0 && row.queuedFiles > 0) {
+                TextButton(onClick = onChip, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
+                    Text("#${row.firstPosition}", style = MaterialTheme.typography.labelLarge)
+                }
+            } else if (node !is Node.File) {
+                Text(if (row.expanded) "▾" else "▸", style = MaterialTheme.typography.titleMedium)
+            }
         }
-        if (row.job?.state == JobState.Completed || (row.progress == 1f && node !is Node.File)) {
-            Text("✓", color = doneColor, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp))
+        Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
+            Text(node.name, style = if (node is Node.Torrent) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyMedium)
+            Text(statsLine(node), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            stateLine(row)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
+        }
+        when {
+            row.allSaved -> Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                Icon(painterResource(R.drawable.ic_offline_pin), contentDescription = "Saved", tint = MaterialTheme.colorScheme.tertiary)
+            }
+            else -> QuickAdd(queued = row.queuedFiles + row.savedFiles >= row.node.fileCount && row.queuedFiles > 0, partlySaved = row.savedFiles > 0, onClick = onQuick)
         }
     }
+}
+
+/** ⊕ turns into ⊖ with a quarter turn and a crossfade (D-055). */
+@Composable
+private fun QuickAdd(queued: Boolean, partlySaved: Boolean, onClick: () -> Unit) {
+    val turn by androidx.compose.animation.core.animateFloatAsState(if (queued) 90f else 0f, label = "quickAddTurn")
+    Box(contentAlignment = Alignment.Center) {
+        IconButton(onClick = onClick) {
+            androidx.compose.animation.Crossfade(queued, label = "quickAdd") { q ->
+                Icon(
+                    painterResource(if (q) R.drawable.ic_remove_circle else R.drawable.ic_add_circle),
+                    contentDescription = if (q) "Remove from queue" else "Add to queue",
+                    tint = if (q) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.graphicsLayer { rotationZ = turn },
+                )
+            }
+        }
+        if (partlySaved) Icon(
+            painterResource(R.drawable.ic_offline_pin_outline), contentDescription = "Partly saved",
+            tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(12.dp).align(Alignment.BottomEnd),
+        )
+    }
+}
+
+/** TorBox's facts: "12 files · added: Dec 3 · cached: Nov 30 · 4.2 GiB" (year only when not this year). */
+private fun statsLine(node: Node): String = when (node) {
+    is Node.Torrent -> listOfNotNull(
+        "${node.fileCount} files",
+        node.createdAt?.let { "added: ${LocalTime.shortDate(it)}" },
+        node.cachedAt?.let { "cached: ${LocalTime.shortDate(it)}" },
+        formatBytes(node.size),
+    ).joinToString(" · ")
+    is Node.Folder -> "${node.fileCount} files · ${formatBytes(node.size)}"
+    is Node.File -> formatBytes(node.size)
+}
+
+/**
+ * What TBxDM is doing with it: "↓ 3 · 1.1 GiB · 42%  │  ✓ 5 · 1.9 GiB" for folders; for a file
+ * "↓ 42% · paused". ↓ = queued (the Transfers icon), ✓ = saved (the badge). Null when neither.
+ */
+private fun stateLine(row: TreeRow): String? {
+    val node = row.node
+    if (node is Node.File) {
+        val j = row.job ?: return null
+        if (j.state == JobState.Completed) return null
+        val pct = if (j.size > 0) (j.bytes * 100 / j.size).toInt() else 0
+        return when {
+            j.state == JobState.Queued && j.bytes == 0L -> "↓ queued"
+            j.state == JobState.Queued -> "↓ $pct%"
+            else -> "↓ $pct% · ${j.state.label}"
+        }
+    }
+    val queued = if (row.queuedFiles > 0) {
+        val left = row.queuedSize - row.savedBytes
+        val pct = if (left > 0) ((row.queuedDone - row.savedBytes).coerceAtLeast(0) * 100 / left).toInt() else 0
+        "↓ ${row.queuedFiles} · ${formatBytes(left)} · $pct%"
+    } else null
+    val saved = if (row.savedFiles > 0) "✓ ${row.savedFiles} · ${formatBytes(row.savedBytes)}" else null
+    return listOfNotNull(queued, saved).joinToString("  │  ").ifEmpty { null }
 }
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
@@ -372,27 +458,9 @@ private fun destinationSource(from: String?, here: Boolean): String = when {
 private fun infoLine(node: Node): String = when (node) {
     is Node.Torrent -> "${node.fileCount} files · ${formatBytes(node.size)} · added ${node.createdAt?.let(::formatDate) ?: "unknown"}" +
         (node.cachedAt?.let { " · first cached by TorBox ${formatDate(it)}" } ?: "")
-    else -> secondLine(node)
+    else -> statsLine(node)
 }
 
-/** Progress as text, so it never depends on colour alone: "· 45% · paused" or "· 30% of 4.2 GiB queued". */
-private fun jobLine(row: TreeRow): String {
-    val p = row.progress ?: return ""
-    val pct = (p * 100).toInt()
-    val job = row.job
-    return when {
-        job == null -> " · $pct% of ${formatBytes(row.queuedSize)} queued"
-        job.state == JobState.Completed -> " · completed"
-        job.state == JobState.Queued && job.bytes == 0L -> " · queued"
-        else -> " · $pct% · ${job.state.label}"
-    }
-}
-
-private fun secondLine(node: Node): String = when (node) {
-    is Node.Torrent -> "${node.fileCount} files · ${node.createdAt?.let(::formatDate) ?: "date unknown"} · ${formatBytes(node.size)}"
-    is Node.Folder -> "${node.fileCount} files · ${formatBytes(node.size)}"
-    is Node.File -> formatBytes(node.size)
-}
 
 
 private fun formatDate(epochMillis: Long): String = LocalTime.date(epochMillis)
