@@ -15,7 +15,7 @@ starts with its highlights; changes land in Unreleased with the commit that make
 - Folders show whether they are open or closed with standard › and ⌄ arrows
 
 ### Added
-- softfog core 0.3.0, the updater and About shared by every SoftFog app (D-056).
+- SoftFog Core 0.3.0, the updater and About shared by every SoftFog app (D-056).
 - Release notes on every build, written from this changelog and the build's commits.
 - Update channels: Stable and Dev. tbdm has no stable release yet, so the first start of this build keeps you on Dev.
 - Delta savings on the update card ("full APK 9.4 MiB · this update ≈ 1.3 MiB (86% less)"), during the download and in the "updated" notification.
