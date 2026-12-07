@@ -124,3 +124,29 @@ class TbdmBusyHook(private val context: Context, private val graph: AppGraph) : 
         const val KEY_RESUME = "resume_after_update"
     }
 }
+
+class AppGraph(app: Application) {
+    /** One HTTP client for the whole app. No logging interceptor: URLs can carry the API key. */
+    val http: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(60, TimeUnit.SECONDS)
+        .build()
+
+    val profiles = ProfileStore(app)
+
+    private val context = app.applicationContext
+
+    fun api(apiKey: String) = TorBoxApi(http, apiKey)
+
+    /** The cached library of [profile]; shares one database instance per profile. */
+    fun library(profile: Profile) = LibraryRepository(context, profile, profiles, http)
+
+    /** The one download queue runner (strictly one file at a time, app-wide). */
+    /** Picks how each path is written: directly, or through a granted SD card folder (D-031). */
+    val storage = SafBackend.router(context)
+
+    /** The download speed cap (D-054). */
+    val speedCap = SpeedCap(context)
+
+    val downloads = DownloadRunner(FileDownloader(http, storage) { speedCap.limit.value })
+}
