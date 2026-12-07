@@ -186,6 +186,10 @@ interface LibraryDao {
     @Query("SELECT * FROM download_journal WHERE id IN (SELECT MAX(id) FROM download_journal GROUP BY torrentId, fileId)")
     fun latestJournal(): Flow<List<JournalEntity>>
 
+    /** Every entry, newest first: History (D-062). */
+    @Query("SELECT * FROM download_journal ORDER BY finishedAt DESC, id DESC")
+    fun journal(): Flow<List<JournalEntity>>
+
     @Insert
     suspend fun insertQueue(rows: List<QueueItemEntity>)
 

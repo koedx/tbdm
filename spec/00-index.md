@@ -23,6 +23,7 @@ TBxDM is the Android successor to tbx (fish function + Python Textual TUI). It b
 | `11-build-signing.md` | Toolchain, CI, signing, permissions, versioning |
 | `12-updates.md` | In-app updater, About and changelog from softfog core: what tbdm configures |
 | `13-diagnostics.md` | The app's own log, verbosity, Diagnostics screen, Start button tools |
+| `15-history.md` | History view: dashboard (period, totals, bytes per day) and the log with Year › Month › Week groups |
 | `14-ui-conventions.md` | Standard icon, placement and feedback patterns used on every screen |
 | `decisions.md` | Append-only dated decision log |
 | `status.md` | UNVERIFIED claims and open questions |

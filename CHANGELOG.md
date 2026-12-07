@@ -8,6 +8,7 @@ starts with its highlights; changes land in Unreleased with the commit that make
 ## [Unreleased]
 
 ### Highlights
+- History: what you downloaded and how fast, by day, week, month and year, with a per-day chart
 - Updates can't get stuck any more, and downloads paused for an update resume on their own; downloads you paused stay paused
 - Transfers has Active and Completed tabs; Completed shows when each file finished, how long it took, its average and peak speed, and where it was saved
 - Clear completed tidies Transfers with Undo; your download history is kept for the coming History view
@@ -24,6 +25,7 @@ starts with its highlights; changes land in Unreleased with the commit that make
 - Delta savings on the update card ("full APK 9.4 MiB · this update ≈ 1.3 MiB (86% less)"), during the download and in the "updated" notification.
 
 ### Changed
+- History view: period chips, totals, bytes per day, and the log grouped by year, month and week (D-062).
 - An update pauses downloads for at most 8 seconds and never waits on a stuck one; paused downloads resume after the update (or if it's cancelled). Pausing a download stuck on a dead connection now stops it at once (D-060).
 - The update card can reopen Android's confirmation or cancel while waiting for it (SoftFog Core 0.5.0).
 - Update steps appear in Diagnostics under "Update".

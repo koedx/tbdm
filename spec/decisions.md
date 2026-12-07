@@ -306,3 +306,8 @@ Supersedes: D-056's 10 s wait with "a download is still stopping" and Start afte
 What: Pauses have an owner. The update's pause (sent with a "for update" flag) resumes by itself after the update or when it is abandoned; a pause by the user (Pause button, notification) is respected: it is never resumed automatically, and a user pause during an update cancels the planned resume.
 Why: User request (2026-12-07): a download interrupted by an update should resume seamlessly, but a download the user paused should stay paused until the user resumes it.
 Supersedes: nothing (refines D-060).
+
+## D-062 · 2026-12-07
+What: Views redesign build 3, History: one screen with the dashboard on top (period chips 7 days / 30 days / This month / a chosen month, totals of files, bytes and average speed, a per-day bar chart drawn with Canvas) and the log of the same period below (last 7 days in full, older downloads under collapsible Year › Month › Week headers with totals). Reads the download journal (D-059).
+Why: Approved views redesign doc, build 3. No chart library: a few bars don't justify the APK size.
+Supersedes: the History placeholder (D-055).

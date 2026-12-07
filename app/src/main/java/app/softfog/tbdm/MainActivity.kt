@@ -85,7 +85,7 @@ class MainActivity : ComponentActivity() {
                             about == AboutPage.About -> AboutScreen(onBack = { about = AboutPage.None }, onLicenses = { about = AboutPage.Licenses })
                             about == AboutPage.Licenses -> LicensesScreen(onBack = { about = AboutPage.About })
                             dest == Dest.Transfers -> QueueScreen(vm, onBack = { dest = Dest.Library }, onNavigate = nav, onOpenLog = { showLog = true })
-                            dest == Dest.History -> ComingSoonScreen(Dest.History, "The download history and usage dashboard arrive in a coming build.", navBar)
+                            dest == Dest.History -> app.softfog.tbdm.ui.history.HistoryScreen(vm, onNavigate = nav, onOpenLog = { showLog = true })
                             dest == Dest.Saved -> ComingSoonScreen(Dest.Saved, "Where your offline copies are: storage places, saved files and relinking arrive in a coming build.", navBar)
                             else -> LibraryScreen(
                                 vm, p, destination,

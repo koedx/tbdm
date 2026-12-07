@@ -227,6 +227,10 @@ class LibraryViewModel(
         repo.latestJournal.map { list -> list.associateBy { it.torrentId to it.fileId } }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
+    /** The whole download journal, newest first, for History (D-062). */
+    val history: StateFlow<List<JournalEntity>> =
+        repo.journal.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     /**
      * Clear completed (D-059): removes finished jobs from Transfers at once, with Undo. Their files
      * stay on disk and their journal entries (History) stay. [jobs] null means every completed job.

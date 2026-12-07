@@ -32,6 +32,10 @@ object LocalTime {
                 DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale).withZone(zone).format(t)
         }.getOrDefault(iso)
 
+    /** "3:12 AM" from an ISO-8601 UTC string; the text itself if it can't be read. */
+    fun timeIso(iso: String, zone: ZoneId = ZoneId.systemDefault(), locale: Locale = Locale.getDefault()): String =
+        runCatching { DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale).withZone(zone).format(Instant.parse(iso)) }.getOrDefault(iso)
+
     /** An ISO-8601 UTC string such as "2026-12-04T08:26:01Z" for display; the text itself if it can't be read. */
     fun dateTimeIso(iso: String, zone: ZoneId = ZoneId.systemDefault(), locale: Locale = Locale.getDefault()): String =
         runCatching { dateTime(Instant.parse(iso).toEpochMilli(), zone, locale) }.getOrDefault(iso)
