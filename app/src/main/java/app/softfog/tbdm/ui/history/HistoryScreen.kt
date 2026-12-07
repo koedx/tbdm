@@ -41,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -202,7 +203,8 @@ private fun DailyChart(days: List<Pair<LocalDate, Long>>) {
     val max = days.maxOf { it.second }.coerceAtLeast(1)
     val bar = MaterialTheme.colorScheme.primary
     val base = MaterialTheme.colorScheme.outlineVariant
-    val fmt = DateTimeFormatter.ofPattern("MMM d", Locale.getDefault())
+    val locale = LocalConfiguration.current.locales[0]
+    val fmt = remember(locale) { DateTimeFormatter.ofPattern("MMM d", locale) }
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
         Text("Per day · peak ${formatBytes(days.maxOf { it.second })}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Canvas(
