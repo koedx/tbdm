@@ -83,6 +83,10 @@ class LibraryRepository(
         dao.setJob(torrentId, fileId, state.name, reason, bytes, java.time.Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS).toString())
 
     suspend fun queueNow(): List<QueueItemEntity> = dao.queueNow()
+
+    /** The download journal (D-059): append one finished download; the newest entry per file. */
+    suspend fun addJournal(entry: JournalEntity) = dao.addJournal(entry)
+    val latestJournal: Flow<List<JournalEntity>> = dao.latestJournal()
     suspend fun fileByPath(path: String): FileEntity? = dao.fileByPath(path)
     suspend fun file(torrentId: Long, fileId: Long): FileEntity? = dao.file(torrentId, fileId)
 

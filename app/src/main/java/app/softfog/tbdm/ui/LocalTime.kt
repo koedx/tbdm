@@ -24,6 +24,14 @@ object LocalTime {
         return DateTimeFormatter.ofPattern(if (d.year == thisYear) "MMM d" else "MMM d, yyyy", locale).format(d)
     }
 
+    /** "Dec 7, 3:12 AM" (year added when not this year) from an ISO-8601 UTC string; the text itself if it can't be read. */
+    fun shortDateTimeIso(iso: String, nowMillis: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault(), locale: Locale = Locale.getDefault()): String =
+        runCatching {
+            val t = Instant.parse(iso)
+            shortDate(t.toEpochMilli(), nowMillis, zone, locale) + ", " +
+                DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale).withZone(zone).format(t)
+        }.getOrDefault(iso)
+
     /** An ISO-8601 UTC string such as "2026-12-04T08:26:01Z" for display; the text itself if it can't be read. */
     fun dateTimeIso(iso: String, zone: ZoneId = ZoneId.systemDefault(), locale: Locale = Locale.getDefault()): String =
         runCatching { dateTime(Instant.parse(iso).toEpochMilli(), zone, locale) }.getOrDefault(iso)

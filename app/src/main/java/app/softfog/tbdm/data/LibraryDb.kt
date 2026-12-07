@@ -14,6 +14,8 @@ import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Transaction
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 /** A torrent as cached for offline browsing (spec 04-library-cache.md). */
@@ -74,6 +76,34 @@ data class QueueItemEntity(
 ) {
     val job: JobState get() = JobState.of(state)
 }
+
+/**
+ * One finished download, appended when a run completes a file (D-059). Append-only and kept
+ * forever (about 200 bytes each), separate from the queue: removing or clearing jobs never
+ * touches it. The Completed tab shows each file's latest entry; History (a later build) all of
+ * them. Times are UTC ISO-8601 with Z. Speeds are of the final session: a file paused and
+ * resumed records only the bytes fetched after the resume ([resumed] is then true). Added in
+ * schema 4.
+ */
+@Entity(tableName = "download_journal", indices = [Index("torrentId", "fileId")])
+data class JournalEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val torrentId: Long,
+    val fileId: Long,
+    val path: String,
+    val size: Long,
+    /** The folder the file was written under (the resolved destination). */
+    val destination: String,
+    val startedAt: String,
+    val finishedAt: String,
+    /** Seconds spent downloading in the final session. */
+    val seconds: Long,
+    /** Bytes fetched over the network in the final session. */
+    val bytesFetched: Long,
+    val avgBytesPerSecond: Long,
+    val peakBytesPerSecond: Long,
+    val resumed: Boolean,
+)
 
 /**
  * Where a torrent, folder or file downloads to (D-034). [relPath] is the TorBox path of the
@@ -149,6 +179,15 @@ interface LibraryDao {
     @Query("DELETE FROM queue_item")
     suspend fun clearQueue()
 
+    // ---- download journal (D-059) ----
+
+    @Insert
+    suspend fun addJournal(entry: JournalEntity)
+
+    /** The newest entry of each file. */
+    @Query("SELECT * FROM download_journal WHERE id IN (SELECT MAX(id) FROM download_journal GROUP BY torrentId, fileId)")
+    fun latestJournal(): Flow<List<JournalEntity>>
+
     @Insert
     suspend fun insertQueue(rows: List<QueueItemEntity>)
 
@@ -223,10 +262,11 @@ interface LibraryDao {
 }
 
 @Database(
-    entities = [TorrentEntity::class, FileEntity::class, MetaEntity::class, QueueItemEntity::class, DestinationRuleEntity::class],
-    version = 3,
+    entities = [TorrentEntity::class, FileEntity::class, MetaEntity::class, QueueItemEntity::class, DestinationRuleEntity::class, JournalEntity::class],
+    version = 4,
     exportSchema = true,
-    // Schema JSON lives in app/schemas/; each new version adds an automatic migration here.
+    // Schema JSON lives in app/schemas/. 3 -> 4 is a manual migration (MIGRATION_3_4): schema 3's
+    // JSON was never committed, and an automatic migration needs it.
     autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3)],
 )
 abstract class LibraryDb : RoomDatabase() {
@@ -243,7 +283,23 @@ abstract class LibraryDb : RoomDatabase() {
         @Synchronized
         fun open(context: Context, profileId: String): LibraryDb =
             open.getOrPut(profileId) {
-                Room.databaseBuilder(context.applicationContext, LibraryDb::class.java, "library-$profileId.db").build()
+                Room.databaseBuilder(context.applicationContext, LibraryDb::class.java, "library-$profileId.db")
+                    .addMigrations(MIGRATION_3_4)
+                    .build()
             }
+    }
+}
+
+/** Schema 4 adds the download journal (D-059). The SQL is what Room generates for [JournalEntity]. */
+val MIGRATION_3_4 = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `download_journal` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "`torrentId` INTEGER NOT NULL, `fileId` INTEGER NOT NULL, `path` TEXT NOT NULL, `size` INTEGER NOT NULL, " +
+                "`destination` TEXT NOT NULL, `startedAt` TEXT NOT NULL, `finishedAt` TEXT NOT NULL, `seconds` INTEGER NOT NULL, " +
+                "`bytesFetched` INTEGER NOT NULL, `avgBytesPerSecond` INTEGER NOT NULL, `peakBytesPerSecond` INTEGER NOT NULL, " +
+                "`resumed` INTEGER NOT NULL)",
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_download_journal_torrentId_fileId` ON `download_journal` (`torrentId`, `fileId`)")
     }
 }

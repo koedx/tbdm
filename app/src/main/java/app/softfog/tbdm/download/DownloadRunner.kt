@@ -3,6 +3,7 @@ package app.softfog.tbdm.download
 import app.softfog.tbdm.api.Redact
 import app.softfog.tbdm.api.TorBoxException
 import app.softfog.tbdm.data.JobState
+import app.softfog.tbdm.data.JournalEntity
 import app.softfog.tbdm.data.LibraryRepository
 import app.softfog.tbdm.data.QueueItemEntity
 import kotlinx.coroutines.CancellationException
@@ -81,10 +82,15 @@ class DownloadRunner(private val downloader: FileDownloader) {
                 _state.update { it.copy(index = index, count = count, current = item, done = 0, total = item.size, bytesPerSecond = 0, etaSeconds = null, message = "Resolving link for file $index/$count") }
 
                 AppLog.i("Run") { "File $index/$count: ${item.path} -> ${target.path} (${item.size} bytes, on disk ${target.length()})" }
+                lastSession = null
                 val result = runOne(repo, File(where), item, restart = synchronized(this) { restart.remove(key) })
                 AppLog.i("Run") { "File $index/$count result: ${result::class.simpleName} ${result.message}" }
                 if (result is FileResult.Done || result is FileResult.AlreadyComplete) {
                     repo.setJob(item.torrentId, item.fileId, JobState.Completed, bytes = item.size)
+                    // Downloads (not files found already complete) go into the journal (D-059).
+                    if (result is FileResult.Done) lastSession?.let { s ->
+                        runCatching { repo.addJournal(s.entry(item, where)) }.onFailure { e -> AppLog.e("Run", e) { "Couldn't write the journal entry" } }
+                    }
                     _state.update { it.copy(finished = it.finished + 1, message = "${item.path.substringAfterLast('/')}: ${result.message}") }
                 } else {
                     repo.setJob(item.torrentId, item.fileId, JobState.NeedsAttention, result.message, target.length())
@@ -134,7 +140,10 @@ class DownloadRunner(private val downloader: FileDownloader) {
         }
         val meter = SpeedMeter()
         var lastUi = 0L
+        val session = Session(Instant.now(), System.nanoTime(), if (restart || !target.exists()) 0 else target.length(), meter)
+        lastSession = session
         return downloader.download(url, target, sidecar, { done, total ->
+            session.done = done
             val speed = meter.sample(done)
             // The UI and notification need a calm 4 updates a second at most, not one per read.
             val t = System.nanoTime()
@@ -153,6 +162,25 @@ class DownloadRunner(private val downloader: FileDownloader) {
 
     private companion object {
         const val UI_INTERVAL_NS = 250_000_000L
+    }
+
+    /** The current file's download session, for its journal entry. */
+    private var lastSession: Session? = null
+
+    private class Session(val startedAt: Instant, val startNs: Long, val startBytes: Long, val meter: SpeedMeter) {
+        @Volatile var done: Long = startBytes
+
+        fun entry(item: QueueItemEntity, destination: String): JournalEntity {
+            val seconds = ((System.nanoTime() - startNs) / 1_000_000_000L).coerceAtLeast(1)
+            val fetched = (done - startBytes).coerceAtLeast(0)
+            return JournalEntity(
+                torrentId = item.torrentId, fileId = item.fileId, path = item.path, size = item.size, destination = destination,
+                startedAt = startedAt.truncatedTo(ChronoUnit.SECONDS).toString(),
+                finishedAt = Instant.now().truncatedTo(ChronoUnit.SECONDS).toString(),
+                seconds = seconds, bytesFetched = fetched, avgBytesPerSecond = fetched / seconds,
+                peakBytesPerSecond = maxOf(meter.peak, fetched / seconds), resumed = startBytes > 0,
+            )
+        }
     }
 
     fun clearProblems() { _state.update { it.copy(problems = emptyList(), message = null, finished = 0) } }

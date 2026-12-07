@@ -8,6 +8,8 @@ starts with its highlights; changes land in Unreleased with the commit that make
 ## [Unreleased]
 
 ### Highlights
+- Transfers has Active and Completed tabs; Completed shows when each file finished, how long it took, its average and peak speed, and where it was saved
+- Clear completed tidies Transfers with Undo; your download history is kept for the coming History view
 - Updates now show what they save: the full APK size beside the much smaller download of only what changed
 - What's new: tap ⓘ next to an available update to read its changes, including those of builds you skipped
 - ⋮ → About: version, updates, What's new in this version, the full changelog and open-source licences
@@ -21,6 +23,9 @@ starts with its highlights; changes land in Unreleased with the commit that make
 - Delta savings on the update card ("full APK 9.4 MiB · this update ≈ 1.3 MiB (86% less)"), during the download and in the "updated" notification.
 
 ### Changed
+- Transfers: Active and Completed tabs, no checkboxes (long press selects), selection per tab, Clear completed with Undo, swipe left on a completed file clears it (D-059).
+- Every finished download is recorded in a download journal (database schema 4) for History.
+- About and notifications say TBxDM.
 - ⋮ → Updates is now ⋮ → About; the update banner on the library opens it.
 - A download running when an update starts is paused first and resumes on its own if the update doesn't go ahead.
 - A swipe or ⊖ on a partly downloaded file (or the one downloading now) asks before removing it (D-057).

@@ -4,7 +4,7 @@ Starting, pausing and resuming downloads is also possible from the library view 
 
 - Files are queued only by an action (Add to queue) on a selection (D-052); there is one list of jobs, stored as `queue_item` (`04-library-cache.md`).
 - Download order is the order files were added. One Add appends the selected files in tree order.
-- A job stays until the user removes it, with a confirmation (D-033). Finished jobs stay as Completed, in a collapsible "Completed (N)" section at the end of the Queue view, with "Remove completed…". Unchecking in the tree asks first when it would remove jobs, and says how many are partly downloaded. Removing a job never deletes its file.
+- A job stays until the user removes it, with a confirmation (D-033). Finished jobs stay as Completed, in the Transfers view's Completed tab, until cleared there (Clear completed, with Undo; D-059). Unchecking in the tree asks first when it would remove jobs, and says how many are partly downloaded. Removing a job never deletes its file.
 - Job states: queued, downloading, paused, completed, skipped, needs attention (with the reason).
 - Reorder by dragging a row's grip (`sh.calvin.reorderable`), or "Move to position…" (numeric dialog) and "Move to top". Swipe right pauses or resumes an item; swipe left removes it at once with an Undo snackbar, except a partly downloaded job (or the one downloading now), which asks first (D-057).
 - Positions are numbered 1..N; moving an item reflows the ones below.

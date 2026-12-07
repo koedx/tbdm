@@ -24,6 +24,7 @@ import app.softfog.tbdm.storage.MoveResult
 import app.softfog.tbdm.data.TreePaths
 import kotlinx.coroutines.withTimeoutOrNull
 import app.softfog.tbdm.data.JobState
+import app.softfog.tbdm.data.JournalEntity
 import app.softfog.tbdm.data.reconcile
 import app.softfog.tbdm.storage.StorageRouter
 import app.softfog.tbdm.storage.writeAtomically
@@ -220,6 +221,27 @@ class LibraryViewModel(
     /** Marked files = queued files (spec 07-queue.md), as tree keys. */
     val queue: StateFlow<List<QueueItemEntity>> =
         repo.queue.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** The newest journal entry of each file (D-059): the Completed tab's stats. */
+    val journal: StateFlow<Map<Pair<Long, Long>, JournalEntity>> =
+        repo.latestJournal.map { list -> list.associateBy { it.torrentId to it.fileId } }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
+    /**
+     * Clear completed (D-059): removes finished jobs from Transfers at once, with Undo. Their files
+     * stay on disk and their journal entries (History) stay. [jobs] null means every completed job.
+     */
+    fun clearCompleted(jobs: List<QueueItemEntity>? = null) {
+        viewModelScope.launch {
+            val keys = (jobs ?: queue.value).filter { it.job == JobState.Completed }.mapTo(HashSet()) { it.torrentId to it.fileId }
+            if (keys.isEmpty()) return@launch
+            val removed = repo.queueNow().filter { (it.torrentId to it.fileId) in keys }
+            repo.dequeue(keys)
+            AppLog.i("Queue") { "Cleared ${removed.size} completed job(s)" }
+            _selected.update { it - removed.map { r -> "f${r.torrentId}:${r.fileId}" }.toSet() }
+            _undoable.send(Undoable("Cleared ${removed.size} completed") { viewModelScope.launch { repo.enqueue(removed) } })
+        }
+    }
 
     /**
      * The working selection (D-052), as file keys. Checkboxes change only this; actions in the

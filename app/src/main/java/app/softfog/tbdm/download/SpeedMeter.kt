@@ -12,6 +12,10 @@ class SpeedMeter(private val now: () -> Long = System::nanoTime) {
     private var started = false
     private var avg = 0.0
 
+    /** The fastest whole-tick rate seen (raw, not smoothed): the job's peak speed (D-059). */
+    var peak = 0L
+        private set
+
     /** Smoothed bytes per second, or 0 until a second of data exists. */
     fun sample(bytes: Long): Long {
         val t = now()
@@ -22,6 +26,7 @@ class SpeedMeter(private val now: () -> Long = System::nanoTime) {
         val dt = t - lastT
         if (dt < TICK_NS) return avg.toLong()
         val rate = (bytes - lastBytes) * 1e9 / dt
+        if (rate > peak) peak = rate.toLong()
         // Weight by elapsed time so a long gap counts more than a short one.
         val alpha = 1 - Math.exp(-dt / TAU_NS)
         avg = if (avg == 0.0) rate else avg + alpha * (rate - avg)

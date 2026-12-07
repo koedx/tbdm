@@ -291,3 +291,8 @@ Supersedes: D-054's no-dialog swipe for partial jobs; D-055's shared arrow/chip 
 What: tbdm moves to SoftFog Core 0.4.0 (softfog D-008): no licence is configured for tbdm (About and the licences screen show none), and About shows no links to the repository. The fzf credit stays as the licences screen's notice (its MIT licence requires it).
 Why: User preferences (2026-12-07): add licences only where required; don't advertise the GitHub account in the app.
 Supersedes: D-056's "All rights reserved" licence line.
+
+## D-059 · 2026-12-07
+What: Views redesign build 2. Transfers has Active and Completed tabs; selection is per tab and switching clears it; checkboxes are gone here too (long press selects, D-055). Completed shows each finished file's time, duration, average and peak speed and destination from a new append-only download journal (`download_journal`, schema 4, manual migration), and Clear completed removes finished jobs from Transfers at once with Undo while the journal keeps them for History. Also: About and notifications use the brand "TBxDM" as the app name.
+Why: Approved views redesign doc ("TBxDM views redesign", build 2); the journal starts now so History (build 3) has data from this build on. User request (2026-12-07): TBxDM branding on About even though the repository is `tbdm`.
+Supersedes: the collapsible "Completed (N)" section and "Remove completed…" dialog (D-036, D-053); checkboxes on queue rows; "tbdm" as the configured app name (D-056).

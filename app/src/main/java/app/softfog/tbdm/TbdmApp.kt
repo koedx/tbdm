@@ -42,7 +42,7 @@ class TbdmApp : Application() {
         SoftFog.init(
             this,
             SoftFogConfig(
-                appName = "tbdm",
+                appName = "TBxDM",
                 icon = R.drawable.ic_launcher_foreground,
                 version = AppVersion(AppInfo.APP_VERSION, AppInfo.REVISION_DATE, run = BuildConfig.BUILD_RUN, commit = BuildConfig.COMMIT),
                 repo = "koedx/tbdm",

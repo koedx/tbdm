@@ -10,7 +10,12 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.material3.Checkbox
+import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.Tab
+import androidx.compose.runtime.mutableIntStateOf
+import app.softfog.tbdm.data.JournalEntity
+import app.softfog.tbdm.download.formatDuration
+import app.softfog.tbdm.ui.LocalTime
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -89,9 +94,17 @@ fun QueueScreen(vm: LibraryViewModel, onBack: () -> Unit, onNavigate: (Dest) -> 
     val destination by vm.destination.collectAsStateWithLifecycle()
     val startDownloads = rememberDownloadStarter(vm, snackbar)
     val pending = queue.filter { it.job.pending }
-    val completed = queue.filter { !it.job.pending }
-    var showCompleted by rememberSaveable { mutableStateOf(false) }
+    val skipped = queue.filter { it.job == JobState.Skipped }
+    val journal by vm.journal.collectAsStateWithLifecycle()
+    // Newest finished first: by the journal's finish time, else the job's last change.
+    val completed = queue.filter { it.job == JobState.Completed }
+        .sortedByDescending { journal[it.torrentId to it.fileId]?.finishedAt ?: it.changedAt ?: "" }
+    // Active and Completed tabs (D-059). Selection belongs to one tab: switching clears it.
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    val tabJobs = if (tab == 0) pending + skipped else completed
     val selectedKeys by vm.selected.collectAsStateWithLifecycle()
+    val selecting = selectedKeys.isNotEmpty()
+    fun tap(item: QueueItemEntity) { if (selecting) vm.toggleJob(item) else if (tab == 0) selected = item }
     LaunchedEffect(vm) {
         vm.undoable.collect { u ->
             if (snackbar.showSnackbar(u.text, actionLabel = "Undo", duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) u.undo()
@@ -106,19 +119,23 @@ fun QueueScreen(vm: LibraryViewModel, onBack: () -> Unit, onNavigate: (Dest) -> 
                     title = {
                         Column {
                             Text("Transfers")
-                            Text("${pending.size} to download · ${completed.size} done", style = MaterialTheme.typography.labelMedium)
+                            Text("${pending.size} to download · ${completed.size} completed", style = MaterialTheme.typography.labelMedium)
                         }
                     },
                     actions = {
-                        if (pending.isNotEmpty()) IconAction(R.drawable.ic_select_all, "Select all to download", onClick = { vm.toggleAllJobs(pending) })
+                        if (tabJobs.isNotEmpty()) IconAction(R.drawable.ic_select_all, "Select all in this tab", onClick = { vm.toggleAllJobs(tabJobs) })
                     },
                 )
+                PrimaryTabRow(selectedTabIndex = tab) {
+                    Tab(selected = tab == 0, onClick = { if (tab != 0) { vm.clearSelection(); tab = 0 } }, text = { Text("Active (${pending.size + skipped.size})") })
+                    Tab(selected = tab == 1, onClick = { if (tab != 1) { vm.clearSelection(); tab = 1 } }, text = { Text("Completed (${completed.size})") })
+                }
             }
         },
         bottomBar = {
             Surface(tonalElevation = 3.dp) {
                 Column(Modifier.fillMaxWidth()) {
-                    QueueSelectionBar(vm, queue.count { "f${it.torrentId}:${it.fileId}" in selectedKeys })
+                    QueueSelectionBar(vm, queue.count { "f${it.torrentId}:${it.fileId}" in selectedKeys }, completedTab = tab == 1)
                     // The same mini-player as in Library (D-055): one place for name, %, speed, time left, Pause/Resume.
                     DownloadStrip(vm, onStart = startDownloads, onOpenQueue = {}, onOpenLog = onOpenLog)
                     Text(
@@ -132,9 +149,14 @@ fun QueueScreen(vm: LibraryViewModel, onBack: () -> Unit, onNavigate: (Dest) -> 
         },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
-        if (queue.isEmpty() && run.problems.isEmpty()) {
+        if (tab == 1) {
+            CompletedTab(vm, completed, journal, present, selectedKeys, Modifier.fillMaxSize().padding(padding), onTap = { tap(it) })
+        } else if (pending.isEmpty() && skipped.isEmpty() && run.problems.isEmpty()) {
             Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
-                Text("Nothing queued. Select files in the Library, then Add to queue.", style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    if (completed.isEmpty()) "Nothing queued. Tap ⊕ on files in the Library to add them." else "Nothing left to download. Finished files are under Completed.",
+                    style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(24.dp),
+                )
             }
         } else {
             // Drag to reorder (D-054): the list follows the finger locally; the queue is written once, on release.
@@ -182,10 +204,10 @@ fun QueueScreen(vm: LibraryViewModel, onBack: () -> Unit, onNavigate: (Dest) -> 
                 }
                 itemsIndexed(order, key = { _, q -> jobKey(q) }) { _, item ->
                     ReorderableItem(reorder, key = jobKey(item)) { isDragging ->
-                        SwipeJob(item, vm, enabled = !isDragging) {
+                        SwipeJob(item, vm, enabled = !isDragging && !selecting) {
                             QueueLine(
                                 item, gone = (item.torrentId to item.fileId) !in present, run = run,
-                                checked = "f${item.torrentId}:${item.fileId}" in selectedKeys, onCheck = { vm.toggleJob(item) }, onClick = { selected = item },
+                                checked = "f${item.torrentId}:${item.fileId}" in selectedKeys, onLongPress = { vm.toggleJob(item) }, onClick = { tap(item) },
                                 lifted = isDragging,
                                 handle = {
                                     Icon(
@@ -198,27 +220,19 @@ fun QueueScreen(vm: LibraryViewModel, onBack: () -> Unit, onNavigate: (Dest) -> 
                         }
                     }
                 }
-                // Finished jobs stay until removed (D-033), collapsed at the end (D-036).
-                if (completed.isNotEmpty()) {
-                    item(key = "completed") {
-                        Row(
-                            Modifier.fillMaxWidth().clickable { showCompleted = !showCompleted }.padding(start = 16.dp, end = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                "${if (showCompleted) "▾" else "▸"} Completed (${completed.size}) · ${formatBytes(completed.sumOf { it.size })}",
-                                style = MaterialTheme.typography.titleSmall,
-                                modifier = Modifier.weight(1f),
-                            )
-                            TextButton(onClick = vm::removeCompleted) { Text("Remove completed…") }
-                        }
+                // Skipped jobs stay in Active, after the queue; runs pass over them.
+                if (skipped.isNotEmpty()) {
+                    item(key = "skipped") {
+                        Text(
+                            "Skipped (${skipped.size}) · swipe right to download again",
+                            style = MaterialTheme.typography.titleSmall,
+                            modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp),
+                        )
                         HorizontalDivider()
                     }
-                    if (showCompleted) {
-                        itemsIndexed(completed, key = { _, q -> "${q.torrentId}:${q.fileId}" }) { _, item ->
-                            SwipeJob(item, vm) {
-                                QueueLine(item, gone = (item.torrentId to item.fileId) !in present, run = run, checked = "f${item.torrentId}:${item.fileId}" in selectedKeys, onCheck = { vm.toggleJob(item) }, onClick = { selected = item })
-                            }
+                    itemsIndexed(skipped, key = { _, q -> "s" + jobKey(q) }) { _, item ->
+                        SwipeJob(item, vm, enabled = !selecting) {
+                            QueueLine(item, gone = (item.torrentId to item.fileId) !in present, run = run, checked = "f${item.torrentId}:${item.fileId}" in selectedKeys, onLongPress = { vm.toggleJob(item) }, onClick = { tap(item) })
                         }
                     }
                 }
@@ -230,11 +244,95 @@ fun QueueScreen(vm: LibraryViewModel, onBack: () -> Unit, onNavigate: (Dest) -> 
     RemoveJobsDialog(vm)
 }
 
+/**
+ * The Completed tab (D-059): finished jobs, newest first, each with when it finished, how long it
+ * took, average and peak speed, and where it went. Clear completed removes them from Transfers
+ * only (with Undo); files stay on disk and the journal (History) keeps them.
+ */
+@Composable
+private fun CompletedTab(
+    vm: LibraryViewModel, completed: List<QueueItemEntity>, journal: Map<Pair<Long, Long>, JournalEntity>,
+    present: Set<Pair<Long, Long>>, selectedKeys: Set<String>, modifier: Modifier, onTap: (QueueItemEntity) -> Unit,
+) {
+    if (completed.isEmpty()) {
+        Box(modifier, contentAlignment = Alignment.Center) {
+            Text("No completed downloads. Finished files show here until you clear them.", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(24.dp))
+        }
+        return
+    }
+    val selecting = selectedKeys.isNotEmpty()
+    LazyColumn(modifier) {
+        item(key = "summary") {
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "${completed.size} file(s) · ${formatBytes(completed.sumOf { it.size })}",
+                    style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = { vm.clearCompleted() }) { Text("Clear completed") }
+            }
+            HorizontalDivider()
+        }
+        itemsIndexed(completed, key = { _, q -> "c" + jobKey(q) }) { _, item ->
+            SwipeJob(item, vm, enabled = !selecting, completed = true) {
+                CompletedLine(
+                    item, journal[item.torrentId to item.fileId], gone = (item.torrentId to item.fileId) !in present,
+                    checked = "f${item.torrentId}:${item.fileId}" in selectedKeys, onLongPress = { vm.toggleJob(item) }, onClick = { onTap(item) },
+                )
+            }
+        }
+    }
+}
+
+/** A finished job: name; when, how long, average and peak speed; where it was saved. */
+@Composable
+@OptIn(ExperimentalFoundationApi::class)
+private fun CompletedLine(item: QueueItemEntity, entry: JournalEntity?, gone: Boolean, checked: Boolean, onLongPress: () -> Unit, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth()
+            .background(if (checked) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface)
+            .combinedClickable(onClick = onClick, onLongClick = onLongPress)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(item.path.substringAfterLast('/'), style = MaterialTheme.typography.bodyMedium)
+            Text(
+                formatBytes(item.size) + if (gone) " · no longer on TorBox" else "",
+                style = MaterialTheme.typography.bodySmall,
+                color = if (gone) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(completedStats(item, entry), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+            entry?.let {
+                Text(
+                    "→ ${it.destination}/${item.path.substringBeforeLast('/', "")}".trimEnd('/'),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2,
+                )
+            }
+        }
+    }
+    HorizontalDivider()
+}
+
+/**
+ * "✓ Dec 7, 3:12 AM · 4 min · avg 2.1 MiB/s · peak 3.4 MiB/s". A resumed file's speeds cover the
+ * last session only and say so; a file found already complete has no journal entry.
+ */
+internal fun completedStats(item: QueueItemEntity, entry: JournalEntity?): String {
+    if (entry == null) return "✓ " + (item.changedAt?.let { LocalTime.shortDateTimeIso(it) + " · " } ?: "") + "found complete on disk"
+    return buildString {
+        append("✓ ").append(LocalTime.shortDateTimeIso(entry.finishedAt))
+        append(" · ").append(formatDuration(entry.seconds))
+        append(" · avg ").append(formatBytes(entry.avgBytesPerSecond)).append("/s")
+        append(" · peak ").append(formatBytes(entry.peakBytesPerSecond)).append("/s")
+        if (entry.resumed) append(" · resumed (last session ").append(formatBytes(entry.bytesFetched)).append(")")
+    }
+}
+
 /** One job: position, name, path, size and its state (with the reason when it needs attention). */
 @Composable
 @OptIn(ExperimentalFoundationApi::class)
 private fun QueueLine(
-    item: QueueItemEntity, gone: Boolean, run: app.softfog.tbdm.download.RunState, checked: Boolean, onCheck: () -> Unit, onClick: () -> Unit,
+    item: QueueItemEntity, gone: Boolean, run: app.softfog.tbdm.download.RunState, checked: Boolean, onLongPress: () -> Unit, onClick: () -> Unit,
     lifted: Boolean = false, handle: (@Composable () -> Unit)? = null,
 ) {
     val live = run.running && run.current?.let { it.torrentId == item.torrentId && it.fileId == item.fileId } == true
@@ -261,11 +359,10 @@ private fun QueueLine(
             )
             // Same progress fill as the library rows (D-035): bytes on disk behind the text, from the left.
             .then(if (fraction > 0f) Modifier.drawBehind { drawRect(fillColor, size = size.copy(width = size.width * fraction)) } else Modifier)
-            .combinedClickable(onClick = onClick, onLongClick = onCheck)
-            .padding(end = 16.dp),
+            .combinedClickable(onClick = onClick, onLongClick = onLongPress)
+            .padding(start = 4.dp, end = 16.dp),
         verticalAlignment = Alignment.Top,
     ) {
-        Checkbox(checked = checked, onCheckedChange = { onCheck() })
         Text("${item.position}.", style = MaterialTheme.typography.titleSmall, modifier = Modifier.width(44.dp).padding(top = 12.dp))
         Column(Modifier.weight(1f).padding(vertical = 10.dp)) {
             Text(item.path.substringAfterLast('/'), style = MaterialTheme.typography.bodyMedium)
@@ -285,9 +382,9 @@ private fun QueueLine(
     HorizontalDivider()
 }
 
-/** The Queue view's command bar (D-053): shown while jobs are selected. */
+/** The Transfers command bar (D-053): shown while jobs are selected; its actions fit the tab (D-059). */
 @Composable
-private fun QueueSelectionBar(vm: LibraryViewModel, count: Int) {
+private fun QueueSelectionBar(vm: LibraryViewModel, count: Int, completedTab: Boolean) {
     if (count == 0) return
     var more by remember { mutableStateOf(false) }
     Surface(color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth()) {
@@ -298,13 +395,15 @@ private fun QueueSelectionBar(vm: LibraryViewModel, count: Int) {
                 Box {
                     IconAction(R.drawable.ic_more_vert, "More job actions", onClick = { more = true })
                     DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
-                        DropdownMenuItem(text = { Text("Skip (don't download)") }, onClick = { more = false; vm.skipSelectedJobs() })
-                        DropdownMenuItem(text = { Text("Download again (unskip)") }, onClick = { more = false; vm.unskipSelection() })
+                        if (!completedTab) DropdownMenuItem(text = { Text("Skip (don't download)") }, onClick = { more = false; vm.skipSelectedJobs() })
+                        if (!completedTab) DropdownMenuItem(text = { Text("Download again (unskip)") }, onClick = { more = false; vm.unskipSelection() })
                         DropdownMenuItem(text = { Text("Clear selection") }, onClick = { more = false; vm.clearSelection() })
                     }
                 }
             }
-            Row(Modifier.padding(bottom = 4.dp)) {
+            if (completedTab) Row(Modifier.padding(bottom = 4.dp)) {
+                TextButton(onClick = { vm.clearCompleted(vm.selectedJobs()) }) { Text("Clear from Transfers") }
+            } else Row(Modifier.padding(bottom = 4.dp)) {
                 TextButton(onClick = vm::moveSelectedToTop) { Text("Move to top") }
                 TextButton(onClick = vm::dequeueSelectedJobs) {
                     Icon(painterResource(R.drawable.ic_remove_queue), contentDescription = null)
@@ -319,24 +418,29 @@ private fun jobKey(q: QueueItemEntity) = "${q.torrentId}:${q.fileId}"
 
 /**
  * Swipe a job (D-054): right = Skip, or Download again when skipped; left = Remove from the
- * queue at once, with Undo in the message. The coloured background names the action.
+ * queue at once, with Undo in the message (a partly downloaded job asks first, D-057). In the
+ * Completed tab only left works, and it clears the job (D-059). The background names the action.
  */
 @Composable
-private fun SwipeJob(item: QueueItemEntity, vm: LibraryViewModel, enabled: Boolean = true, content: @Composable () -> Unit) {
+private fun SwipeJob(item: QueueItemEntity, vm: LibraryViewModel, enabled: Boolean = true, completed: Boolean = false, content: @Composable () -> Unit) {
     val state = rememberSwipeToDismissBoxState()
     LaunchedEffect(state.currentValue) {
         when (state.currentValue) {
             SwipeToDismissBoxValue.StartToEnd -> { vm.toggleSkip(item); state.snapTo(SwipeToDismissBoxValue.Settled) }
-            SwipeToDismissBoxValue.EndToStart -> { vm.removeJobNow(item); state.snapTo(SwipeToDismissBoxValue.Settled) }
+            SwipeToDismissBoxValue.EndToStart -> {
+                if (completed) vm.clearCompleted(listOf(item)) else vm.removeJobNow(item)
+                state.snapTo(SwipeToDismissBoxValue.Settled)
+            }
             SwipeToDismissBoxValue.Settled -> Unit
         }
     }
     SwipeToDismissBox(
         state = state,
         gesturesEnabled = enabled,
+        enableDismissFromStartToEnd = !completed,
         backgroundContent = {
             val toRight = state.dismissDirection == SwipeToDismissBoxValue.StartToEnd
-            val label = if (toRight) (if (item.job == JobState.Skipped) "Download again" else "Skip") else "Remove"
+            val label = if (toRight) (if (item.job == JobState.Skipped) "Download again" else "Skip") else if (completed) "Clear" else "Remove"
             Box(
                 Modifier.fillMaxSize().background(if (toRight) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.errorContainer).padding(horizontal = 24.dp),
                 contentAlignment = if (toRight) Alignment.CenterStart else Alignment.CenterEnd,
