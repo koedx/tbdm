@@ -11,7 +11,6 @@ import app.softfog.tbdm.download.FileDownloader
 import app.softfog.tbdm.download.SpeedCap
 import app.softfog.tbdm.storage.SafBackend
 import app.softfog.core.ApkVariant
-import app.softfog.core.AppLicense
 import app.softfog.core.AppVersion
 import app.softfog.core.SoftFog
 import app.softfog.core.SoftFogConfig
@@ -48,7 +47,6 @@ class TbdmApp : Application() {
                 version = AppVersion(AppInfo.APP_VERSION, AppInfo.REVISION_DATE, run = BuildConfig.BUILD_RUN, commit = BuildConfig.COMMIT),
                 repo = "koedx/tbdm",
                 apks = listOf(ApkVariant("tbdm-*.apk")),
-                license = AppLicense("All rights reserved", "SoftFog Studios"),
                 noticeAsset = "licenses/NOTICE.txt",
                 aboutLibraries = R.raw.aboutlibraries,
                 changelogAsset = "changelog/CHANGELOG.md",

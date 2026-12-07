@@ -26,6 +26,8 @@ starts with its highlights; changes land in Unreleased with the commit that make
 - A swipe or ⊖ on a partly downloaded file (or the one downloading now) asks before removing it (D-057).
 - Folders and torrents always show their expand arrow (chevron icons), beside the queue position (D-057).
 
+- SoftFog Core 0.4.0: About has no links to the source repository and shows no licence for tbdm (D-058).
+
 ### Removed
 - tbdm's own updater code; its saved state and notification channels are cleaned up on the first start.
 

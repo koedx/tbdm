@@ -286,3 +286,8 @@ Supersedes: D-043, D-044, D-046 and D-048 as tbdm-only designs (their content no
 What: Removing a partly downloaded job (bytes on disk, or the file downloading now) always asks first, also from a swipe or a file's ⊖, which otherwise remove at once with Undo. Folders and torrents show their expand state with Material's chevron_right / expand_more icons, always, in their own slot left of the queue position chip (which used to take the arrow's place when something below was queued).
 Why: User request (2026-12-07): confirm before dequeuing a partial file; standard expand/collapse glyphs in the library tree.
 Supersedes: D-054's no-dialog swipe for partial jobs; D-055's shared arrow/chip slot.
+
+## D-058 · 2026-12-07
+What: tbdm moves to SoftFog Core 0.4.0 (softfog D-008): no licence is configured for tbdm (About and the licences screen show none), and About shows no links to the repository. The fzf credit stays as the licences screen's notice (its MIT licence requires it).
+Why: User preferences (2026-12-07): add licences only where required; don't advertise the GitHub account in the app.
+Supersedes: D-056's "All rights reserved" licence line.
