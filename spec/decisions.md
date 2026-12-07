@@ -301,3 +301,8 @@ Supersedes: the collapsible "Completed (N)" section and "Remove completed…" di
 What: Updates never hang on downloads and downloads resume by themselves. The busy hook pauses a running download, waits at most 8 s, then answers Ready regardless (an update mid-write recovers like a crash). Pausing cancels the in-flight HTTP call, so a read blocked on a dead connection ends at once and the job becomes Paused, not failed. Downloads paused for an update resume when the update is abandoned or on the new version's first start. The updater's log goes into Diagnostics. Moves to SoftFog Core 0.5.0 (bounded, cancellable waits). The library's ⊕/⊖ sits 12 dp from the screen edge.
 Why: User report (2026-12-07): an update stalled on a waiting message after a network drop had put a job in an error state, and needed a force stop; the user must not have to force-stop the app or restart interrupted files by hand. ⊕/⊖ was hard to tap at the edge, where gesture navigation's back swipe takes touches.
 Supersedes: D-056's 10 s wait with "a download is still stopping" and Start after a successful update.
+
+## D-061 · 2026-12-07
+What: Pauses have an owner. The update's pause (sent with a "for update" flag) resumes by itself after the update or when it is abandoned; a pause by the user (Pause button, notification) is respected: it is never resumed automatically, and a user pause during an update cancels the planned resume.
+Why: User request (2026-12-07): a download interrupted by an update should resume seamlessly, but a download the user paused should stay paused until the user resumes it.
+Supersedes: nothing (refines D-060).

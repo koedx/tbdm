@@ -98,7 +98,7 @@ class TbdmBusyHook(private val context: Context, private val graph: AppGraph) : 
         AppLog.i("Update") { "Pausing the download run for the update (file ${s.index}/${s.count})" }
         // commit, not apply: the process may be replaced soon after.
         prefs.edit().putBoolean(KEY_RESUME, true).commit()
-        DownloadService.pause(context)
+        DownloadService.pause(context, forUpdate = true)
         val stopped = withTimeoutOrNull(8_000) { graph.downloads.state.first { !it.running } }
         AppLog.i("Update") { if (stopped != null) "Download run paused; ready" else "Download run still stopping after 8 s; ready anyway (it resumes from its partial file)" }
         return Readiness.Ready
@@ -110,6 +110,17 @@ class TbdmBusyHook(private val context: Context, private val graph: AppGraph) : 
         AppLog.i("Update") { "Update abandoned: resuming the download run" }
         // Android 12+ may refuse a foreground service start from the background; then Start in the app resumes it.
         runCatching { DownloadService.start(context) }.onFailure { e -> AppLog.e("Update", e) { "Couldn't resume the download run: ${e.message}" } }
+    }
+
+    /**
+     * The user paused (D-061): their choice wins over a resume the update planned. A run the user
+     * had already paused is never resumed by an update, since only a running run sets the flag.
+     */
+    fun userPaused() {
+        if (prefs.getBoolean(KEY_RESUME, false)) {
+            prefs.edit().putBoolean(KEY_RESUME, false).apply()
+            AppLog.i("Update") { "Paused by the user: it won't resume after the update" }
+        }
     }
 
     /** Called on a real start of the app (in the foreground): resumes downloads paused for an update that went through. */

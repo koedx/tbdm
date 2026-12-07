@@ -42,6 +42,9 @@ class DownloadService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         AppLog.i("Service") { "onStartCommand action=${intent?.action ?: "start"} runActive=${run?.isActive == true}" }
         if (intent?.action == ACTION_PAUSE) {
+            // A pause by the user (button, notification) is respected: it cancels any resume an
+            // update had planned. Only the update's own pause resumes by itself (D-061).
+            if (!intent.getBooleanExtra(EXTRA_FOR_UPDATE, false)) (application as TbdmApp).busyHook.userPaused()
             if (run?.isActive == true) run?.cancel() else stopSelf()
             return START_NOT_STICKY
         }
@@ -173,13 +176,15 @@ class DownloadService : Service() {
         private const val NOTIFICATION_ID = 1
         private const val SUMMARY_ID = 2
         private const val ACTION_PAUSE = "app.softfog.tbdm.PAUSE"
+        private const val EXTRA_FOR_UPDATE = "for_update"
         /** Upper bound in case a run never ends; a run releases it as soon as it stops. */
         private const val WAKE_TIMEOUT_MS = 12 * 60 * 60 * 1000L
 
         fun start(context: Context) = ContextCompat.startForegroundService(context, Intent(context, DownloadService::class.java))
 
-        fun pause(context: Context) {
-            context.startService(Intent(context, DownloadService::class.java).setAction(ACTION_PAUSE))
+        /** [forUpdate]: the updater's pause (resumes by itself); otherwise the user's (stays paused, D-061). */
+        fun pause(context: Context, forUpdate: Boolean = false) {
+            context.startService(Intent(context, DownloadService::class.java).setAction(ACTION_PAUSE).putExtra(EXTRA_FOR_UPDATE, forUpdate))
         }
     }
 }

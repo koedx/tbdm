@@ -8,7 +8,7 @@ starts with its highlights; changes land in Unreleased with the commit that make
 ## [Unreleased]
 
 ### Highlights
-- Updates can't get stuck any more, and downloads paused for an update resume on their own
+- Updates can't get stuck any more, and downloads paused for an update resume on their own; downloads you paused stay paused
 - Transfers has Active and Completed tabs; Completed shows when each file finished, how long it took, its average and peak speed, and where it was saved
 - Clear completed tidies Transfers with Undo; your download history is kept for the coming History view
 - Updates now show what they save: the full APK size beside the much smaller download of only what changed
