@@ -321,17 +321,24 @@ private fun TreeLine(row: TreeRow, focused: Boolean, onTap: () -> Unit, onLongPr
             .background(bg)
             .then(if (fill != null) Modifier.drawBehind { drawRect(fillColor, size = size.copy(width = size.width * fill)) } else Modifier)
             .combinedClickable(onClick = onTap, onLongClick = onLongPress)
-            .padding(start = (row.depth * 16).dp, end = 4.dp),
+            .padding(start = (row.depth * 16 + 4).dp, end = 4.dp),
         verticalAlignment = Alignment.Top,
     ) {
-        // Queue position chip, or the expand arrow's room when nothing here is queued.
-        Box(Modifier.width(48.dp).heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
+        // Expand state of a folder or torrent: › collapsed, ⌄ expanded (Material's chevron_right /
+        // expand_more, D-057). Files keep the same space, so names line up within a level.
+        Box(Modifier.width(28.dp).heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
+            if (node !is Node.File) Icon(
+                painterResource(if (row.expanded) R.drawable.ic_expand_more else R.drawable.ic_chevron_right),
+                contentDescription = if (row.expanded) "Collapse" else "Expand",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        // Queue position chip when something here is queued.
+        Box(Modifier.width(44.dp).heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
             if (row.firstPosition > 0 && row.queuedFiles > 0) {
                 TextButton(onClick = onChip, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
                     Text("#${row.firstPosition}", style = MaterialTheme.typography.labelLarge)
                 }
-            } else if (node !is Node.File) {
-                Text(if (row.expanded) "▾" else "▸", style = MaterialTheme.typography.titleMedium)
             }
         }
         Column(Modifier.weight(1f).padding(vertical = 6.dp)) {

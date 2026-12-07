@@ -1,9 +1,9 @@
 # Tree UI
 
 ## Rows (D-055)
-- Left slot (48 dp): `#3`, the queue position of the file (or of the first queued file below a folder); tapping it opens the reorder dialog (Move to top, Move to bottom, position; a folder's queued files move together). Otherwise the expand arrow ▸/▾ for folders.
+- Left: the expand state of a folder or torrent, Material's `chevron_right` (collapsed) or `expand_more` (expanded), always shown; files leave the same space so names line up (D-057). Then the queue slot: `#3`, the queue position of the file (or of the first queued file below a folder); tapping it opens the reorder dialog (Move to top, Move to bottom, position; a folder's queued files move together).
 - Line 2: TorBox's facts, `12 files · added: Dec 3 · cached: Nov 30 · 4.2 GiB`; a date shows its year only when it isn't the current year. Line 3 only when something applies: `↓ 3 · 1.1 GiB · 42%  │  ✓ 5 · 1.9 GiB` (↓ queued, ✓ saved); a file shows `↓ 42% · paused`.
-- Right: ⊕ adds to the queue, ⊖ removes (quarter turn + crossfade). A file is added at once; its removal offers Undo. A folder or torrent always asks first (counts, size, files already queued keep their places; removal names partly downloaded files). When every file below is saved, the offline badge (`offline_pin`) replaces the button; a small outlined badge marks a partly saved folder.
+- Right: ⊕ adds to the queue, ⊖ removes (quarter turn + crossfade). A file is added at once; its removal offers Undo, except a partly downloaded file (or the one downloading now), which asks first (D-057). A folder or torrent always asks first (counts, size, files already queued keep their places; removal names partly downloaded files). When every file below is saved, the offline badge (`offline_pin`) replaces the button; a small outlined badge marks a partly saved folder.
 - The background fill shows only while something is partly downloaded; at 100% it goes and the badge shows, so a fill never looks like a selection.
 - No checkboxes. Long press starts selecting (or toggles a row); while anything is selected, a tap toggles a row, and Back or × clears. Selected rows are tinted (partly selected folders lighter).
 - Every torrent is a root row. Line 1: checkbox, expand arrow, name. Long names wrap, aligned under the name, and are never cut off. Line 2 (secondary colour): files · date added · total size.
@@ -36,7 +36,7 @@
 - Queue view: rows use the same progress fill as the library (bytes on disk behind the text, live for the current file). Jobs numbered in download order, each with a checkbox (long press selects too). Tapping a job opens "Move or remove" (position field). Finished and skipped jobs are in a collapsible "Completed (N)" section at the end (no separate Done view).
 - Queue command bar (while jobs are selected): × clear, "N job(s) selected", **Move to top** (keeps their order; Undo restores positions), **Remove from queue** (asks once; Undo), ⋮ Skip, Download again (unskip), Clear selection. A Select all icon in the top bar selects every job still to download.
 - Each job still to download has a drag handle (≡) at the end: drag to reorder; the queue is written once, on release.
-- Swipe a job right to Skip it (Download again when skipped), left to remove it at once; the message offers Undo. The background under the row names the action.
+- Swipe a job right to Skip it (Download again when skipped), left to remove it at once; the message offers Undo. A partly downloaded job (or the one downloading now) asks first instead (D-057). The background under the row names the action.
 - The selection is shared by both views: files selected in the Library are selected jobs in the Queue, and the reverse.
 - The selection command bar (above) is shared by both views; the Queue view adds pause or resume, move to top and destination for the selected jobs.
 - The info panel above it has tappable fields: Destination (where and why: "default" or "set on Season 1"; opens the picker with a scope choice: this item only, this folder and everything below, reset to inherited), Status (state, position, %, bytes), Free space at that destination against what is still needed.

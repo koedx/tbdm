@@ -11,6 +11,8 @@ starts with its highlights; changes land in Unreleased with the commit that make
 - Updates now show what they save: the full APK size beside the much smaller download of only what changed
 - What's new: tap ⓘ next to an available update to read its changes, including those of builds you skipped
 - ⋮ → About: version, updates, What's new in this version, the full changelog and open-source licences
+- Removing a partly downloaded file from the queue always asks first
+- Folders show whether they are open or closed with standard › and ⌄ arrows
 
 ### Added
 - softfog core 0.3.0, the updater and About shared by every SoftFog app (D-056).
@@ -21,6 +23,8 @@ starts with its highlights; changes land in Unreleased with the commit that make
 ### Changed
 - ⋮ → Updates is now ⋮ → About; the update banner on the library opens it.
 - A download running when an update starts is paused first and resumes on its own if the update doesn't go ahead.
+- A swipe or ⊖ on a partly downloaded file (or the one downloading now) asks before removing it (D-057).
+- Folders and torrents always show their expand arrow (chevron icons), beside the queue position (D-057).
 
 ### Removed
 - tbdm's own updater code; its saved state and notification channels are cleaned up on the first start.

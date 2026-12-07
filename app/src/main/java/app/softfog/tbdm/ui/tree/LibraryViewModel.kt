@@ -384,8 +384,15 @@ class LibraryViewModel(
     /** Skip from the Queue view (same as the library's Skip, on jobs). */
     fun skipSelectedJobs() = skipSelection()
 
-    /** Swipe left on a job: removed at once, with Undo in the message (no dialog; D-054). */
+    /**
+     * Swipe left on a job, or ⊖ on a file: removed at once with Undo (D-054), unless the file is
+     * partly downloaded (or downloading now), which asks first (D-057).
+     */
     fun removeJobNow(item: QueueItemEntity) {
+        if (item.job != JobState.Completed && (item.bytesOnDisk > 0 || isDownloading(item))) {
+            askRemove(setOf(item.torrentId to item.fileId), item.path.substringAfterLast('/'))
+            return
+        }
         viewModelScope.launch {
             repo.dequeue(setOf(item.torrentId to item.fileId))
             AppLog.i("Queue") { "Swiped away ${item.path}" }
@@ -502,7 +509,7 @@ class LibraryViewModel(
         if (jobs.isEmpty()) return
         _removeAsk.value = RemoveAsk(
             keys,
-            partial = jobs.count { it.job != JobState.Completed && it.bytesOnDisk > 0 },
+            partial = jobs.count { it.job != JobState.Completed && (it.bytesOnDisk > 0 || isDownloading(it)) },
             completed = jobs.count { it.job == JobState.Completed },
             title = if (jobs.size == 1) "Remove ${jobs.first().path.substringAfterLast('/')} from the queue?" else "Remove ${jobs.size} jobs ($what) from the queue?",
         )
@@ -524,6 +531,11 @@ class LibraryViewModel(
     }
 
     fun cancelRemove() { _removeAsk.value = null }
+
+    private fun isDownloading(item: QueueItemEntity): Boolean {
+        val r = run.value
+        return r.running && r.current?.torrentId == item.torrentId && r.current.fileId == item.fileId
+    }
 
     /**
      * Moves [item] to [input] (1-based). Bad or out-of-range input warns and clamps to the
