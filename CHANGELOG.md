@@ -29,7 +29,7 @@ starts with its highlights; changes land in Unreleased with the commit that make
 - An update pauses downloads for at most 8 seconds and never waits on a stuck one; paused downloads resume after the update (or if it's cancelled). Pausing a download stuck on a dead connection now stops it at once (D-060).
 - The update card can reopen Android's confirmation or cancel while waiting for it (SoftFog Core 0.5.0).
 - Update steps appear in Diagnostics under "Update".
-- ⊕/⊖ in the library sits further from the screen edge, so it is easier to tap.
+- ⊕/⊖ and the expand arrow in the library sit further from the screen edges, so they are easier to tap.
 - Transfers: Active and Completed tabs, no checkboxes (long press selects), selection per tab, Clear completed with Undo, swipe left on a completed file clears it (D-059).
 - Every finished download is recorded in a download journal (database schema 4) for History.
 - About and notifications say TBxDM.

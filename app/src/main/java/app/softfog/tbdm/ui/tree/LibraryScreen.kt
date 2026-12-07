@@ -321,13 +321,14 @@ private fun TreeLine(row: TreeRow, focused: Boolean, onTap: () -> Unit, onLongPr
             .background(bg)
             .then(if (fill != null) Modifier.drawBehind { drawRect(fillColor, size = size.copy(width = size.width * fill)) } else Modifier)
             .combinedClickable(onClick = onTap, onLongClick = onLongPress)
-            // 12 dp at the end keeps ⊕/⊖ clear of the screen edge, where the back gesture takes taps (D-060).
-            .padding(start = (row.depth * 16 + 4).dp, end = 12.dp),
+            // 12 dp at both ends keeps the expand arrow and ⊕/⊖ clear of the screen edges, where the back
+            // gesture takes taps (D-060).
+            .padding(start = (row.depth * 16 + 12).dp, end = 12.dp),
         verticalAlignment = Alignment.Top,
     ) {
         // Expand state of a folder or torrent: › collapsed, ⌄ expanded (Material's chevron_right /
         // expand_more, D-057). Files keep the same space, so names line up within a level.
-        Box(Modifier.width(28.dp).heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.width(32.dp).heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
             if (node !is Node.File) Icon(
                 painterResource(if (row.expanded) R.drawable.ic_expand_more else R.drawable.ic_chevron_right),
                 contentDescription = if (row.expanded) "Collapse" else "Expand",
