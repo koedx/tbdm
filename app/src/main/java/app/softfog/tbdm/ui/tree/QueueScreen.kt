@@ -19,6 +19,7 @@ import app.softfog.tbdm.ui.LocalTime
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.LaunchedEffect
@@ -242,6 +243,7 @@ fun QueueScreen(vm: LibraryViewModel, onBack: () -> Unit, onNavigate: (Dest) -> 
 
     selected?.let { item -> ReorderDialog(vm, item, onDismiss = { selected = null }, onRemove = { vm.removeFromQueue(item) }) }
     RemoveJobsDialog(vm)
+    app.softfog.tbdm.ui.saved.SavedDialogs(vm.saved, destination, onDownloadAgain = vm::downloadAgain)
 }
 
 /**
@@ -261,6 +263,7 @@ private fun CompletedTab(
         return
     }
     val selecting = selectedKeys.isNotEmpty()
+    val marks by vm.saved.marks.collectAsStateWithLifecycle()
     LazyColumn(modifier) {
         item(key = "summary") {
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -277,6 +280,8 @@ private fun CompletedTab(
                 CompletedLine(
                     item, journal[item.torrentId to item.fileId], gone = (item.torrentId to item.fileId) !in present,
                     checked = "f${item.torrentId}:${item.fileId}" in selectedKeys, onLongPress = { vm.toggleJob(item) }, onClick = { onTap(item) },
+                    // Not where it was saved (D-064): ! opens Relink.
+                    onRelink = marks["f${item.torrentId}:${item.fileId}"]?.takeIf { it.state == app.softfog.tbdm.data.SavedState.Missing }?.record?.let { r -> { vm.saved.openRelink(r) } },
                 )
             }
         }
@@ -286,7 +291,10 @@ private fun CompletedTab(
 /** A finished job: name; when, how long, average and peak speed; where it was saved. */
 @Composable
 @OptIn(ExperimentalFoundationApi::class)
-private fun CompletedLine(item: QueueItemEntity, entry: JournalEntity?, gone: Boolean, checked: Boolean, onLongPress: () -> Unit, onClick: () -> Unit) {
+private fun CompletedLine(
+    item: QueueItemEntity, entry: JournalEntity?, gone: Boolean, checked: Boolean, onLongPress: () -> Unit, onClick: () -> Unit,
+    onRelink: (() -> Unit)? = null,
+) {
     Row(
         Modifier.fillMaxWidth()
             .background(if (checked) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface)
@@ -307,6 +315,13 @@ private fun CompletedLine(item: QueueItemEntity, entry: JournalEntity?, gone: Bo
                     "→ ${it.destination}/${item.path.substringBeforeLast('/', "")}".trimEnd('/'),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2,
                 )
+            }
+            // The file isn't where it was saved: never downloaded again on its own (D-064).
+            item.reason?.let { Text("! $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+        }
+        onRelink?.let {
+            IconButton(onClick = it) {
+                Icon(painterResource(R.drawable.ic_error), contentDescription = "Missing: relink, mark where it is, or download again", tint = MaterialTheme.colorScheme.error)
             }
         }
     }

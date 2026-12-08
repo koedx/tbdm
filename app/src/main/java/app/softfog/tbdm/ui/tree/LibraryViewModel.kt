@@ -24,6 +24,7 @@ import app.softfog.tbdm.storage.MoveResult
 import app.softfog.tbdm.data.TreePaths
 import kotlinx.coroutines.withTimeoutOrNull
 import app.softfog.tbdm.data.JobState
+import app.softfog.tbdm.data.JobUpdate
 import app.softfog.tbdm.data.JournalEntity
 import app.softfog.tbdm.data.reconcile
 import app.softfog.tbdm.storage.StorageRouter
@@ -544,7 +545,9 @@ class LibraryViewModel(
         viewModelScope.launch {
             val f = repo.file(r.torrentId, r.fileId)?.takeIf { it.path == r.path } ?: repo.fileByPath(r.path)
             if (f == null) { _messages.send("${r.path.substringAfterLast('/')} is no longer in your TorBox library"); return@launch }
-            repo.enqueue(listOf(QueueItemEntity(f.torrentId, f.fileId, 0, f.path, f.size)))
+            // A completed job (its file went missing, D-064) is set to download again in its place.
+            if (repo.queueNow().any { it.torrentId == f.torrentId && it.fileId == f.fileId }) repo.setJob(f.torrentId, f.fileId, JobState.Queued, null, 0)
+            else repo.enqueue(listOf(QueueItemEntity(f.torrentId, f.fileId, 0, f.path, f.size)))
             repo.forgetSaved(listOf(r))
             if (!run.value.running) reconcileJobs(File(destination.value))
             _messages.send("Queued ${f.shortName} to download again")
@@ -820,12 +823,34 @@ class LibraryViewModel(
      */
     private suspend fun reconcileJobs(dest: File) = withContext(Dispatchers.IO) {
         val resolve = repo.resolver(dest.path)
+        val keys = repo.torrentKeys()
+        val records = repo.savedNow().groupBy { app.softfog.tbdm.data.SavedPaths.fileKey(it.torrentKey, it.path) }
+        val endpoints = repo.endpointsNow().associateBy { it.id }
+        val roots = saved.mounted.value.mapValues { it.value.root }
         for (item in repo.queueNow()) {
             val target = File(resolve(item).destination, item.path)
             val disk = DiskFacts(target.isFile, if (target.isFile) target.length() else 0, Sidecar.fileFor(target).exists() || Sidecar.tmpFor(target).exists())
-            val next = reconcile(item.job, item.reason, item.bytesOnDisk, item.size, disk, target.path) ?: continue
-            AppLog.d("Reconcile") { "${item.path}: ${item.job.name} -> ${next.state.name} (${next.reason ?: "-"}, ${next.bytes} bytes)" }
-            repo.setJob(item.torrentId, item.fileId, next.state, next.reason, next.bytes)
+            var next = reconcile(item.job, item.reason, item.bytesOnDisk, item.size, disk, target.path)
+            // A completed file that isn't at its destination (D-064).
+            if ((item.job == JobState.Completed || next?.state == JobState.Completed) && !disk.exists) {
+                // Newly missing: a completed job without its reason yet, or one 0.5.8 had queued again.
+                val fresh = item.job != JobState.Completed || item.reason == null
+                val key = app.softfog.tbdm.data.SavedPaths.fileKey(keys[item.torrentId] ?: "id:${item.torrentId}", item.path)
+                val copies = records[key].orEmpty()
+                val elsewhere = copies.any { r ->
+                    app.softfog.tbdm.data.SavedPaths.state(r, endpoints[r.endpointId], roots) { f -> if (f.isFile) f.length() else null } != app.softfog.tbdm.data.SavedState.Missing
+                }
+                when {
+                    // Relinked, or marked as saved on another device or a card that is out: nothing is wrong.
+                    elsewhere -> next = if (item.job == JobState.Completed && item.reason == null) null else JobUpdate(JobState.Completed, null, item.size)
+                    // First seen missing: make sure Saved has its record, so it shows ! and can be relinked.
+                    fresh && copies.isEmpty() ->
+                        runCatching { repo.recordSaved(item.torrentId, item.fileId, item.path, item.size, target, "download", keys[item.torrentId]) }
+                }
+            }
+            val n = next ?: continue
+            AppLog.d("Reconcile") { "${item.path}: ${item.job.name} -> ${n.state.name} (${n.reason ?: "-"}, ${n.bytes} bytes)" }
+            repo.setJob(item.torrentId, item.fileId, n.state, n.reason, n.bytes)
         }
     }
 

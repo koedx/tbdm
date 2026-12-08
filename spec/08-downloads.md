@@ -30,7 +30,8 @@
   - sidecar present: the job is Paused with its bytes (a crash leaves "downloading" behind; this fixes it); a job that needs attention keeps its reason;
   - complete file, no sidecar: Completed;
   - another size, no sidecar: needs attention ("a different file is already there", or "the finished file changed size");
-  - finished or partial file missing: needs attention, saying it downloads again on the next start unless removed.
+  - partial file missing: needs attention, saying it downloads from zero on the next start unless removed.
+  - finished file missing (D-064): stays Completed and is never downloaded again on its own (it was most likely moved or deleted on purpose). It carries a reason ("Not at … any more"), shows `!` in Transfers → Completed, the Library and Saved, and its saved record is created if it had none, so Relink offers: Moved to… / Find it… (on this device), a place this device can't see (another device, a card that is out, or a new device named there), Download again, or Forget. When the file is found again, or its record is here or away somewhere else, the reason goes. A job that 0.5.8 had already set to download again goes back to Completed.
 - If the profile has no jobs but its queue backup exists, a banner offers "Restore" (or "Not now"); restored jobs keep their order and state, then the reconcile scan checks them on disk. Sidecars of files not queued are offered by the interrupted-download banner below.
 - The scan also runs right after files are queued, so files already on disk show their real state.
 

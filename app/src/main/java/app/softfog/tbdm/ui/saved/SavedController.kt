@@ -221,6 +221,27 @@ class SavedController(
         }
     }
 
+    /**
+     * "Somewhere this device can't see" (D-064): the copy now lives on another device or a card that is
+     * out. The record moves there and shows as away; nothing is checked or downloaded.
+     */
+    fun markElsewhere(r: SavedFileEntity, e: EndpointEntity) {
+        _relinking.value = null
+        scope.launch {
+            val moved = r.copy(endpointId = e.id, relPath = if (e.volumeId == null) r.path else r.relPath, source = "marked")
+            repo.moveSaved(r, moved)
+            AppLog.i("Saved") { "Marked ${r.path} as saved on ${e.name}" }
+            offerUndo(LibraryViewModel.Undoable("${r.path.substringAfterLast('/')} is saved on ${e.name}") { scope.launch { repo.moveSaved(moved, r) } })
+        }
+    }
+
+    /** Names a new device and marks [r] as saved there. */
+    fun addDeviceAndMark(r: SavedFileEntity, name: String) {
+        val n = name.trim()
+        if (n.isEmpty()) { say("A name can't be empty"); return }
+        scope.launch { markElsewhere(r, repo.addDeviceEndpoint(n)) }
+    }
+
     /** Rebase: looks for each sibling in the same folder by name and size. */
     fun confirmRebase() {
         val ask = _rebaseAsk.value ?: return

@@ -29,6 +29,8 @@ The Saved view (navigation bar, D-055) answers "where are my offline copies?". A
 ## Relink
 - The `!` opens a bottom sheet: **Moved to…** lists the endpoints mounted here; **Find it…** opens Android's folder picker; **Download again** queues the file and drops the stale record; **Forget** drops the record (never a file).
 - Moved to… looks in the recorded folder on that volume, then the whole volume; Find it… looks in the chosen folder and below. Both match by name and size, skip hidden folders and the volume's `Android` folder, go at most 8 levels deep and stop after 50,000 entries.
+- **Saved somewhere this device can't see** (D-064): lists other devices and cards that are out, plus "Another device…" to name a new one; the record moves there and shows as away. Nothing is checked or downloaded.
+- A completed job whose file is missing stays completed and opens the same sheet from its `!` in Transfers → Completed (`08-downloads.md`).
 - After a relink, if other files of the same torrent are missing, TBxDM offers to look for them in the same folder ("rebase"): "Relink 5 more?".
 - Relink is the usual term (Lightroom, Premiere, iTunes).
 
