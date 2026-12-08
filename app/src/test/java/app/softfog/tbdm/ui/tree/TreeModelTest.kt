@@ -133,4 +133,36 @@ class TreeModelTest {
         assertEquals(null, rows.first { it.node.key == f[0].key }.fill)
         assertTrue(rows.first { it.node.key == f[1].key }.fill!! in 0.4f..0.6f)
     }
+
+    @Test fun `prune drops hidden files and folders left empty`() {
+        val roots = TreeBuilder.build(torrents, files, RootOrder.Alpha)
+        val keep = TreeBuilder.prune(roots) { !it.name.endsWith(".mkv") && it.name != "notes.txt" }
+        val show = keep.first { it.id == 1L }
+        assertEquals(listOf("Subs"), show.children.map { it.name })
+        assertEquals(listOf("E2.srt"), (show.children[0] as Node.Folder).children.map { it.name })
+        assertEquals(3, keep.size)
+        assertTrue(TreeBuilder.prune(roots) { false }.isEmpty())
+    }
+
+    @Test fun `saved, away, missing and watched counts roll up`() {
+        val roots = TreeBuilder.build(torrents, files, RootOrder.Alpha)
+        val rec = app.softfog.tbdm.data.SavedFileEntity("e", "r", "k", "p", 1, 0, 10, "2026-12-08T00:00:00Z", "download")
+        val saved = mapOf(
+            "f1:0" to app.softfog.tbdm.data.SavedMark(app.softfog.tbdm.data.SavedState.Here, "Internal", rec),
+            "f1:1" to app.softfog.tbdm.data.SavedMark(app.softfog.tbdm.data.SavedState.Away, "SD", rec),
+            "f1:2" to app.softfog.tbdm.data.SavedMark(app.softfog.tbdm.data.SavedState.Missing, "SD", rec),
+        )
+        val rows = TreeBuilder.flatten(roots, expanded = null, saved = saved, watched = setOf("f1:0", "f1:1"))
+        val show = rows.first { it.node.key == "t1" }
+        assertEquals(2, show.savedFiles)
+        assertEquals(30L, show.savedBytes)
+        assertEquals(1, show.awayFiles)
+        assertEquals(1, show.missingFiles)
+        assertEquals(2, show.watchedFiles)
+        assertTrue(!show.allWatched)
+        assertTrue(rows.first { it.node.key == "f1:0" }.allWatched)
+        // A completed job with no record yet counts as saved; a missing record doesn't.
+        assertTrue(TreeBuilder.isSaved(null, JobProgress(1, 1, app.softfog.tbdm.data.JobState.Completed)))
+        assertTrue(!TreeBuilder.isSaved(app.softfog.tbdm.data.SavedState.Missing, JobProgress(1, 1, app.softfog.tbdm.data.JobState.Completed)))
+    }
 }

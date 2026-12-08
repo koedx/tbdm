@@ -25,7 +25,7 @@
 
 ## Job state and restore (D-032)
 - The profile's database holds each job's state and bytes on disk; the UI reads only the database.
-- After each queue change, `.tbdm-queue-<account id>.json` (the whole job list in order: ids, path, size, state, reason) is written atomically (temp + fsync + rename, 3 s after the queue settles) in the default destination, through the back end for that path. An empty list is written only after the session has seen jobs, so a fresh install never erases a backup before offering it (D-039).
+- After each queue change, `.tbdm-queue-<account id>.json` (the whole job list in order: ids, path, size, state, reason; destination rules; since version 3 also storage endpoints, saved records and Watched marks, `16-saved.md`) is written atomically (temp + fsync + rename, 3 s after the queue settles) in the default destination, through the back end for that path. An empty list is written only after the session has seen jobs, so a fresh install never erases a backup before offering it (D-039).
 - Reconcile scan: at start, after each run and after a destination change (never during a run), each job's state and bytes on disk are updated from its sidecar and file length, on the plain path:
   - sidecar present: the job is Paused with its bytes (a crash leaves "downloading" behind; this fixes it); a job that needs attention keeps its reason;
   - complete file, no sidecar: Completed;

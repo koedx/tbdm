@@ -1,0 +1,309 @@
+package app.softfog.tbdm.ui.saved
+
+import app.softfog.tbdm.data.EndpointEntity
+import app.softfog.tbdm.data.LibraryRepository
+import app.softfog.tbdm.data.QueueItemEntity
+import app.softfog.tbdm.data.SavedFileEntity
+import app.softfog.tbdm.data.SavedMark
+import app.softfog.tbdm.data.SavedPaths
+import app.softfog.tbdm.data.SavedState
+import app.softfog.tbdm.data.WatchedEntity
+import app.softfog.tbdm.data.watchedKey
+import app.softfog.tbdm.download.Sidecar
+import app.softfog.tbdm.log.AppLog
+import app.softfog.tbdm.storage.MountedVolume
+import app.softfog.tbdm.ui.tree.LibraryViewModel
+import app.softfog.tbdm.ui.tree.Node
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.time.Instant
+import java.time.temporal.ChronoUnit
+
+/** A relinked file whose torrent has more missing files: offer to look for them in the same folder ("rebase"). */
+data class RebaseAsk(val folder: File, val torrentName: String, val records: List<SavedFileEntity>)
+
+/** "Saved on…" for files the user copied outside TBxDM, waiting for an endpoint choice. */
+data class MarkSavedAsk(val files: List<Node.File>)
+
+/**
+ * Saved copies, storage endpoints and the Watched mark (D-063, spec 16-saved.md), shared by the
+ * Library rows and the Saved view. Saved changes only through the user or a finished download;
+ * visibility (here, away, missing) is re-checked in the background and never erases a record.
+ */
+class SavedController(
+    private val repo: LibraryRepository,
+    private val scope: CoroutineScope,
+    /** The device's mounted volumes now (needs a Context, so it comes from the app). */
+    private val volumes: () -> List<MountedVolume>,
+    private val say: (String) -> Unit,
+    private val offerUndo: (LibraryViewModel.Undoable) -> Unit,
+) {
+    val endpoints: StateFlow<List<EndpointEntity>> = repo.endpoints.stateIn(scope, SharingStarted.Eagerly, emptyList())
+    val records: StateFlow<List<SavedFileEntity>> = repo.saved.stateIn(scope, SharingStarted.Eagerly, emptyList())
+
+    /** Each record's state, by [SavedPaths.recordKey]. */
+    private val _states = MutableStateFlow<Map<String, SavedState>>(emptyMap())
+    val states: StateFlow<Map<String, SavedState>> = _states.asStateFlow()
+
+    /** Mounted volumes by id, from the last check. */
+    private val _mounted = MutableStateFlow<Map<String, MountedVolume>>(emptyMap())
+    val mounted: StateFlow<Map<String, MountedVolume>> = _mounted.asStateFlow()
+
+    private val _checking = MutableStateFlow(false)
+    val checking: StateFlow<Boolean> = _checking.asStateFlow()
+
+    /** Each library file's best copy, by tree key ("f<torrent>:<file>"). */
+    val marks: StateFlow<Map<String, SavedMark>> =
+        combine(repo.files, repo.torrents, records, endpoints, _states) { files, torrents, recs, eps, st ->
+            if (recs.isEmpty()) return@combine emptyMap<String, SavedMark>()
+            val keyOf = torrents.associate { it.id to SavedPaths.torrentKey(it.hash, it.id) }
+            val best = SavedPaths.best(recs, eps.associateBy { it.id }, st)
+            buildMap<String, SavedMark> {
+                for (f in files) {
+                    val m = best[SavedPaths.fileKey(keyOf[f.torrentId] ?: "id:${f.torrentId}", f.path)] ?: continue
+                    put("f${f.torrentId}:${f.fileId}", m)
+                }
+            }
+        }.flowOn(Dispatchers.Default).stateIn(scope, SharingStarted.Eagerly, emptyMap())
+
+    /** Library files marked watched, by tree key. */
+    val watchedKeys: StateFlow<Set<String>> =
+        combine(repo.files, repo.torrents, repo.watched) { files, torrents, watched ->
+            if (watched.isEmpty()) return@combine emptySet<String>()
+            val keyOf = torrents.associate { it.id to SavedPaths.torrentKey(it.hash, it.id) }
+            val marked = watched.mapTo(HashSet()) { watchedKey(it) }
+            files.filter { SavedPaths.fileKey(keyOf[it.torrentId] ?: "id:${it.torrentId}", it.path) in marked }
+                .mapTo(HashSet<String>()) { "f${it.torrentId}:${it.fileId}" }
+        }.flowOn(Dispatchers.Default).stateIn(scope, SharingStarted.Eagerly, emptySet<String>())
+
+    /** A volume endpoint TBxDM found but the user hasn't named yet: asked once (D-063). */
+    val nameAsk: StateFlow<EndpointEntity?> =
+        endpoints.map { list -> list.firstOrNull { !it.named } }.stateIn(scope, SharingStarted.Eagerly, null)
+
+    private val _rebaseAsk = MutableStateFlow<RebaseAsk?>(null)
+    val rebaseAsk: StateFlow<RebaseAsk?> = _rebaseAsk.asStateFlow()
+
+    private val _markAsk = MutableStateFlow<MarkSavedAsk?>(null)
+    val markAsk: StateFlow<MarkSavedAsk?> = _markAsk.asStateFlow()
+
+    /** The record whose relink sheet is open. */
+    private val _relinking = MutableStateFlow<SavedFileEntity?>(null)
+    val relinking: StateFlow<SavedFileEntity?> = _relinking.asStateFlow()
+
+    init {
+        // Records or endpoints changed: check what is visible again.
+        scope.launch { combine(repo.saved, repo.endpoints) { a, b -> a to b }.collectLatest { recheckNow() } }
+    }
+
+    /** Re-checks every saved copy (the Saved view's refresh, on opening it, after a run). */
+    fun recheck() { scope.launch { recheckNow() } }
+
+    private suspend fun recheckNow() = withContext(Dispatchers.IO) {
+        _checking.value = true
+        try {
+            val vols = runCatching(volumes).getOrElse { emptyList() }
+            _mounted.value = vols.associateBy { it.volumeId }
+            val roots = vols.associate { it.volumeId to it.root }
+            val eps = repo.endpointsNow().associateBy { it.id }
+            val recs = repo.savedNow()
+            _states.value = recs.associate { r ->
+                SavedPaths.recordKey(r) to SavedPaths.state(r, eps[r.endpointId], roots) { f -> if (f.isFile) f.length() else null }
+            }
+            // Internal storage is always an endpoint, so the Saved view never starts empty of places.
+            if (vols.any { it.volumeId == SavedPaths.PRIMARY }) repo.ensureVolumeEndpoint(SavedPaths.PRIMARY)
+        } finally {
+            _checking.value = false
+        }
+    }
+
+    /**
+     * Inference (D-063): a library file with no record counts as saved, here, when a file with the
+     * same name and size, and no sidecar, is at its resolved destination. Creates the record, so a
+     * later card swap keeps it saved. Runs in the background after a refresh or destination change.
+     */
+    suspend fun infer(defaultDestination: String) = withContext(Dispatchers.IO) {
+        val keys = repo.torrentKeys()
+        val have = repo.savedNow().mapTo(HashSet()) { SavedPaths.fileKey(it.torrentKey, it.path) }
+        val resolve = repo.resolver(defaultDestination)
+        var found = 0
+        for (f in repo.filesNow()) {
+            val tk = keys[f.torrentId] ?: continue
+            if (SavedPaths.fileKey(tk, f.path) in have) continue
+            val target = File(resolve(QueueItemEntity(f.torrentId, f.fileId, 0, f.path, f.size)).destination, f.path)
+            if (!target.isFile || target.length() != f.size) continue
+            if (Sidecar.fileFor(target).exists() || Sidecar.tmpFor(target).exists()) continue
+            if (repo.recordSaved(f.torrentId, f.fileId, f.path, f.size, target, "found", tk) != null) found++
+        }
+        if (found > 0) AppLog.i("Saved") { "Found $found saved file(s) at their destinations" }
+    }
+
+    // ---- endpoints
+
+    fun rename(e: EndpointEntity, name: String) {
+        val n = name.trim()
+        if (n.isEmpty()) { say("A name can't be empty"); return }
+        scope.launch { repo.renameEndpoint(e.id, n) }
+    }
+
+    /** "Not now" on the naming prompt keeps the suggested name; the prompt doesn't come back. */
+    fun keepSuggestedName(e: EndpointEntity) { scope.launch { repo.renameEndpoint(e.id, e.name) } }
+
+    fun addDevice(name: String) {
+        val n = name.trim()
+        if (n.isEmpty()) { say("A name can't be empty"); return }
+        scope.launch { repo.addDeviceEndpoint(n); say("Added $n") }
+    }
+
+    /** Removes an endpoint and its records (asked first in the UI); files are never touched. */
+    fun removeEndpoint(e: EndpointEntity) {
+        scope.launch {
+            val recs = repo.savedNow().filter { it.endpointId == e.id }
+            repo.deleteEndpoint(e.id)
+            offerUndo(LibraryViewModel.Undoable("Removed ${e.name} and its ${recs.size} record(s)") {
+                scope.launch { repo.insertEndpoints(listOf(e)); repo.putSaved(recs) }
+            })
+        }
+    }
+
+    // ---- records
+
+    /** Forget: removes the records, never the files; Undo puts them back. */
+    fun forget(recs: List<SavedFileEntity>) {
+        if (recs.isEmpty()) return
+        scope.launch {
+            repo.forgetSaved(recs)
+            AppLog.i("Saved") { "Forgot ${recs.size} record(s)" }
+            offerUndo(LibraryViewModel.Undoable("Forgot ${recs.size} saved record(s); files are untouched") { scope.launch { repo.putSaved(recs) } })
+        }
+    }
+
+    fun openRelink(r: SavedFileEntity) { _relinking.value = r }
+    fun closeRelink() { _relinking.value = null }
+
+    /** "Moved to…" an endpoint: looks on that volume by name and size (same place first). */
+    fun relinkTo(r: SavedFileEntity, e: EndpointEntity) {
+        val root = e.volumeId?.let { _mounted.value[it]?.root }
+        if (root == null) { say("${e.name} isn't mounted here, so its files can't be checked"); return }
+        val same = File(root, r.relPath)
+        relinkIn(r, if (same.parentFile?.isDirectory == true) same.parentFile!! else root, searchRoot = root)
+    }
+
+    /** "Find it…": looks in the folder the user picked (and below) by name and size. */
+    fun relinkIn(r: SavedFileEntity, folder: File, searchRoot: File = folder) {
+        _relinking.value = null
+        scope.launch {
+            val name = r.path.substringAfterLast('/')
+            val hit = withContext(Dispatchers.IO) { SavedPaths.find(folder, name, r.size) ?: if (searchRoot != folder) SavedPaths.find(searchRoot, name, r.size) else null }
+            if (hit == null) { say("No $name of ${app.softfog.tbdm.download.formatBytes(r.size)} in ${folder.path}"); return@launch }
+            if (!moveRecord(r, hit)) { say("${hit.path} isn't on a storage volume TBxDM knows"); return@launch }
+            AppLog.i("Saved") { "Relinked ${r.path} -> ${hit.path}" }
+            say("Relinked $name")
+            // Other missing files of the same torrent: offer to look in the same folder.
+            val siblings = records.value.filter {
+                it.torrentKey == r.torrentKey && !(it.endpointId == r.endpointId && it.relPath == r.relPath) &&
+                    _states.value[SavedPaths.recordKey(it)] == SavedState.Missing
+            }
+            // Siblings are looked for in the folder searched, or beside the file when it was found elsewhere on the volume.
+            val base = if (hit.path.startsWith(folder.path.trimEnd('/') + "/")) folder else hit.parentFile ?: folder
+            if (siblings.isNotEmpty()) _rebaseAsk.value = RebaseAsk(base, r.path.substringBefore('/'), siblings)
+        }
+    }
+
+    /** Rebase: looks for each sibling in the same folder by name and size. */
+    fun confirmRebase() {
+        val ask = _rebaseAsk.value ?: return
+        _rebaseAsk.value = null
+        scope.launch {
+            var done = 0
+            withContext(Dispatchers.IO) {
+                for (r in ask.records) {
+                    val hit = SavedPaths.find(ask.folder, r.path.substringAfterLast('/'), r.size) ?: continue
+                    if (moveRecord(r, hit)) done++
+                }
+            }
+            say(if (done == ask.records.size) "Relinked all $done" else "Relinked $done of ${ask.records.size}; the rest stay missing")
+        }
+    }
+
+    fun cancelRebase() { _rebaseAsk.value = null }
+
+    private suspend fun moveRecord(r: SavedFileEntity, at: File): Boolean {
+        val loc = SavedPaths.locate(at.path, app.softfog.tbdm.storage.SafBackend.primaryRoot.path) ?: return false
+        val (e, _) = repo.ensureVolumeEndpoint(loc.volumeId)
+        repo.moveSaved(r, r.copy(endpointId = e.id, relPath = loc.relPath))
+        return true
+    }
+
+    // ---- "Saved on…" (copies made outside TBxDM)
+
+    fun askMarkSaved(files: List<Node.File>) { if (files.isNotEmpty()) _markAsk.value = MarkSavedAsk(files) }
+    fun cancelMarkSaved() { _markAsk.value = null }
+
+    /**
+     * Records the asked files as saved on [e]. On a mounted volume each is looked up by name and
+     * size (its destination first) and only found ones are recorded; on another device or an
+     * unmounted card they are recorded at their TorBox path, as "away".
+     */
+    fun markSavedOn(e: EndpointEntity, defaultDestination: String) {
+        val ask = _markAsk.value ?: return
+        _markAsk.value = null
+        scope.launch {
+            val keys = repo.torrentKeys()
+            val now = Instant.now().truncatedTo(ChronoUnit.SECONDS).toString()
+            val root = e.volumeId?.let { _mounted.value[it]?.root }
+            val resolve = repo.resolver(defaultDestination)
+            val rows = withContext(Dispatchers.IO) {
+                ask.files.mapNotNull { f ->
+                    val tk = keys[f.torrentId] ?: "id:${f.torrentId}"
+                    val raw = repo.file(f.torrentId, f.fileId)?.path ?: f.path
+                    if (root == null) return@mapNotNull SavedFileEntity(e.id, raw, tk, raw, f.torrentId, f.fileId, f.size, now, "marked")
+                    val dest = File(resolve(QueueItemEntity(f.torrentId, f.fileId, 0, raw, f.size)).destination, raw)
+                    val hit = dest.takeIf { it.isFile && it.length() == f.size && it.path.startsWith(root.path) } ?: SavedPaths.find(root, f.name, f.size)
+                    val loc = hit?.let { SavedPaths.locate(it.path, app.softfog.tbdm.storage.SafBackend.primaryRoot.path) } ?: return@mapNotNull null
+                    SavedFileEntity(e.id, loc.relPath, tk, raw, f.torrentId, f.fileId, f.size, now, "marked")
+                }
+            }
+            repo.putSaved(rows)
+            val missed = ask.files.size - rows.size
+            AppLog.i("Saved") { "Marked ${rows.size} file(s) saved on ${e.name}; $missed not found" }
+            val text = "Marked ${rows.size} file(s) saved on ${e.name}" + if (missed > 0) "; $missed not found there by name and size" else ""
+            offerUndo(LibraryViewModel.Undoable(text) { scope.launch { repo.forgetSaved(rows) } })
+        }
+    }
+
+    // ---- watched
+
+    /** Marks [files] watched; nothing clears the mark but the user (D-063). Undo offered. */
+    fun markWatched(files: List<Node.File>) = changeWatched(files, watched = true)
+
+    fun clearWatched(files: List<Node.File>) = changeWatched(files, watched = false)
+
+    private fun changeWatched(files: List<Node.File>, watched: Boolean) {
+        if (files.isEmpty()) return
+        scope.launch {
+            val keys = repo.torrentKeys()
+            val now = Instant.now().truncatedTo(ChronoUnit.SECONDS).toString()
+            val have = repo.watchedNow().mapTo(HashSet()) { watchedKey(it) }
+            val rows = files.map { f -> WatchedEntity(keys[f.torrentId] ?: "id:${f.torrentId}", repo.file(f.torrentId, f.fileId)?.path ?: f.path, now) }
+            val changed = rows.filter { (watchedKey(it) in have) != watched }
+            if (changed.isEmpty()) { say(if (watched) "Already watched" else "None of them are marked watched"); return@launch }
+            if (watched) repo.addWatched(changed) else repo.clearWatched(changed.map { it.torrentKey to it.path })
+            val text = if (watched) "Marked ${changed.size} watched" else "Cleared watched on ${changed.size}"
+            offerUndo(LibraryViewModel.Undoable(text) {
+                scope.launch { if (watched) repo.clearWatched(changed.map { it.torrentKey to it.path }) else repo.addWatched(changed) }
+            })
+        }
+    }
+}

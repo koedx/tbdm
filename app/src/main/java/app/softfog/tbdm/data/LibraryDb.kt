@@ -114,8 +114,66 @@ data class DestinationRuleEntity(
     override val destination: String,
 ) : RuleLike
 
+/**
+ * A storage endpoint (D-063, spec 16-saved.md): one place the user keeps files, named by the user.
+ * A volume of this device ([volumeId] "primary" for internal storage, else the card's volume id,
+ * as in /storage/1A2B-3C4D) or another device ([volumeId] null), which TBxDM never sees.
+ * [id] is "vol:<volume id>" or "dev:<random>". [named] is false until the user named it (a card
+ * found by a download gets a suggested name and is offered for naming once). Added in schema 5.
+ */
+@Entity(tableName = "endpoint")
+data class EndpointEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+    val volumeId: String?,
+    @ColumnInfo(defaultValue = "1") val named: Boolean = true,
+    /** UTC, ISO-8601 with Z. */
+    val createdAt: String,
+) {
+    val isDevice: Boolean get() = volumeId == null
+}
+
+/**
+ * One saved copy (D-063): TBxDM recorded a finished file at [relPath] below the root of
+ * [endpointId]. Saved changes only through the user or a finished download; whether the copy is
+ * visible now is checked separately and never erases the record. The file is identified by its
+ * torrent ([torrentKey]: the info hash, else "id:<torrent id>") and TorBox path, so a re-added
+ * torrent still matches; [torrentId] and [fileId] are the last known ids. [source] is "download",
+ * "found" (same name and size at its destination) or "marked" (the user's "Saved on…"). Added in
+ * schema 5.
+ */
+@Entity(tableName = "saved_file", primaryKeys = ["endpointId", "relPath"], indices = [Index("torrentKey", "path")])
+data class SavedFileEntity(
+    val endpointId: String,
+    val relPath: String,
+    val torrentKey: String,
+    /** TorBox's path of the file (torrent folder / sub-folders / file). */
+    val path: String,
+    val torrentId: Long,
+    val fileId: Long,
+    val size: Long,
+    /** UTC, ISO-8601 with Z. */
+    val finishedAt: String,
+    val source: String,
+)
+
+/**
+ * The Watched mark (D-063): kept until the user clears it, by torrent key and TorBox path, so it
+ * survives deleting the file or re-adding the torrent. Added in schema 5.
+ */
+@Entity(tableName = "watched", primaryKeys = ["torrentKey", "path"])
+data class WatchedEntity(
+    val torrentKey: String,
+    val path: String,
+    /** UTC, ISO-8601 with Z. */
+    val markedAt: String,
+)
+
 /** Just a torrent's id and name, for turning file paths into tree paths. */
 data class TorrentName(val id: Long, val name: String)
+
+/** Just a torrent's id and info hash, for saved and watched keys (D-063). */
+data class TorrentHash(val id: Long, val hash: String?)
 
 /** Small key/value facts about the cache: last refresh time, account id. */
 @Entity(tableName = "meta")
@@ -128,6 +186,9 @@ interface LibraryDao {
 
     @Query("SELECT * FROM file")
     fun files(): Flow<List<FileEntity>>
+
+    @Query("SELECT * FROM file")
+    suspend fun filesNow(): List<FileEntity>
 
     @Query("SELECT id FROM torrent")
     suspend fun torrentIds(): List<Long>
@@ -237,6 +298,9 @@ interface LibraryDao {
     @Query("SELECT id, name FROM torrent")
     suspend fun torrentNames(): List<TorrentName>
 
+    @Query("SELECT id, hash FROM torrent")
+    suspend fun torrentHashes(): List<TorrentHash>
+
     @Query("SELECT * FROM destination_rule")
     suspend fun rulesNow(): List<DestinationRuleEntity>
 
@@ -252,6 +316,69 @@ interface LibraryDao {
     @Query("SELECT * FROM file WHERE path = :path LIMIT 1")
     suspend fun fileByPath(path: String): FileEntity?
 
+    // ---- saved copies, endpoints, watched (D-063) ----
+
+    @Query("SELECT * FROM endpoint ORDER BY createdAt")
+    fun endpoints(): Flow<List<EndpointEntity>>
+
+    @Query("SELECT * FROM endpoint")
+    suspend fun endpointsNow(): List<EndpointEntity>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertEndpoint(e: EndpointEntity): Long
+
+    @Query("UPDATE endpoint SET name = :name, named = 1 WHERE id = :id")
+    suspend fun renameEndpoint(id: String, name: String)
+
+    @Query("DELETE FROM endpoint WHERE id = :id")
+    suspend fun deleteEndpointRow(id: String)
+
+    @Query("SELECT * FROM saved_file")
+    fun saved(): Flow<List<SavedFileEntity>>
+
+    @Query("SELECT * FROM saved_file")
+    suspend fun savedNow(): List<SavedFileEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun putSaved(rows: List<SavedFileEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun addSavedIfAbsent(rows: List<SavedFileEntity>)
+
+    @Query("DELETE FROM saved_file WHERE endpointId = :endpointId AND relPath = :relPath")
+    suspend fun deleteSaved(endpointId: String, relPath: String)
+
+    @Query("DELETE FROM saved_file WHERE endpointId = :endpointId")
+    suspend fun deleteSavedOn(endpointId: String)
+
+    /** Relink (D-063): the record moves to its new place in one step. */
+    @Transaction
+    suspend fun moveSaved(old: SavedFileEntity, new: SavedFileEntity) {
+        deleteSaved(old.endpointId, old.relPath)
+        putSaved(listOf(new))
+    }
+
+    @Transaction
+    suspend fun deleteEndpoint(id: String) {
+        deleteSavedOn(id)
+        deleteEndpointRow(id)
+    }
+
+    @Query("SELECT * FROM watched")
+    fun watched(): Flow<List<WatchedEntity>>
+
+    @Query("SELECT * FROM watched")
+    suspend fun watchedNow(): List<WatchedEntity>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun addWatched(rows: List<WatchedEntity>)
+
+    @Query("DELETE FROM watched WHERE torrentKey = :torrentKey AND path = :path")
+    suspend fun deleteWatched(torrentKey: String, path: String)
+
+    @Transaction
+    suspend fun clearWatched(rows: List<Pair<String, String>>) { rows.forEach { (k, p) -> deleteWatched(k, p) } }
+
     @Transaction
     suspend fun deleteTorrent(id: Long) {
         deleteFilesOf(id)
@@ -264,11 +391,12 @@ interface LibraryDao {
 }
 
 @Database(
-    entities = [TorrentEntity::class, FileEntity::class, MetaEntity::class, QueueItemEntity::class, DestinationRuleEntity::class, JournalEntity::class],
-    version = 4,
+    entities = [TorrentEntity::class, FileEntity::class, MetaEntity::class, QueueItemEntity::class, DestinationRuleEntity::class, JournalEntity::class,
+        EndpointEntity::class, SavedFileEntity::class, WatchedEntity::class],
+    version = 5,
     exportSchema = true,
     // Schema JSON lives in app/schemas/ (committed; CI warns when one isn't); each new version adds an automatic migration here.
-    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4)],
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5)],
 )
 abstract class LibraryDb : RoomDatabase() {
     abstract fun dao(): LibraryDao

@@ -6,6 +6,7 @@ import app.softfog.tbdm.api.TorrentDto
 import app.softfog.tbdm.api.parseTorBoxTime
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import app.softfog.tbdm.storage.Volumes
 import okhttp3.OkHttpClient
 import java.time.Instant
 import java.time.temporal.ChronoUnit
@@ -23,7 +24,7 @@ data class RefreshResult(val total: Int, val added: Int, val removed: Int) {
 
 /** The cached library of one profile, and its refresh from TorBox (spec 04-library-cache.md). */
 class LibraryRepository(
-    context: Context,
+    private val context: Context,
     private val profile: Profile,
     private val profiles: ProfileStore,
     private val http: OkHttpClient,
@@ -88,6 +89,7 @@ class LibraryRepository(
     suspend fun addJournal(entry: JournalEntity) = dao.addJournal(entry)
     val latestJournal: Flow<List<JournalEntity>> = dao.latestJournal()
     val journal: Flow<List<JournalEntity>> = dao.journal()
+    suspend fun filesNow(): List<FileEntity> = dao.filesNow()
     suspend fun fileByPath(path: String): FileEntity? = dao.fileByPath(path)
     suspend fun file(torrentId: Long, fileId: Long): FileEntity? = dao.file(torrentId, fileId)
 
@@ -99,8 +101,70 @@ class LibraryRepository(
 
     val accountId: Long? get() = profile.accountId
 
+    // ---- saved copies, endpoints and watched (D-063, spec 16-saved.md) ----
+
+    val endpoints: Flow<List<EndpointEntity>> = dao.endpoints()
+    val saved: Flow<List<SavedFileEntity>> = dao.saved()
+    val watched: Flow<List<WatchedEntity>> = dao.watched()
+
+    suspend fun endpointsNow(): List<EndpointEntity> = dao.endpointsNow()
+    suspend fun savedNow(): List<SavedFileEntity> = dao.savedNow()
+    suspend fun watchedNow(): List<WatchedEntity> = dao.watchedNow()
+
+    /** Each torrent's key for saved and watched records: its info hash, else "id:<id>". */
+    suspend fun torrentKeys(): Map<Long, String> = dao.torrentHashes().associate { it.id to SavedPaths.torrentKey(it.hash, it.id) }
+
+    /**
+     * The endpoint of a volume, created on first sight: internal storage is named at once ("Internal
+     * (Score 7T)"); a card gets a suggested name and [EndpointEntity.named] false, so the app asks
+     * for a name once. Returns the endpoint and whether it was just created.
+     */
+    suspend fun ensureVolumeEndpoint(volumeId: String): Pair<EndpointEntity, Boolean> {
+        val id = SavedPaths.volumeEndpointId(volumeId)
+        dao.endpointsNow().firstOrNull { it.id == id }?.let { return it to false }
+        val description = runCatching { Volumes.mounted(context).firstOrNull { it.volumeId == volumeId }?.description }.getOrNull()
+        val e = EndpointEntity(id, Volumes.suggestedName(volumeId, description), volumeId, named = volumeId == SavedPaths.PRIMARY, createdAt = nowUtc())
+        val created = dao.insertEndpoint(e) != -1L
+        return (dao.endpointsNow().firstOrNull { it.id == id } ?: e) to created
+    }
+
+    suspend fun addDeviceEndpoint(name: String): EndpointEntity {
+        val e = EndpointEntity("dev:" + java.util.UUID.randomUUID().toString().take(8), name, null, named = true, createdAt = nowUtc())
+        dao.insertEndpoint(e)
+        return e
+    }
+
+    suspend fun renameEndpoint(id: String, name: String) = dao.renameEndpoint(id, name)
+    suspend fun deleteEndpoint(id: String) = dao.deleteEndpoint(id)
+    suspend fun insertEndpoints(rows: List<EndpointEntity>) = rows.forEach { dao.insertEndpoint(it) }
+
+    /**
+     * Records a finished copy of a file at [absolute] (a download, a file found complete, or one the
+     * user marked). Null when the path isn't on a storage volume TBxDM knows. Returns the endpoint
+     * and whether it is new.
+     */
+    suspend fun recordSaved(
+        torrentId: Long, fileId: Long, path: String, size: Long, absolute: java.io.File, source: String, torrentKey: String? = null,
+    ): Pair<EndpointEntity, Boolean>? {
+        val loc = SavedPaths.locate(absolute.path, app.softfog.tbdm.storage.SafBackend.primaryRoot.path) ?: return null
+        val (endpoint, created) = ensureVolumeEndpoint(loc.volumeId)
+        val key = torrentKey ?: torrentKeys()[torrentId] ?: "id:$torrentId"
+        dao.putSaved(listOf(SavedFileEntity(endpoint.id, loc.relPath, key, path, torrentId, fileId, size, nowUtc(), source)))
+        return endpoint to created
+    }
+
+    suspend fun putSaved(rows: List<SavedFileEntity>) = dao.putSaved(rows)
+    suspend fun addSavedIfAbsent(rows: List<SavedFileEntity>) = dao.addSavedIfAbsent(rows)
+    suspend fun forgetSaved(rows: List<SavedFileEntity>) = rows.forEach { dao.deleteSaved(it.endpointId, it.relPath) }
+    suspend fun moveSaved(old: SavedFileEntity, new: SavedFileEntity) = dao.moveSaved(old, new)
+
+    suspend fun addWatched(rows: List<WatchedEntity>) = dao.addWatched(rows)
+    suspend fun clearWatched(keys: List<Pair<String, String>>) = dao.clearWatched(keys)
+
     /** The database stays open: it is shared with the download service (see [LibraryDb.open]). */
     fun close() = Unit
+
+    private fun nowUtc(): String = Instant.now().truncatedTo(ChronoUnit.SECONDS).toString()
 
     private fun TorrentDto.toEntity() = TorrentEntity(
         id = id,

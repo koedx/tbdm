@@ -52,6 +52,10 @@ fun SelectionBar(vm: LibraryViewModel, filtering: Boolean) {
                     DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
                         DropdownMenuItem(text = { Text(if (filtering) "Invert (shown files)" else "Invert") }, onClick = { more = false; vm.invertShown() })
                         DropdownMenuItem(text = { Text("Skip (keep in queue, don't download)") }, onClick = { more = false; vm.skipSelection() })
+                        // Watched and "Saved on…" (D-063).
+                        DropdownMenuItem(text = { Text("Mark watched") }, onClick = { more = false; vm.saved.markWatched(files); vm.clearSelection() })
+                        DropdownMenuItem(text = { Text("Clear watched") }, onClick = { more = false; vm.saved.clearWatched(files); vm.clearSelection() })
+                        DropdownMenuItem(text = { Text("Saved on… (copies made elsewhere)") }, onClick = { more = false; vm.saved.askMarkSaved(files); vm.clearSelection() })
                         DropdownMenuItem(text = { Text("Clear selection") }, onClick = { more = false; vm.clearSelection() })
                     }
                 }

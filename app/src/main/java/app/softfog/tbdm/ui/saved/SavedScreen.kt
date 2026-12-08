@@ -1,0 +1,363 @@
+package app.softfog.tbdm.ui.saved
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.softfog.tbdm.R
+import app.softfog.tbdm.data.EndpointEntity
+import app.softfog.tbdm.data.SavedFileEntity
+import app.softfog.tbdm.data.SavedPaths
+import app.softfog.tbdm.data.SavedState
+import app.softfog.tbdm.download.formatBytes
+import app.softfog.tbdm.ui.common.IconAction
+import app.softfog.tbdm.ui.tree.AppNavBar
+import app.softfog.tbdm.ui.tree.Dest
+import app.softfog.tbdm.ui.tree.DownloadStrip
+import app.softfog.tbdm.ui.tree.LibraryViewModel
+import app.softfog.tbdm.ui.tree.NaturalOrder
+import app.softfog.tbdm.ui.tree.rememberDownloadStarter
+
+/**
+ * Saved (D-063, spec 16-saved.md): where every offline copy is. Storage places ("endpoints") as
+ * sections, the ones this device can see first, each listing torrents with their saved files and
+ * states (here, away, missing). Actions: relink a missing file, forget records (never files),
+ * rename, add or remove places.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SavedScreen(vm: LibraryViewModel, destination: String, onNavigate: (Dest) -> Unit, onOpenLog: () -> Unit) {
+    val ctl = vm.saved
+    val endpoints by ctl.endpoints.collectAsStateWithLifecycle()
+    val records by ctl.records.collectAsStateWithLifecycle()
+    val states by ctl.states.collectAsStateWithLifecycle()
+    val mounted by ctl.mounted.collectAsStateWithLifecycle()
+    val checking by ctl.checking.collectAsStateWithLifecycle()
+    val queue by vm.queue.collectAsStateWithLifecycle()
+    val snackbar = remember { SnackbarHostState() }
+    val startDownloads = rememberDownloadStarter(vm, snackbar)
+    LaunchedEffect(vm) { vm.messages.collect { snackbar.showSnackbar(it) } }
+    LaunchedEffect(vm) {
+        vm.undoable.collect { u ->
+            if (snackbar.showSnackbar(u.text, actionLabel = "Undo", duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) u.undo()
+        }
+    }
+    // Opening the view checks again: a card may have gone in or out since.
+    LaunchedEffect(Unit) { ctl.recheck() }
+
+    val selected = remember { mutableStateMapOf<String, SavedFileEntity>() }
+    val open = remember { mutableStateMapOf<String, Boolean>() }
+    var addDevice by remember { mutableStateOf(false) }
+    var placeMenu by remember { mutableStateOf<EndpointEntity?>(null) }
+    var renaming by remember { mutableStateOf<EndpointEntity?>(null) }
+    var removing by remember { mutableStateOf<EndpointEntity?>(null) }
+    if (selected.isNotEmpty()) BackHandler { selected.clear() }
+
+    // Places this device can see first, then cards that are out, then other devices.
+    val places = remember(endpoints, mounted) {
+        endpoints.sortedWith(compareBy<EndpointEntity> { if (it.volumeId == null) 2 else if (it.volumeId in mounted) 0 else 1 }.thenBy { it.name.lowercase() })
+    }
+    val byPlace = remember(records) { records.groupBy { it.endpointId } }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {
+                    Column {
+                        Text("Saved")
+                        Text(
+                            "${records.size} files · ${formatBytes(records.sumOf { it.size })} · ${endpoints.size} place(s)",
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                    }
+                },
+                actions = {
+                    if (checking) {
+                        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp) }
+                    } else {
+                        IconAction(R.drawable.ic_refresh, "Check again", onClick = ctl::recheck)
+                    }
+                    var menu by remember { mutableStateOf(false) }
+                    Box {
+                        IconAction(R.drawable.ic_more_vert, "More options", onClick = { menu = true })
+                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            DropdownMenuItem(text = { Text("Add another device") }, onClick = { menu = false; addDevice = true })
+                        }
+                    }
+                },
+            )
+        },
+        bottomBar = {
+            Surface(tonalElevation = 3.dp) {
+                Column(Modifier.fillMaxWidth()) {
+                    if (selected.isNotEmpty()) SavedSelectionBar(
+                        count = selected.size,
+                        bytes = selected.values.sumOf { it.size },
+                        onClear = { selected.clear() },
+                        onForget = { ctl.forget(selected.values.toList()); selected.clear() },
+                    )
+                    DownloadStrip(vm, onStart = startDownloads, onOpenQueue = { onNavigate(Dest.Transfers) }, onOpenLog = onOpenLog)
+                    AppNavBar(Dest.Saved, queue.count { it.job.pending }, onNavigate)
+                }
+            }
+        },
+        snackbarHost = { SnackbarHost(snackbar) },
+    ) { padding ->
+        LazyColumn(Modifier.fillMaxSize().padding(padding)) {
+            item(key = "intro") {
+                Text(
+                    "Where your offline copies are. Mark where files live so you know what's available without downloading again.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+            }
+            if (records.isEmpty()) item(key = "empty") {
+                Text(
+                    "Nothing saved yet. Files you download, and files TBxDM finds already at their destination, show up here. " +
+                        "For copies made elsewhere, select files in the Library and choose ⋮ → Saved on….",
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(16.dp),
+                )
+            }
+            places.forEach { e ->
+                val recs = byPlace[e.id].orEmpty()
+                val missing = recs.count { states[SavedPaths.recordKey(it)] == SavedState.Missing }
+                item(key = "p:${e.id}") {
+                    PlaceHeader(e, placeKind(e, mounted.keys), recs.size, recs.sumOf { it.size }, missing, onClick = { placeMenu = e })
+                }
+                // Torrents of this place, by name, each collapsible (closed at first).
+                val torrents = recs.groupBy { it.torrentKey }.values
+                    .map { list -> list.first().path.substringBefore('/') to list }
+                    .sortedWith(compareBy(NaturalOrder) { it.first })
+                torrents.forEach { (name, files) ->
+                    val tKey = "t:${e.id}:${files.first().torrentKey}"
+                    val isOpen = open[tKey] == true
+                    val tMissing = files.count { states[SavedPaths.recordKey(it)] == SavedState.Missing }
+                    item(key = tKey) {
+                        TorrentLine(name, files.size, files.sumOf { it.size }, tMissing, isOpen, allSelected = files.all { SavedPaths.recordKey(it) in selected },
+                            onTap = {
+                                if (selected.isNotEmpty()) { toggleAll(selected, files) } else { open[tKey] = !isOpen }
+                            },
+                            onLongPress = { toggleAll(selected, files) },
+                        )
+                    }
+                    if (isOpen) items(files.sortedWith(compareBy(NaturalOrder) { it.path }), key = { "r:${SavedPaths.recordKey(it)}" }) { r ->
+                        val k = SavedPaths.recordKey(r)
+                        RecordLine(r, states[k], e.name, k in selected,
+                            onTap = { if (selected.isNotEmpty()) toggle(selected, r) else if (states[k] == SavedState.Missing) ctl.openRelink(r) },
+                            onLongPress = { toggle(selected, r) },
+                            onRelink = { ctl.openRelink(r) },
+                        )
+                    }
+                }
+                item(key = "d:${e.id}") { HorizontalDivider() }
+            }
+        }
+    }
+
+    SavedDialogs(ctl, destination, onDownloadAgain = vm::downloadAgain)
+    if (addDevice) NameDialog(
+        title = "Add another device",
+        text = "A tablet, phone or computer that holds copies TBxDM can't see. Files marked as saved there show as away, which is expected.",
+        initial = "",
+        onSave = { ctl.addDevice(it); addDevice = false },
+        onDismiss = { addDevice = false },
+    )
+    placeMenu?.let { e ->
+        AlertDialog(
+            onDismissRequest = { placeMenu = null },
+            title = { Text(e.name) },
+            text = {
+                Text(
+                    when {
+                        e.volumeId == null -> "Another device. TBxDM never sees its files, so they always show as away."
+                        else -> "Storage volume ${e.volumeId} · ${placeKind(e, mounted.keys)}" +
+                            (mounted[e.volumeId]?.root?.let { " at ${it.path}" } ?: ""),
+                    },
+                )
+            },
+            confirmButton = { TextButton(onClick = { renaming = e; placeMenu = null }) { Text("Rename") } },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = { removing = e; placeMenu = null }) { Text("Remove…") }
+                    TextButton(onClick = { placeMenu = null }) { Text("Close") }
+                }
+            },
+        )
+    }
+    renaming?.let { e ->
+        NameDialog(title = "Rename", text = null, initial = e.name, onSave = { ctl.rename(e, it); renaming = null }, onDismiss = { renaming = null })
+    }
+    removing?.let { e ->
+        val n = byPlace[e.id].orEmpty().size
+        AlertDialog(
+            onDismissRequest = { removing = null },
+            title = { Text("Remove ${e.name}?") },
+            text = { Text("Its $n saved record(s) go too. No file is deleted. If TBxDM sees this storage again, it comes back under a new name.") },
+            confirmButton = { TextButton(onClick = { ctl.removeEndpoint(e); removing = null }) { Text("Remove") } },
+            dismissButton = { TextButton(onClick = { removing = null }) { Text("Cancel") } },
+        )
+    }
+}
+
+private fun toggle(selected: MutableMap<String, SavedFileEntity>, r: SavedFileEntity) {
+    val k = SavedPaths.recordKey(r)
+    if (selected.remove(k) == null) selected[k] = r
+}
+
+private fun toggleAll(selected: MutableMap<String, SavedFileEntity>, files: List<SavedFileEntity>) {
+    val all = files.all { SavedPaths.recordKey(it) in selected }
+    files.forEach { r -> val k = SavedPaths.recordKey(r); if (all) selected.remove(k) else selected[k] = r }
+}
+
+@Composable
+private fun PlaceHeader(e: EndpointEntity, kind: String, files: Int, bytes: Long, missing: Int, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer)
+            .clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            painterResource(if (kind == "here") R.drawable.ic_offline_pin else R.drawable.ic_cloud_off),
+            contentDescription = null, tint = MaterialTheme.colorScheme.tertiary,
+        )
+        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+            Text(e.name, style = MaterialTheme.typography.titleSmall)
+            Text(
+                "$kind · $files files · ${formatBytes(bytes)}" + if (missing > 0) " · $missing missing" else "",
+                style = MaterialTheme.typography.bodySmall,
+                color = if (missing > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun TorrentLine(name: String, files: Int, bytes: Long, missing: Int, open: Boolean, allSelected: Boolean, onTap: () -> Unit, onLongPress: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .background(if (allSelected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface)
+            .combinedClickable(onClick = onTap, onLongClick = onLongPress)
+            .padding(start = 12.dp, end = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.width(32.dp), contentAlignment = Alignment.Center) {
+            Icon(
+                painterResource(if (open) R.drawable.ic_expand_more else R.drawable.ic_chevron_right),
+                contentDescription = if (open) "Collapse" else "Expand", tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
+            Text(name, style = MaterialTheme.typography.titleSmall)
+            Text(
+                "$files files · ${formatBytes(bytes)}" + if (missing > 0) " · ! $missing missing" else "",
+                style = MaterialTheme.typography.bodySmall,
+                color = if (missing > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun RecordLine(r: SavedFileEntity, state: SavedState?, place: String, selected: Boolean, onTap: () -> Unit, onLongPress: () -> Unit, onRelink: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface)
+            .combinedClickable(onClick = onTap, onLongClick = onLongPress)
+            .padding(start = 44.dp, end = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
+            Text(r.path.substringAfterLast('/'), style = MaterialTheme.typography.bodyMedium)
+            Text(
+                listOfNotNull(
+                    formatBytes(r.size),
+                    when (state) {
+                        SavedState.Here -> "here"
+                        SavedState.Away -> "on $place"
+                        SavedState.Missing -> "missing on $place"
+                        null -> "checking…"
+                    },
+                    when (r.source) { "found" -> "found on disk"; "marked" -> "marked by you"; else -> null },
+                ).joinToString(" · "),
+                style = MaterialTheme.typography.bodySmall,
+                color = if (state == SavedState.Missing) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        when (state) {
+            SavedState.Missing -> IconButton(onClick = onRelink) {
+                Icon(painterResource(R.drawable.ic_error), contentDescription = "Missing: relink or forget", tint = MaterialTheme.colorScheme.error)
+            }
+            else -> Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                Icon(painterResource(R.drawable.ic_offline_pin), contentDescription = if (state == SavedState.Away) "Saved, away" else "Saved, here", tint = MaterialTheme.colorScheme.tertiary)
+                if (state == SavedState.Away) Icon(
+                    painterResource(R.drawable.ic_cloud_off), contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(12.dp).align(Alignment.BottomEnd),
+                )
+            }
+        }
+    }
+}
+
+/** While records are selected: × clear, count and size, Forget (records only; Undo). */
+@Composable
+private fun SavedSelectionBar(count: Int, bytes: Long, onClear: () -> Unit, onForget: () -> Unit) {
+    Surface(color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            IconAction(R.drawable.ic_close, "Clear selection", onClick = onClear)
+            Text(
+                "$count selected · ${formatBytes(bytes)}",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = onForget) { Text("Forget") }
+        }
+    }
+}

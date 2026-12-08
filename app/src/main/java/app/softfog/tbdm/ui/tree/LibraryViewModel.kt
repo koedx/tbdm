@@ -109,6 +109,8 @@ class LibraryViewModel(
     private val storage: StorageRouter = StorageRouter.plain,
     /** Asks the download service to pause (needs a Context, which the view model doesn't have). */
     private val pauseRun: () -> Unit = {},
+    /** The device's mounted storage volumes now, for storage endpoints (D-063). */
+    volumes: () -> List<app.softfog.tbdm.storage.MountedVolume> = { emptyList() },
 ) : ViewModel() {
 
     private val mover = FileMover(storage)
@@ -131,6 +133,29 @@ class LibraryViewModel(
 
     /** The download run: progress, outcome and problems (spec 08-downloads.md). */
     val run: StateFlow<RunState> = downloads.state
+
+    /** Saved copies, storage endpoints and Watched (D-063): the Library rows and the Saved view. */
+    val saved = app.softfog.tbdm.ui.saved.SavedController(repo, viewModelScope, volumes, ::say) { u -> viewModelScope.launch { _undoable.send(u) } }
+
+    /** The Library's filter chips (D-063): Hide saved, Hide watched. */
+    private val _hideSaved = MutableStateFlow(false)
+    val hideSaved: StateFlow<Boolean> = _hideSaved.asStateFlow()
+    private val _hideWatched = MutableStateFlow(false)
+    val hideWatched: StateFlow<Boolean> = _hideWatched.asStateFlow()
+    fun setHideSaved(on: Boolean) { _hideSaved.value = on }
+    fun setHideWatched(on: Boolean) { _hideWatched.value = on }
+
+    /** What the rows add from saved and watched, and what the chips hide. */
+    private data class Decor(val saved: Map<String, app.softfog.tbdm.data.SavedMark>, val watched: Set<String>, val hideSaved: Boolean, val hideWatched: Boolean) {
+        val hiding get() = hideSaved || hideWatched
+    }
+    private val decor: StateFlow<Decor> =
+        combine(saved.marks, saved.watchedKeys, _hideSaved, _hideWatched) { m, w, hs, hw -> Decor(m, w, hs, hw) }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, Decor(emptyMap(), emptySet(), false, false))
+
+    /** True when the chips hide [f]: saved (here or away) or watched. */
+    private fun hidden(d: Decor, f: Node.File, job: JobProgress?): Boolean =
+        (d.hideWatched && f.key in d.watched) || (d.hideSaved && TreeBuilder.isSaved(d.saved[f.key]?.state, job))
 
     /**
      * Free-space preflight: bytes still to write for the whole queue (partials count only
@@ -259,8 +284,12 @@ class LibraryViewModel(
         combine(roots, _selected) { r, sel -> if (sel.isEmpty() || r == null) emptyList() else r.flatMap { TreeBuilder.filesUnder(it) }.filter { it.key in sel } }
             .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    /** Files the user can see now: every file, or only the matches while filtering. */
-    private fun shownFiles(): List<Node.File> = shown.value?.roots.orEmpty().flatMap { TreeBuilder.filesUnder(it) }
+    /** Files the user can see now: every file, or only the matches while filtering, less those the chips hide. */
+    private fun shownFiles(): List<Node.File> {
+        val d = decor.value
+        val jobsNow = queue.value.associate { "f${it.torrentId}:${it.fileId}" to JobProgress(it.bytesOnDisk, it.size, it.job, it.position) }
+        return shown.value?.roots.orEmpty().flatMap { TreeBuilder.filesUnder(it) }.filterNot { d.hiding && hidden(d, it, jobsNow[it.key]) }
+    }
 
     /**
      * Each queued file's progress, by tree key: bytes on disk from the database, live bytes for
@@ -278,7 +307,12 @@ class LibraryViewModel(
 
     /** Visible lines; null until the cache has loaded. Filtering shows everything expanded. */
     val rows: StateFlow<List<TreeRow>?> =
-        combine(shown, expanded, _selected, jobs) { s, e, m, j -> s?.let { TreeBuilder.flatten(it.roots, if (it.filtering) null else e, m, j) } }
+        combine(shown, expanded, _selected, jobs, decor) { s, e, m, j, d ->
+            s?.let {
+                val roots = if (d.hiding) TreeBuilder.prune(it.roots) { f -> !hidden(d, f, j[f.key]) } else it.roots
+                TreeBuilder.flatten(roots, if (it.filtering) null else e, m, j, d.saved, d.watched)
+            }
+        }
             .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /** "N matches" while filtering, else null. */
@@ -502,6 +536,21 @@ class LibraryViewModel(
 
     fun cancelQueueAdd() { _queueAsk.value = null }
 
+    /**
+     * Relink's "Download again" (D-063): queues the library file of a missing saved copy and forgets
+     * the stale record; the finished download records the new copy.
+     */
+    fun downloadAgain(r: app.softfog.tbdm.data.SavedFileEntity) {
+        viewModelScope.launch {
+            val f = repo.file(r.torrentId, r.fileId)?.takeIf { it.path == r.path } ?: repo.fileByPath(r.path)
+            if (f == null) { _messages.send("${r.path.substringAfterLast('/')} is no longer in your TorBox library"); return@launch }
+            repo.enqueue(listOf(QueueItemEntity(f.torrentId, f.fileId, 0, f.path, f.size)))
+            repo.forgetSaved(listOf(r))
+            if (!run.value.running) reconcileJobs(File(destination.value))
+            _messages.send("Queued ${f.shortName} to download again")
+        }
+    }
+
     /** The reorder dialog's Top / Bottom for a folder: its queued jobs move together, in their order. */
     fun moveGroup(node: Node, top: Boolean) {
         val keys = TreeBuilder.filesUnder(node).mapTo(HashSet()) { it.torrentId to it.fileId }
@@ -640,6 +689,8 @@ class LibraryViewModel(
                     }
                 }
                 if (ask.newDestination == null) repo.clearRule(ask.torrentId, ask.relPath) else repo.setRule(ask.torrentId, ask.relPath, ask.newDestination)
+                // A destination on a volume TBxDM hasn't seen yet: it becomes an endpoint, and its name is asked once (D-063).
+                ask.newDestination?.let { d -> app.softfog.tbdm.data.SavedPaths.locate(d, app.softfog.tbdm.storage.SafBackend.primaryRoot.path)?.let { repo.ensureVolumeEndpoint(it.volumeId) } }
                 val failures = ArrayList<String>()
                 var moved = 0
                 if (move) {
@@ -723,6 +774,8 @@ class LibraryViewModel(
             val message = try {
                 val result = repo.refresh(bypassCache) { pages, count -> _refresh.value = RefreshState.Running(pages, count) }
                 _keyRejected.value = false
+                // New library files may already be on disk (D-063); in the background, after the refresh.
+                if (!run.value.running) viewModelScope.launch { runCatching { saved.infer(destination.value) } }
                 result.summary
             } catch (e: TorBoxException.Unauthorized) {
                 _keyRejected.value = true
@@ -754,6 +807,8 @@ class LibraryViewModel(
                     if (!running && moving == null) {
                         reconcileJobs(File(dest))
                         _interrupted.value = scanInterrupted(File(dest))
+                        // Files already at their destination count as saved (D-063).
+                        runCatching { saved.infer(dest) }.onFailure { AppLog.e("Saved", it) { "Inference scan failed" } }
                     }
                 }
         }
@@ -787,10 +842,15 @@ class LibraryViewModel(
         // The saved destination, not the placeholder the state starts with.
         val dest = destinationFlow.first()
         val backup = withContext(Dispatchers.IO) {
-            if (repo.queueNow().isNotEmpty()) return@withContext null
+            // Offered when the queue is empty, or when saved and watched records are (D-063).
+            val emptyQueue = repo.queueNow().isEmpty()
+            val emptyMarks = repo.savedNow().isEmpty() && repo.watchedNow().isEmpty()
+            if (!emptyQueue && !emptyMarks) return@withContext null
             backupFile(dest).takeIf { it.isFile }?.let { runCatching { QueueBackup.decode(it.readText()) }.getOrNull() }
+                ?.let { b -> b.copy(jobs = if (emptyQueue) b.jobs else emptyList(), saved = if (emptyMarks) b.saved else emptyList(), watched = if (emptyMarks) b.watched else emptyList()) }
         }
-        if (backup != null && backup.jobs.isNotEmpty() && (backup.accountId == null || repo.accountId == null || backup.accountId == repo.accountId)) {
+        val hasAny = backup != null && (backup.jobs.isNotEmpty() || backup.saved.isNotEmpty() || backup.watched.isNotEmpty())
+        if (backup != null && hasAny && (backup.accountId == null || repo.accountId == null || backup.accountId == repo.accountId)) {
             _restore.value = backup
         }
         restoreChecked.value = true
@@ -803,8 +863,18 @@ class LibraryViewModel(
         viewModelScope.launch {
             backup.rules.forEach { repo.setRule(it.torrentId, it.relPath, it.destination) }
             repo.enqueue(backup.jobs.map { QueueItemEntity(it.torrentId, it.fileId, 0, it.path, it.size, it.state, it.reason) })
+            // Saved copies and Watched marks (D-063), merged: records already here stay.
+            repo.insertEndpoints(backup.endpoints.map { app.softfog.tbdm.data.EndpointEntity(it.id, it.name, it.volumeId, named = true, createdAt = it.createdAt) })
+            repo.addSavedIfAbsent(backup.saved.map { app.softfog.tbdm.data.SavedFileEntity(it.endpointId, it.relPath, it.torrentKey, it.path, it.torrentId, it.fileId, it.size, it.finishedAt, it.source) })
+            repo.addWatched(backup.watched.map { app.softfog.tbdm.data.WatchedEntity(it.torrentKey, it.path, it.markedAt) })
             reconcileJobs(File(destination.value))
-            _messages.send("Restored ${backup.jobs.size} job(s)")
+            _messages.send(
+                listOfNotNull(
+                    backup.jobs.size.takeIf { it > 0 }?.let { "$it job(s)" },
+                    backup.saved.size.takeIf { it > 0 }?.let { "$it saved record(s)" },
+                    backup.watched.size.takeIf { it > 0 }?.let { "$it watched mark(s)" },
+                ).joinToString(", ", prefix = "Restored "),
+            )
         }
     }
 
@@ -819,8 +889,9 @@ class LibraryViewModel(
     private suspend fun backupQueue() {
         restoreChecked.first { it }
         var sawJobs = false
-        combine(repo.queue, repo.rules) { q, rules -> q to rules }.debounce(BACKUP_DEBOUNCE_MS).collectLatest { (q, rules) ->
-            if (q.isNotEmpty()) sawJobs = true
+        combine(repo.queue, repo.rules, repo.endpoints, repo.saved, repo.watched) { q, rules, eps, sv, w -> Marks(q, rules, eps, sv, w) }
+            .debounce(BACKUP_DEBOUNCE_MS).collectLatest { (q, rules, eps, sv, w) ->
+            if (q.isNotEmpty() || sv.isNotEmpty() || w.isNotEmpty()) sawJobs = true
             if (!sawJobs || _restore.value != null) return@collectLatest
             val file = backupFile()
             val backup = QueueBackup(
@@ -828,6 +899,9 @@ class LibraryViewModel(
                 writtenAt = Instant.now().truncatedTo(ChronoUnit.SECONDS).toString(),
                 jobs = q.map { QueueBackup.Job(it.torrentId, it.fileId, it.path, it.size, it.state, it.reason) },
                 rules = rules.map { QueueBackup.Rule(it.torrentId, it.relPath, it.destination) },
+                endpoints = eps.map { QueueBackup.Endpoint(it.id, it.name, it.volumeId, it.createdAt) },
+                saved = sv.map { QueueBackup.Saved(it.endpointId, it.relPath, it.torrentKey, it.path, it.torrentId, it.fileId, it.size, it.finishedAt, it.source) },
+                watched = w.map { QueueBackup.Watched(it.torrentKey, it.path, it.markedAt) },
             )
             withContext(Dispatchers.IO) {
                 runCatching {
@@ -906,6 +980,15 @@ class LibraryViewModel(
         AppLog.i("Report") { text.replace("\n", " | ") }
         return text
     }
+
+    /** What the backup file holds, from the database. */
+    private data class Marks(
+        val q: List<QueueItemEntity>,
+        val rules: List<DestinationRuleEntity>,
+        val eps: List<app.softfog.tbdm.data.EndpointEntity>,
+        val sv: List<app.softfog.tbdm.data.SavedFileEntity>,
+        val w: List<app.softfog.tbdm.data.WatchedEntity>,
+    )
 
     private companion object {
         const val BACKUP_DEBOUNCE_MS = 3_000L

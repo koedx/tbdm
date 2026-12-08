@@ -1,6 +1,6 @@
 # tbdm (TBxDM) — spec index
 
-Spec version: 0.3.1 · Revision date: 2026-12-07
+Spec version: 0.3.2 · Revision date: 2026-12-08
 
 The app tracks `APP_VERSION` (semantic) and `REVISION_DATE` (ISO date) as two separate constants and shows both together in the HUD. The line above is the spec's own version, not the app's.
 
@@ -24,6 +24,7 @@ TBxDM is the Android successor to tbx (fish function + Python Textual TUI). It b
 | `12-updates.md` | In-app updater, About and changelog from softfog core: what tbdm configures |
 | `13-diagnostics.md` | The app's own log, verbosity, Diagnostics screen, Start button tools |
 | `15-history.md` | History view: dashboard (period, totals, bytes per day) and the log with Year › Month › Week groups |
+| `16-saved.md` | Saved view: storage endpoints, saved vs visible, relink, Watched, Hide saved / Hide watched chips |
 | `14-ui-conventions.md` | Standard icon, placement and feedback patterns used on every screen |
 | `decisions.md` | Append-only dated decision log |
 | `status.md` | UNVERIFIED claims and open questions |
