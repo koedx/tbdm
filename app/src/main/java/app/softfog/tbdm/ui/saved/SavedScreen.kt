@@ -216,7 +216,7 @@ fun SavedScreen(vm: LibraryViewModel, destination: String, onNavigate: (Dest) ->
                     when {
                         e.volumeId == null -> "Another device. TBxDM never sees its files, so they always show as away."
                         else -> "Storage volume ${e.volumeId} · ${placeKind(e, mounted.keys)}" +
-                            (mounted[e.volumeId]?.root?.let { " at ${it.path}" } ?: ""),
+                            (mounted[e.volumeId]?.root?.let { " at ${it.path}" } ?: "")
                     },
                 )
             },
