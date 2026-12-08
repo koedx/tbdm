@@ -5,12 +5,13 @@ import kotlinx.serialization.json.Json
 
 /**
  * `.tbdm-queue-<account>.json` in the default destination (D-032, D-039): the whole job list,
- * destination rules, and (since version 3, D-063) storage endpoints, saved copies and Watched marks,
+ * destination rules, (since version 3, D-063) storage endpoints, saved copies and Watched marks, and
+ * (since version 4, D-065) sorting folders,
  * so they survive an uninstall or cleared app data. Written atomically after changes.
  */
 @Serializable
 data class QueueBackup(
-    val version: Int = 3,
+    val version: Int = 4,
     val accountId: Long? = null,
     /** UTC, ISO-8601 with Z. */
     val writtenAt: String,
@@ -21,7 +22,12 @@ data class QueueBackup(
     val endpoints: List<Endpoint> = emptyList(),
     val saved: List<Saved> = emptyList(),
     val watched: List<Watched> = emptyList(),
+    /** Torrents' sorting folders (D-065); added in version 4. */
+    val categories: List<Category> = emptyList(),
 ) {
+    @Serializable
+    data class Category(val torrentKey: String, val category: String, val source: String, val setAt: String)
+
     @Serializable
     data class Endpoint(val id: String, val name: String, val volumeId: String? = null, val createdAt: String)
 

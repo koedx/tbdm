@@ -220,7 +220,7 @@ fun RemoveJobsDialog(vm: LibraryViewModel) {
     )
 }
 
-/** Asks what to do with files already started or finished when a destination changes (D-034). */
+/** Asks what to do with files already started or finished when a destination (D-034) or sorting folder (D-065) changes. */
 @Composable
 fun DestinationAskDialog(vm: LibraryViewModel) {
     val ask by vm.destAsk.collectAsStateWithLifecycle()
@@ -231,7 +231,7 @@ fun DestinationAskDialog(vm: LibraryViewModel) {
         title = { Text("Move ${a.moves.size} started or finished file(s)?") },
         text = {
             Text(
-                "${a.label} now goes to ${a.newDestination ?: "its inherited folder"}. ${a.moves.size} file(s) (${formatBytes(bytes)}) " +
+                "${a.label} now goes to ${if (a.category != null) a.target else a.newDestination ?: "its inherited folder"}. ${a.moves.size} file(s) (${formatBytes(bytes)}) " +
                     "are already started or finished at the old place.\n\n" +
                     "Move them: they are copied to the new place, checked, and then removed from the old one. A running download is paused first.\n\n" +
                     "Leave them: they stay where they are and download again, from zero, at the new place.",

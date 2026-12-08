@@ -137,15 +137,24 @@ class SavedController(
         val keys = repo.torrentKeys()
         val have = repo.savedNow().mapTo(HashSet()) { SavedPaths.fileKey(it.torrentKey, it.path) }
         val resolve = repo.resolver(defaultDestination)
+        val decided = repo.categoriesNow().mapTo(HashSet()) { it.torrentKey }
+        val keep = HashSet<String>()
         var found = 0
         for (f in repo.filesNow()) {
             val tk = keys[f.torrentId] ?: continue
             if (SavedPaths.fileKey(tk, f.path) in have) continue
-            val target = File(resolve(QueueItemEntity(f.torrentId, f.fileId, 0, f.path, f.size)).destination, f.path)
+            val r = resolve(QueueItemEntity(f.torrentId, f.fileId, 0, f.path, f.size))
+            var target = File(r.destination, f.path)
+            // A torrent not sorted yet whose file is already in the unsorted place (D-065): it stays there.
+            if (!target.isFile && tk !in decided && r.category.folder != null) {
+                val unsorted = File(r.base, f.path)
+                if (unsorted.isFile && unsorted.length() == f.size) { target = unsorted; keep += tk }
+            }
             if (!target.isFile || target.length() != f.size) continue
             if (Sidecar.fileFor(target).exists() || Sidecar.tmpFor(target).exists()) continue
             if (repo.recordSaved(f.torrentId, f.fileId, f.path, f.size, target, "found", tk) != null) found++
         }
+        repo.keepUnsorted(keep)
         if (found > 0) AppLog.i("Saved") { "Found $found saved file(s) at their destinations" }
     }
 

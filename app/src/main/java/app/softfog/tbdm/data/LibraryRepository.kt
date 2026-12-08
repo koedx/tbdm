@@ -6,6 +6,8 @@ import app.softfog.tbdm.api.TorrentDto
 import app.softfog.tbdm.api.parseTorBoxTime
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.withLock
 import app.softfog.tbdm.storage.Volumes
 import okhttp3.OkHttpClient
 import java.time.Instant
@@ -66,11 +68,103 @@ class LibraryRepository(
 
     val rules: Flow<List<DestinationRuleEntity>> = dao.destinationRules()
     suspend fun rulesNow(): List<DestinationRuleEntity> = dao.rulesNow()
-    /** The destination of each queue item under the current rules, for [defaultDestination] (D-034). */
-    suspend fun resolver(defaultDestination: String, rules: List<DestinationRuleEntity>? = null): (QueueItemEntity) -> Resolved {
+    /**
+     * The destination of each queue item under the current rules, for [defaultDestination] (D-034),
+     * with its torrent's sorting folder (D-065). [categories] replaces the stored ones, to see where
+     * files would go after a change.
+     */
+    suspend fun resolver(
+        defaultDestination: String,
+        rules: List<DestinationRuleEntity>? = null,
+        categories: Map<String, Category>? = null,
+    ): suspend (QueueItemEntity) -> Resolved {
+        seedCategories(defaultDestination)
         val index = RuleIndex(rules ?: dao.rulesNow())
         val names = dao.torrentNames().associate { it.id to it.name }
-        return { item -> index.resolve(item.torrentId, TreePaths.of(names[item.torrentId] ?: "", item.path), defaultDestination) }
+        val keys = torrentKeys()
+        val stored = categories ?: storedCategories()
+        val auto = autoSortNow()
+        val memo = HashMap<Long, Category>()
+        return { item ->
+            val category = memo.getOrPut(item.torrentId) {
+                stored[keys[item.torrentId] ?: "id:${item.torrentId}"] ?: if (auto) detect(item.torrentId) else Category.None
+            }
+            index.resolve(item.torrentId, TreePaths.of(names[item.torrentId] ?: "", item.path), defaultDestination).copy(category = category)
+        }
+    }
+
+    // ---- auto-sorting (D-065, spec 17-auto-sorting.md) ----
+
+    val categories: Flow<List<TorrentCategoryEntity>> = dao.categories()
+    val autoSort: Flow<Boolean> = dao.meta(LibraryDao.META_AUTO_SORT).map { it != "0" }
+
+    suspend fun autoSortNow(): Boolean = dao.metaNow(LibraryDao.META_AUTO_SORT) != "0"
+    suspend fun setAutoSort(on: Boolean) = dao.putMeta(MetaEntity(LibraryDao.META_AUTO_SORT, if (on) "1" else "0"))
+
+    private suspend fun storedCategories(): Map<String, Category> =
+        dao.categoriesNow().mapNotNull { r -> Category.of(r.category)?.let { r.torrentKey to it } }.toMap()
+
+    /** What the rules make of a torrent's files as TorBox lists them. */
+    suspend fun detect(torrentId: Long): Category =
+        Categorizer.classify(dao.filesOf(torrentId).map { Categorizer.Entry(it.path, it.size) })
+
+    /** A torrent's stored category, if any, and the one the rules detect. */
+    suspend fun categoryInfo(torrentId: Long): Pair<TorrentCategoryEntity?, Category> {
+        val key = torrentKeys()[torrentId] ?: "id:$torrentId"
+        return dao.categoriesNow().firstOrNull { it.torrentKey == key } to detect(torrentId)
+    }
+
+    /**
+     * Decides a torrent's category for good, right before its first file downloads: from then on
+     * its files stay where they are, whatever the setting or the rules later say.
+     */
+    suspend fun freezeCategory(torrentId: Long, defaultDestination: String) {
+        seedCategories(defaultDestination)
+        val key = torrentKeys()[torrentId] ?: "id:$torrentId"
+        if (dao.categoriesNow().any { it.torrentKey == key }) return
+        val c = if (autoSortNow()) detect(torrentId) else Category.None
+        dao.addCategoriesIfAbsent(listOf(TorrentCategoryEntity(key, c.name, SOURCE_AUTO, nowUtc())))
+    }
+
+    suspend fun setCategory(torrentId: Long, category: Category) {
+        val key = torrentKeys()[torrentId] ?: "id:$torrentId"
+        dao.putCategories(listOf(TorrentCategoryEntity(key, category.name, SOURCE_USER, nowUtc())))
+    }
+
+    suspend fun putCategories(rows: List<TorrentCategoryEntity>) = dao.putCategories(rows)
+    suspend fun categoriesNow(): List<TorrentCategoryEntity> = dao.categoriesNow()
+
+    /** Keeps the given torrents unsorted where they have no category yet (files from before auto-sorting). */
+    suspend fun keepUnsorted(torrentKeys: Collection<String>) {
+        if (torrentKeys.isEmpty()) return
+        val at = nowUtc()
+        dao.addCategoriesIfAbsent(torrentKeys.distinct().map { TorrentCategoryEntity(it, Category.None.name, SOURCE_KEPT, at) })
+    }
+
+    private val seedLock = kotlinx.coroutines.sync.Mutex()
+
+    /**
+     * Once per library (the first start with auto-sorting): torrents that already have files on
+     * disk, saved records or downloads in the journal stay unsorted, so nothing moves and no
+     * partial file starts again from zero.
+     */
+    private suspend fun seedCategories(defaultDestination: String) = seedLock.withLock {
+        if (dao.metaNow(LibraryDao.META_CATEGORIES_SEEDED) != null) return@withLock
+        val keys = torrentKeys()
+        val index = RuleIndex(dao.rulesNow())
+        val names = dao.torrentNames().associate { it.id to it.name }
+        val kept = HashSet<String>()
+        for (item in dao.queueNow()) {
+            val started = item.job == JobState.Completed || item.bytesOnDisk > 0 || run {
+                val target = java.io.File(index.resolve(item.torrentId, TreePaths.of(names[item.torrentId] ?: "", item.path), defaultDestination).base, item.path)
+                target.exists() || app.softfog.tbdm.download.Sidecar.fileFor(target).exists()
+            }
+            if (started) kept += keys[item.torrentId] ?: "id:${item.torrentId}"
+        }
+        dao.savedNow().mapTo(kept) { it.torrentKey }
+        dao.journalTorrentIds().mapTo(kept) { keys[it] ?: "id:$it" }
+        keepUnsorted(kept)
+        dao.putMeta(MetaEntity(LibraryDao.META_CATEGORIES_SEEDED, nowUtc()))
     }
 
     /** The tree path of each file, by torrent name, for rules set on nodes. */
@@ -163,6 +257,12 @@ class LibraryRepository(
 
     /** The database stays open: it is shared with the download service (see [LibraryDb.open]). */
     fun close() = Unit
+
+    companion object {
+        const val SOURCE_AUTO = "auto"
+        const val SOURCE_USER = "user"
+        const val SOURCE_KEPT = "kept"
+    }
 
     private fun nowUtc(): String = Instant.now().truncatedTo(ChronoUnit.SECONDS).toString()
 

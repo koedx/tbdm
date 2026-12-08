@@ -79,7 +79,7 @@ data class Preflight(val need: Long, val free: Long?, val where: String = "", va
 }
 
 /** Interrupted downloads found on disk: [items] can be queued, [unknown] aren't in this library. */
-data class Interrupted(val items: List<QueueItemEntity> = emptyList(), val unknown: Int = 0)
+data class Interrupted(val items: List<QueueItemEntity> = emptyList(), val unknown: Int = 0, val keepUnsorted: Set<String> = emptySet())
 
 /** A move in progress (D-034): file [index] of [count], [done] of [total] bytes. */
 data class MoveState(val index: Int, val count: Int, val name: String, val done: Long, val total: Long)
@@ -91,7 +91,21 @@ data class PlannedMove(val item: QueueItemEntity, val from: File, val to: File)
  * A destination change waiting for the user's choice because [moves] files are already started or
  * finished at the old place: move them too, or leave them (they then download again at the new place).
  */
-data class DestAsk(val torrentId: Long, val relPath: String, val label: String, val newDestination: String?, val moves: List<PlannedMove>)
+data class DestAsk(
+    val torrentId: Long,
+    val relPath: String,
+    val label: String,
+    val newDestination: String?,
+    val moves: List<PlannedMove>,
+    /** Set when this is a change of the torrent's sorting folder (D-065), not of a destination rule. */
+    val category: app.softfog.tbdm.data.Category? = null,
+) {
+    /** Where the files go, in words, for the messages. */
+    val target: String get() = when {
+        category != null -> category.folder?.let { "the $it folder" } ?: "no sorting folder"
+        else -> newDestination ?: "the inherited folder"
+    }
+}
 
 /** A removal waiting for the user's OK (D-033): how many jobs, how many partly or fully downloaded. */
 data class RemoveAsk(val keys: Set<Pair<Long, Long>>, val partial: Int, val completed: Int, val title: String)
@@ -127,6 +141,26 @@ class LibraryViewModel(
     /** Destination rules, for the info panel (D-034). */
     val rules: StateFlow<List<DestinationRuleEntity>> =
         repo.rules.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** Auto-sorting into Shows, Movies, Audiobooks and Other (D-065); on unless turned off. */
+    val autoSort: StateFlow<Boolean> = repo.autoSort.stateIn(viewModelScope, SharingStarted.Eagerly, true)
+
+    /** Stored sorting folders by torrent key (D-065), for the info pane. */
+    val categories: StateFlow<List<app.softfog.tbdm.data.TorrentCategoryEntity>> =
+        repo.categories.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun setAutoSort(on: Boolean) {
+        viewModelScope.launch {
+            repo.setAutoSort(on)
+            _messages.send(
+                if (on) "Auto-sorting on: torrents not started yet go into Shows, Movies, Audiobooks or Other"
+                else "Auto-sorting off: torrents not started yet go straight into their destination. Started ones stay where they are.",
+            )
+        }
+    }
+
+    /** A torrent's stored sorting folder, if any, and the one the rules detect (D-065). */
+    suspend fun categoryInfo(torrentId: Long) = repo.categoryInfo(torrentId)
 
     /** Download folder (spec 09-storage.md). */
     val destination: StateFlow<String> =
@@ -661,6 +695,30 @@ class LibraryViewModel(
         }
     }
 
+    /**
+     * Sets a torrent's sorting folder (D-065). The user's choice is kept for good. If files of the
+     * torrent are already started or finished elsewhere, asks first whether to move them.
+     */
+    fun chooseCategory(torrentId: Long, label: String, category: app.softfog.tbdm.data.Category) {
+        viewModelScope.launch {
+            val keys = repo.torrentKeys()
+            val key = keys[torrentId] ?: "id:$torrentId"
+            val stored = repo.categoriesNow().mapNotNull { r -> app.softfog.tbdm.data.Category.of(r.category)?.let { r.torrentKey to it } }.toMap()
+            val before = repo.resolver(destination.value)
+            val next = repo.resolver(destination.value, categories = stored + (key to category))
+            val moves = withContext(Dispatchers.IO) {
+                repo.queueNow().filter { it.torrentId == torrentId }.mapNotNull { item ->
+                    val from = before(item).destination
+                    val to = next(item).destination
+                    if (from == to || !(item.job == JobState.Completed || item.bytesOnDisk > 0)) null
+                    else PlannedMove(item, File(from, item.path), File(to, item.path))
+                }
+            }
+            val ask = DestAsk(torrentId, "", label, null, moves, category)
+            if (moves.isEmpty()) applyDestination(ask, move = false) else _destAsk.value = ask
+        }
+    }
+
     private fun inside(node: Node, treePath: String) = when (node) {
         is Node.Torrent -> true
         is Node.Folder -> treePath.startsWith(node.path + "/")
@@ -691,7 +749,11 @@ class LibraryViewModel(
                         return@launch
                     }
                 }
-                if (ask.newDestination == null) repo.clearRule(ask.torrentId, ask.relPath) else repo.setRule(ask.torrentId, ask.relPath, ask.newDestination)
+                when {
+                    ask.category != null -> repo.setCategory(ask.torrentId, ask.category)
+                    ask.newDestination == null -> repo.clearRule(ask.torrentId, ask.relPath)
+                    else -> repo.setRule(ask.torrentId, ask.relPath, ask.newDestination)
+                }
                 // A destination on a volume TBxDM hasn't seen yet: it becomes an endpoint, and its name is asked once (D-063).
                 ask.newDestination?.let { d -> app.softfog.tbdm.data.SavedPaths.locate(d, app.softfog.tbdm.storage.SafBackend.primaryRoot.path)?.let { repo.ensureVolumeEndpoint(it.volumeId) } }
                 val failures = ArrayList<String>()
@@ -711,9 +773,10 @@ class LibraryViewModel(
                 reconcileJobs(File(destination.value))
                 _messages.send(
                     when {
+                        ask.category != null && ask.moves.isEmpty() -> "${ask.label}: sorted into ${ask.target}"
                         ask.moves.isEmpty() -> if (ask.newDestination == null) "${ask.label}: destination reset to inherited" else "${ask.label}: files go to ${ask.newDestination}"
-                        !move -> "${ask.label}: new files go to ${ask.newDestination ?: "the inherited folder"}; ${ask.moves.size} started or finished file(s) stay where they are and download again there"
-                        failures.isEmpty() -> "Moved $moved file(s) to ${ask.newDestination ?: "the inherited folder"}"
+                        !move -> "${ask.label}: new files go to ${ask.target}; ${ask.moves.size} started or finished file(s) stay where they are and download again there"
+                        failures.isEmpty() -> "Moved $moved file(s) to ${ask.target}"
                         else -> "Moved $moved file(s); ${failures.size} failed: ${failures.first()}"
                     },
                 )
@@ -805,7 +868,8 @@ class LibraryViewModel(
 
     init {
         viewModelScope.launch {
-            combine(destination, run.map { it.running }.distinctUntilChanged(), repo.rules, _moveState) { d, r, _, m -> Triple(d, r, m) }
+            val placement = combine(repo.rules, repo.categories, repo.autoSort) { r, c, a -> Triple(r, c, a) }
+            combine(destination, run.map { it.running }.distinctUntilChanged(), placement, _moveState) { d, r, _, m -> Triple(d, r, m) }
                 .collectLatest { (dest, running, moving) ->
                     if (!running && moving == null) {
                         reconcileJobs(File(dest))
@@ -892,6 +956,13 @@ class LibraryViewModel(
             repo.insertEndpoints(backup.endpoints.map { app.softfog.tbdm.data.EndpointEntity(it.id, it.name, it.volumeId, named = true, createdAt = it.createdAt) })
             repo.addSavedIfAbsent(backup.saved.map { app.softfog.tbdm.data.SavedFileEntity(it.endpointId, it.relPath, it.torrentKey, it.path, it.torrentId, it.fileId, it.size, it.finishedAt, it.source) })
             repo.addWatched(backup.watched.map { app.softfog.tbdm.data.WatchedEntity(it.torrentKey, it.path, it.markedAt) })
+            // Sorting folders (D-065). A backup from before auto-sorting keeps its torrents' files unsorted.
+            val keys = repo.torrentKeys()
+            if (backup.version >= 4) {
+                repo.putCategories(backup.categories.map { app.softfog.tbdm.data.TorrentCategoryEntity(it.torrentKey, it.category, it.source, it.setAt) })
+            } else {
+                repo.keepUnsorted(backup.jobs.map { keys[it.torrentId] ?: "id:${it.torrentId}" } + backup.saved.map { it.torrentKey })
+            }
             reconcileJobs(File(destination.value))
             _messages.send(
                 listOfNotNull(
@@ -914,8 +985,9 @@ class LibraryViewModel(
     private suspend fun backupQueue() {
         restoreChecked.first { it }
         var sawJobs = false
-        combine(repo.queue, repo.rules, repo.endpoints, repo.saved, repo.watched) { q, rules, eps, sv, w -> Marks(q, rules, eps, sv, w) }
-            .debounce(BACKUP_DEBOUNCE_MS).collectLatest { (q, rules, eps, sv, w) ->
+        val records = combine(repo.saved, repo.watched, repo.categories) { sv, w, c -> Triple(sv, w, c) }
+        combine(repo.queue, repo.rules, repo.endpoints, records) { q, rules, eps, (sv, w, c) -> Marks(q, rules, eps, sv, w, c) }
+            .debounce(BACKUP_DEBOUNCE_MS).collectLatest { (q, rules, eps, sv, w, cats) ->
             if (q.isNotEmpty() || sv.isNotEmpty() || w.isNotEmpty()) sawJobs = true
             if (!sawJobs || _restore.value != null) return@collectLatest
             val file = backupFile()
@@ -927,6 +999,7 @@ class LibraryViewModel(
                 endpoints = eps.map { QueueBackup.Endpoint(it.id, it.name, it.volumeId, it.createdAt) },
                 saved = sv.map { QueueBackup.Saved(it.endpointId, it.relPath, it.torrentKey, it.path, it.torrentId, it.fileId, it.size, it.finishedAt, it.source) },
                 watched = w.map { QueueBackup.Watched(it.torrentKey, it.path, it.markedAt) },
+                categories = cats.map { QueueBackup.Category(it.torrentKey, it.category, it.source, it.setAt) },
             )
             withContext(Dispatchers.IO) {
                 runCatching {
@@ -946,6 +1019,11 @@ class LibraryViewModel(
         val queued = repo.queueNow().mapTo(HashSet()) { it.torrentId to it.fileId }
         val found = ArrayList<QueueItemEntity>()
         var unknown = 0
+        // A partial file of a torrent not sorted yet, found in the unsorted place, keeps it there (D-065).
+        val resolve = repo.resolver(dest.path)
+        val keys = repo.torrentKeys()
+        val decided = repo.categoriesNow().mapTo(HashSet()) { it.torrentKey }
+        val keep = HashSet<String>()
         roots.asSequence().flatMap { it.walkTopDown() }.filter { it.isFile && it.name.endsWith(Sidecar.SUFFIX) }.forEach { f ->
             val sc = Sidecar.read(f)
             if (sc == null) { unknown++; return@forEach }
@@ -954,16 +1032,24 @@ class LibraryViewModel(
             val entity = repo.file(sc.torrentId, sc.fileId)?.takeIf { it.path == sc.path } ?: repo.fileByPath(sc.path)
             if (entity == null) { unknown++; return@forEach }
             val key = entity.torrentId to entity.fileId
-            if (key !in queued) found += QueueItemEntity(entity.torrentId, entity.fileId, 0, entity.path, entity.size)
+            if (key !in queued) {
+                val item = QueueItemEntity(entity.torrentId, entity.fileId, 0, entity.path, entity.size)
+                found += item
+                val tk = keys[entity.torrentId] ?: "id:${entity.torrentId}"
+                val r = resolve(item)
+                if (tk !in decided && r.category.folder != null && Sidecar.fileFor(File(r.base, entity.path)).path == f.path) keep += tk
+            }
         }
-        Interrupted(found.distinctBy { it.torrentId to it.fileId }, unknown)
+        Interrupted(found.distinctBy { it.torrentId to it.fileId }, unknown, keep)
     }
 
     /** Appends every interrupted file to the end of the queue. */
     fun queueInterrupted() {
         val items = _interrupted.value.items
         if (items.isEmpty()) return
+        val keep = _interrupted.value.keepUnsorted
         viewModelScope.launch {
+            repo.keepUnsorted(keep)
             repo.enqueue(items)
             if (!run.value.running) reconcileJobs(File(destination.value))
             _interrupted.value = Interrupted(emptyList(), _interrupted.value.unknown)
@@ -1013,6 +1099,7 @@ class LibraryViewModel(
         val eps: List<app.softfog.tbdm.data.EndpointEntity>,
         val sv: List<app.softfog.tbdm.data.SavedFileEntity>,
         val w: List<app.softfog.tbdm.data.WatchedEntity>,
+        val cats: List<app.softfog.tbdm.data.TorrentCategoryEntity>,
     )
 
     private companion object {

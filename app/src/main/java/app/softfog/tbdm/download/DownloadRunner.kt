@@ -75,6 +75,8 @@ class DownloadRunner(private val downloader: FileDownloader) {
                 attempted += key
                 val index = attempted.size
                 val count = index + queue.count { (it.torrentId to it.fileId) !in attempted }
+                // The torrent's sorting folder is decided for good before its first file (D-065).
+                runCatching { repo.freezeCategory(item.torrentId, destination.path) }.onFailure { e -> AppLog.e("Run", e) { "Couldn't store the torrent's category" } }
                 val where = repo.resolver(destination.path)(item).destination
                 val target = File(where, item.path)
                 curTarget = target

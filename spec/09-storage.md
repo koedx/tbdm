@@ -26,6 +26,7 @@
 ## Destination
 - Default destination `/storage/emulated/0/Download/torbox` (Termux's `~/storage/downloads/torbox`). It can be changed in the UI and is shown in the footer.
 - Destination rules (D-034, D-047): a rule on a torrent, a folder or a file; the most specific wins (file, nearest folder, torrent, default). A rule on a torrent or folder covers everything below it, so a whole season goes to the SD card with one rule. The path below the destination still mirrors TorBox (torrent folder / sub-folders / file).
+  - With auto-sorting (D-065, `17-auto-sorting.md`), a sorting folder (`Shows/`, `Movies/`, `Audiobooks/`, `Other/`) goes between the destination and the torrent folder.
   - Rules are stored in `destination_rule`, keyed by torrent id and the node's tree path (`""` = the whole torrent), and are read before each file, so a change applies from the next file of a running download.
   - Set from the info panel's "Saves to:" field. "Choose folder…" opens Android's folder picker; the folder becomes a path and the grant is kept (which is also what lets Android 10 write an SD card). "Use inherited" removes the rule on that node.
   - Free space is checked per storage volume (internal, each card) against what the files going there still need.
