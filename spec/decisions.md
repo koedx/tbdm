@@ -321,3 +321,8 @@ Supersedes: the Saved placeholder (D-055); "saved" meaning a Completed job in th
 What: A finished file that is missing from its destination stays Completed with a reason and is never downloaded again on its own. It shows `!` (Transfers → Completed, Library, Saved), its saved record is created if missing, and Relink offers Moved to… / Find it…, a place this device can't see (another device, a card that is out, or a new device named on the spot), Download again (which re-queues the same job), or Forget. The reason clears when the file is found again or a copy is here or away elsewhere. Jobs 0.5.8 had set to download again for this reason go back to Completed.
 Why: User report (2026-12-08): a completed file deleted outside the app reappeared in Active with a warning that it would download again. A missing finished file is most likely a user's own move or delete, so the default must not spend data and storage on it; relinking or recording where it went is what the user wants.
 Supersedes: D-033's "missing finished file needs attention and downloads again on the next start unless removed".
+
+## D-065 · 2026-12-08
+What: tbdm stays current with SoftFog Core: the submodule follows softfog's `release` branch (`branch = release` in `.gitmodules`) and Dependabot's `gitsubmodule` updates (daily, no cooldown) open a PR for each new core version, merged by hand with a CHANGELOG line. No code change.
+Why: amvc had fallen three core versions behind (found 2026-12-08); the user accepted the same setup for every app (softfog D-010, workflow W-018).
+Supersedes: nothing.
