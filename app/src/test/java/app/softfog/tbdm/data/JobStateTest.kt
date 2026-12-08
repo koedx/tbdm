@@ -27,11 +27,17 @@ class JobStateTest {
         assertEquals(JobUpdate(JobState.NeedsAttention, "why", 500), reconcile(JobState.NeedsAttention, "why", 400, size, disk(true, 500, sidecar = true), "p"))
     }
 
-    @Test fun `missing finished file needs attention and says so`() {
+    @Test fun `missing finished file stays completed, is never downloaded again on its own, and says so`() {
         val u = reconcile(JobState.Completed, null, size, size, disk(false), "/x/p")!!
-        assertEquals(JobState.NeedsAttention, u.state)
-        assertTrue(u.reason!!.contains("missing from /x/p"))
-        assertEquals(0L, u.bytes)
+        assertEquals(JobState.Completed, u.state)
+        assertTrue(u.reason!!.contains("Not at /x/p"))
+        assertEquals(size, u.bytes)
+        assertTrue(!u.state.pending)
+        // A job 0.5.8 had set to download again goes back to Completed.
+        val old = reconcile(JobState.NeedsAttention, "The finished file is missing from /x/p; it downloads again on the next start unless you remove it", 0, size, disk(false), "/x/p")!!
+        assertEquals(JobUpdate(JobState.Completed, missingReason("/x/p"), size), old)
+        // Found again (relinked back or restored): the reason goes.
+        assertEquals(JobUpdate(JobState.Completed, null, size), reconcile(JobState.Completed, u.reason, size, size, disk(true, size), "/x/p"))
     }
 
     @Test fun `foreign file of another size is flagged`() {

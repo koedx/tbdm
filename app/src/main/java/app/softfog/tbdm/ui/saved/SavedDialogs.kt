@@ -153,6 +153,19 @@ private fun RelinkSheet(ctl: SavedController, r: SavedFileEntity, onDownloadAgai
                 SheetRow(R.drawable.ic_offline_pin, e.name) { ctl.relinkTo(r, e) }
             }
             SheetRow(R.drawable.ic_folder_open, "Find it… (choose a folder)") { pick.launch(null) }
+            // Moved somewhere this device can't see (D-064): another device, or a card that is out.
+            val away = endpoints.filter { it.volumeId == null || it.volumeId !in mounted }
+            Text("Saved somewhere this device can't see", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
+            away.forEach { e -> SheetRow(R.drawable.ic_cloud_off, "${e.name} (${placeKind(e, mounted.keys)})") { ctl.markElsewhere(r, e) } }
+            var naming by remember { mutableStateOf(false) }
+            SheetRow(R.drawable.ic_cloud_off, "Another device… (name it)") { naming = true }
+            if (naming) NameDialog(
+                title = "Saved on another device",
+                text = "Name the tablet, phone or computer that has this file. TBxDM remembers it for other files too.",
+                initial = "",
+                onSave = { naming = false; ctl.addDeviceAndMark(r, it) },
+                onDismiss = { naming = false },
+            )
             HorizontalDivider(Modifier.padding(vertical = 4.dp))
             onDownloadAgain?.let { d -> SheetRow(R.drawable.ic_playlist_add, "Download again (add to the queue)") { ctl.closeRelink(); d(r) } }
             SheetRow(R.drawable.ic_close, "Forget (keeps any file, drops the record)") { ctl.closeRelink(); ctl.forget(listOf(r)) }

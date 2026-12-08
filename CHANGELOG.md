@@ -8,6 +8,7 @@ starts with its highlights; changes land in Unreleased with the commit that make
 ## [Unreleased]
 
 ### Highlights
+- A finished file you moved or deleted outside TBxDM is no longer downloaded again on its own: it stays completed with ! so you can relink it, say where it is (another device, a card that's out) or download it again
 - Saved: see where every offline copy is, on this device, on each SD card and on other devices; a card that's out never makes files look lost
 - A saved file that went missing shows ! and can be relinked (Moved to…, Find it…), downloaded again or forgotten; its torrent's other missing files can follow in one go
 - Hide saved and Hide watched chips in the Library leave exactly the next things to fetch
@@ -33,6 +34,8 @@ starts with its highlights; changes land in Unreleased with the commit that make
 - Delta savings on the update card ("full APK 9.4 MiB · this update ≈ 1.3 MiB (86% less)"), during the download and in the "updated" notification.
 
 ### Changed
+- A missing finished file stays in Completed with "Not at … any more" and a ! that opens Relink; jobs 0.5.8 had queued again for this go back to Completed (D-064).
+- Relink can also record a copy as saved on another device or a card that's out, and name a new device there.
 - Database schema 5 (storage places, saved copies, watched marks; automatic migration). The queue backup file also keeps them.
 - The offline badge now means a recorded saved copy, with a small cloud-off mark when it's on a card that's out or another device.
 - History view: period chips, totals, bytes per day, and the log grouped by year, month and week (D-062).
