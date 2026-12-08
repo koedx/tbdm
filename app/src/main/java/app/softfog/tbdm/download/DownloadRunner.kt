@@ -87,6 +87,10 @@ class DownloadRunner(private val downloader: FileDownloader) {
                 AppLog.i("Run") { "File $index/$count result: ${result::class.simpleName} ${result.message}" }
                 if (result is FileResult.Done || result is FileResult.AlreadyComplete) {
                     repo.setJob(item.torrentId, item.fileId, JobState.Completed, bytes = item.size)
+                    // The finished copy is saved on the endpoint of its volume (D-063).
+                    runCatching {
+                        repo.recordSaved(item.torrentId, item.fileId, item.path, item.size, target, if (result is FileResult.Done) "download" else "found")
+                    }.onFailure { e -> AppLog.e("Run", e) { "Couldn't record the saved copy" } }
                     // Downloads (not files found already complete) go into the journal (D-059).
                     if (result is FileResult.Done) lastSession?.let { s ->
                         runCatching { repo.addJournal(s.entry(item, where)) }.onFailure { e -> AppLog.e("Run", e) { "Couldn't write the journal entry" } }

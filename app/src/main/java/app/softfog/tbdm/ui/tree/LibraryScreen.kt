@@ -97,6 +97,9 @@ fun LibraryScreen(
     val run by vm.run.collectAsStateWithLifecycle()
     val restore by vm.restore.collectAsStateWithLifecycle()
     val rules by vm.rules.collectAsStateWithLifecycle()
+    val hideSaved by vm.hideSaved.collectAsStateWithLifecycle()
+    val hideWatched by vm.hideWatched.collectAsStateWithLifecycle()
+    val watchedKeys by vm.saved.watchedKeys.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     val startDownloads = rememberDownloadStarter(vm, snackbar)
     LaunchedEffect(vm) { vm.messages.collect { snackbar.showSnackbar(it) } }
@@ -177,6 +180,11 @@ fun LibraryScreen(
                     keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search),
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
                 )
+                // Filter chips (D-063): their state reads in words, which an icon toggle wouldn't.
+                Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ToggleChip("Hide saved", hideSaved, vm::setHideSaved)
+                    ToggleChip("Hide watched", hideWatched, vm::setHideWatched)
+                }
                 if (help) FilterHelpSheet(onTry = { vm.setQuery(it); help = false }, onDismiss = { help = false })
                 // Thin bar + text while refreshing; gone when done (D-010).
                 (refresh as? RefreshState.Running)?.let { r ->
@@ -194,7 +202,11 @@ fun LibraryScreen(
                     Surface(color = MaterialTheme.colorScheme.tertiaryContainer, modifier = Modifier.fillMaxWidth()) {
                         Row(Modifier.padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                "Queue backup from ${LocalTime.dateTimeIso(b.writtenAt)}: ${b.jobs.size} job(s)",
+                                "Backup from ${LocalTime.dateTimeIso(b.writtenAt)}: " + listOfNotNull(
+                                    b.jobs.size.takeIf { it > 0 }?.let { "$it job(s)" },
+                                    b.saved.size.takeIf { it > 0 }?.let { "$it saved" },
+                                    b.watched.size.takeIf { it > 0 }?.let { "$it watched" },
+                                ).joinToString(", "),
                                 color = MaterialTheme.colorScheme.onTertiaryContainer,
                                 modifier = Modifier.weight(1f),
                             )
@@ -233,7 +245,7 @@ fun LibraryScreen(
                     SelectionBar(vm, filtering = matchCount != null)
                     MoveStrip(vm)
                     DownloadStrip(vm, onStart = startDownloads, onOpenQueue = onOpenQueue, onOpenLog = onOpenLog)
-                    focused?.let { InfoPane(it, vm, destination, rules) }
+                    focused?.let { InfoPane(it, vm, destination, rules, watchedKeys) }
                     HorizontalDivider()
                     val list = torrents.orEmpty()
                     // One footer line: library totals, cache age and the HUD (version + revision date).
@@ -261,7 +273,11 @@ fun LibraryScreen(
                 list == null -> Unit
                 list.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(
-                        if (refresh is RefreshState.Running) "Loading your library…" else "No cached library yet. Refresh when online.",
+                        when {
+                            hideSaved || hideWatched -> "Nothing left to show: the Hide chips above hide every file here."
+                            refresh is RefreshState.Running -> "Loading your library…"
+                            else -> "No cached library yet. Refresh when online."
+                        },
                         style = MaterialTheme.typography.bodyLarge,
                     )
                 }
@@ -275,6 +291,7 @@ fun LibraryScreen(
                             onLongPress = { vm.toggleMark(row) },
                             onQuick = { vm.quickToggle(row) },
                             onChip = { chipFor = row },
+                            onRelink = { row.saved?.record?.let(vm.saved::openRelink) },
                         )
                     }
                 }
@@ -282,6 +299,7 @@ fun LibraryScreen(
         }
     }
     RemoveJobsDialog(vm)
+    app.softfog.tbdm.ui.saved.SavedDialogs(vm.saved, destination, onDownloadAgain = vm::downloadAgain)
     DestinationAskDialog(vm)
     QueueAddDialog(vm)
     if (selecting) androidx.activity.compose.BackHandler { vm.clearSelection() }
@@ -305,7 +323,7 @@ fun LibraryScreen(
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun TreeLine(row: TreeRow, focused: Boolean, onTap: () -> Unit, onLongPress: () -> Unit, onQuick: () -> Unit, onChip: () -> Unit) {
+private fun TreeLine(row: TreeRow, focused: Boolean, onTap: () -> Unit, onLongPress: () -> Unit, onQuick: () -> Unit, onChip: () -> Unit, onRelink: () -> Unit) {
     val node = row.node
     val fill = row.fill
     val fillColor = MaterialTheme.colorScheme.primary.copy(alpha = if (node is Node.File) 0.20f else 0.10f)
@@ -343,14 +361,40 @@ private fun TreeLine(row: TreeRow, focused: Boolean, onTap: () -> Unit, onLongPr
                 }
             }
         }
+        // Watched rows are dimmed, so unwatched ones stand out (D-063).
+        val dim = if (row.allWatched) 0.6f else 1f
         Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
-            Text(node.name, style = if (node is Node.Torrent) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyMedium)
-            Text(statsLine(node), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            stateLine(row)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    node.name,
+                    style = if (node is Node.Torrent) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = dim),
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                // The eye after the name: watched (filled), partly watched (outlined).
+                if (row.watchedFiles > 0) Icon(
+                    painterResource(if (row.allWatched) R.drawable.ic_visibility else R.drawable.ic_visibility_outline),
+                    contentDescription = if (row.allWatched) "Watched" else "Partly watched (${row.watchedFiles} of ${node.fileCount})",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = dim),
+                    modifier = Modifier.padding(start = 6.dp).size(16.dp),
+                )
+            }
+            Text(statsLine(node), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = dim))
+            stateLine(row)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = if (it.startsWith("!")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary) }
         }
         when {
+            // A saved copy is gone from a place the app can see: ! opens Relink (D-063).
+            node is Node.File && row.missingFiles > 0 && row.job?.state.let { it == null || it == JobState.Completed } ->
+                IconButton(onClick = onRelink) {
+                    Icon(painterResource(R.drawable.ic_error), contentDescription = "Missing: relink or forget", tint = MaterialTheme.colorScheme.error)
+                }
             row.allSaved -> Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                Icon(painterResource(R.drawable.ic_offline_pin), contentDescription = "Saved", tint = MaterialTheme.colorScheme.tertiary)
+                Icon(painterResource(R.drawable.ic_offline_pin), contentDescription = if (row.awayFiles > 0) "Saved, not on this device now" else "Saved", tint = MaterialTheme.colorScheme.tertiary)
+                // Saved, away: the card is out or the copy is on another device.
+                if (row.awayFiles > 0) Icon(
+                    painterResource(R.drawable.ic_cloud_off), contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(12.dp).align(Alignment.BottomEnd),
+                )
             }
             else -> QuickAdd(queued = row.queuedFiles + row.savedFiles >= row.node.fileCount && row.queuedFiles > 0, partlySaved = row.savedFiles > 0, onClick = onQuick)
         }
@@ -398,8 +442,13 @@ private fun statsLine(node: Node): String = when (node) {
 private fun stateLine(row: TreeRow): String? {
     val node = row.node
     if (node is Node.File) {
-        val j = row.job ?: return null
-        if (j.state == JobState.Completed) return null
+        val j = row.job
+        val s = row.saved
+        if (j == null || j.state == JobState.Completed) return when (s?.state) {
+            app.softfog.tbdm.data.SavedState.Away -> "✓ on ${s.endpoint}"
+            app.softfog.tbdm.data.SavedState.Missing -> if (row.savedFiles == 0) "! missing on ${s.endpoint}" else null
+            else -> null
+        }
         val pct = if (j.size > 0) (j.bytes * 100 / j.size).toInt() else 0
         return when {
             j.state == JobState.Queued && j.bytes == 0L -> "↓ queued"
@@ -408,17 +457,18 @@ private fun stateLine(row: TreeRow): String? {
         }
     }
     val queued = if (row.queuedFiles > 0) {
-        val left = row.queuedSize - row.savedBytes
-        val pct = if (left > 0) ((row.queuedDone - row.savedBytes).coerceAtLeast(0) * 100 / left).toInt() else 0
+        val left = row.queuedSize - row.queuedSavedBytes
+        val pct = if (left > 0) ((row.queuedDone - row.queuedSavedBytes).coerceAtLeast(0) * 100 / left).toInt() else 0
         "↓ ${row.queuedFiles} · ${formatBytes(left)} · $pct%"
     } else null
-    val saved = if (row.savedFiles > 0) "✓ ${row.savedFiles} · ${formatBytes(row.savedBytes)}" else null
-    return listOfNotNull(queued, saved).joinToString("  │  ").ifEmpty { null }
+    val saved = if (row.savedFiles > 0) "✓ ${row.savedFiles} · ${formatBytes(row.savedBytes)}" + (if (row.awayFiles > 0) " (${row.awayFiles} away)" else "") else null
+    val missing = if (row.missingFiles > 0) "! ${row.missingFiles} missing" else null
+    return listOfNotNull(queued, saved, missing).joinToString("  │  ").ifEmpty { null }
 }
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun InfoPane(node: Node, vm: LibraryViewModel, defaultDestination: String, rules: List<DestinationRuleEntity>) {
+private fun InfoPane(node: Node, vm: LibraryViewModel, defaultDestination: String, rules: List<DestinationRuleEntity>, watchedKeys: Set<String>) {
     var picking by remember(node.key) { mutableStateOf(false) }
     val index = remember(rules) { RuleIndex(rules) }
     val resolved = index.resolve(node.owningTorrentId, node.path, defaultDestination)
@@ -434,9 +484,17 @@ private fun InfoPane(node: Node, vm: LibraryViewModel, defaultDestination: Strin
             modifier = Modifier.fillMaxWidth().clickable { picking = true }.padding(vertical = 8.dp),
         )
         if (picking) DestinationDialog(node, resolved.destination, hasOwnRule = own != null, vm = vm, onDismiss = { picking = false })
-        if (node !is Node.File) {
-            // Each action is one chip, so a label never wraps away from its action.
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Each action is one chip, so a label never wraps away from its action.
+        val files = remember(node) { TreeBuilder.filesUnder(node) }
+        val allWatched = files.isNotEmpty() && files.all { it.key in watchedKeys }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // Watched (D-063): set or cleared here and from the selection bar; never asked on completion.
+            AssistChip(
+                onClick = { if (allWatched) vm.saved.clearWatched(files) else vm.saved.markWatched(files) },
+                label = { Text(if (allWatched) "Clear watched" else "Mark watched") },
+                leadingIcon = { Icon(painterResource(if (allWatched) R.drawable.ic_visibility_outline else R.drawable.ic_visibility), contentDescription = null, modifier = Modifier.size(18.dp)) },
+            )
+            if (node !is Node.File) {
                 AssistChip(onClick = { vm.expandAllBelow(node) }, label = { Text("Expand all below") })
                 AssistChip(onClick = { vm.collapseAllBelow(node) }, label = { Text("Collapse all below") })
             }
@@ -461,3 +519,16 @@ private fun infoLine(node: Node): String = when (node) {
 
 
 private fun formatDate(epochMillis: Long): String = LocalTime.date(epochMillis)
+
+/** A Material filter chip with a check while on (D-063: Hide saved, Hide watched). */
+@Composable
+private fun ToggleChip(label: String, on: Boolean, onChange: (Boolean) -> Unit) {
+    androidx.compose.material3.FilterChip(
+        selected = on,
+        onClick = { onChange(!on) },
+        label = { Text(label) },
+        leadingIcon = if (on) {
+            { Icon(painterResource(R.drawable.ic_check), contentDescription = null, modifier = Modifier.size(androidx.compose.material3.FilterChipDefaults.IconSize)) }
+        } else null,
+    )
+}

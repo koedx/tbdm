@@ -1,7 +1,5 @@
 package app.softfog.tbdm
 
-import app.softfog.tbdm.ui.tree.AppNavBar
-import app.softfog.tbdm.ui.tree.ComingSoonScreen
 import app.softfog.tbdm.ui.tree.Dest
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -66,6 +64,7 @@ class MainActivity : ComponentActivity() {
                                     graph.profiles.destination,
                                     graph.storage,
                                     pauseRun = { DownloadService.pause(applicationContext) },
+                                    volumes = { app.softfog.tbdm.storage.Volumes.mounted(applicationContext) },
                                 )
                             }
                         })
@@ -74,9 +73,7 @@ class MainActivity : ComponentActivity() {
                         var showStorage by rememberSaveable { mutableStateOf(false) }
                         var about by rememberSaveable { mutableStateOf(AboutPage.None) }
                         var showLog by rememberSaveable { mutableStateOf(false) }
-                        val queue by vm.queue.collectAsStateWithLifecycle()
                         val nav: (Dest) -> Unit = { dest = it }
-                        val navBar: @androidx.compose.runtime.Composable () -> Unit = { AppNavBar(dest, queue.count { it.job.pending }, nav) }
                         // Back from any other view returns to Library (Material's top-level navigation).
                         if (dest != Dest.Library) androidx.activity.compose.BackHandler { dest = Dest.Library }
                         when {
@@ -86,7 +83,7 @@ class MainActivity : ComponentActivity() {
                             about == AboutPage.Licenses -> LicensesScreen(onBack = { about = AboutPage.About })
                             dest == Dest.Transfers -> QueueScreen(vm, onBack = { dest = Dest.Library }, onNavigate = nav, onOpenLog = { showLog = true })
                             dest == Dest.History -> app.softfog.tbdm.ui.history.HistoryScreen(vm, onNavigate = nav, onOpenLog = { showLog = true })
-                            dest == Dest.Saved -> ComingSoonScreen(Dest.Saved, "Where your offline copies are: storage places, saved files and relinking arrive in a coming build.", navBar)
+                            dest == Dest.Saved -> app.softfog.tbdm.ui.saved.SavedScreen(vm, destination, onNavigate = nav, onOpenLog = { showLog = true })
                             else -> LibraryScreen(
                                 vm, p, destination,
                                 onOpenQueue = { dest = Dest.Transfers },

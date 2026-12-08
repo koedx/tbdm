@@ -8,6 +8,10 @@ starts with its highlights; changes land in Unreleased with the commit that make
 ## [Unreleased]
 
 ### Highlights
+- Saved: see where every offline copy is, on this device, on each SD card and on other devices; a card that's out never makes files look lost
+- A saved file that went missing shows ! and can be relinked (Moved to…, Find it…), downloaded again or forgotten; its torrent's other missing files can follow in one go
+- Hide saved and Hide watched chips in the Library leave exactly the next things to fetch
+- Mark files watched (they stay marked until you clear them); watched rows are dimmed with an eye
 - History: what you downloaded and how fast, by day, week, month and year, with a per-day chart
 - Updates can't get stuck any more, and downloads paused for an update resume on their own; downloads you paused stay paused
 - Transfers has Active and Completed tabs; Completed shows when each file finished, how long it took, its average and peak speed, and where it was saved
@@ -19,12 +23,18 @@ starts with its highlights; changes land in Unreleased with the commit that make
 - Folders show whether they are open or closed with standard › and ⌄ arrows
 
 ### Added
+- Saved view: storage places (internal storage, each SD card by its id, other devices) with their saved files, here / away / missing, Forget with Undo, rename, remove, add another device (D-063).
+- A new SD card is asked for a name once ("32 GB SD card").
+- Files already at their destination with the right size count as saved, after each refresh and scan.
+- Library ⋮ (while selecting) → Mark watched, Clear watched, Saved on… (for copies made elsewhere); the info pane has a Mark watched chip.
 - SoftFog Core 0.3.0, the updater and About shared by every SoftFog app (D-056).
 - Release notes on every build, written from this changelog and the build's commits.
 - Update channels: Stable and Dev. tbdm has no stable release yet, so the first start of this build keeps you on Dev.
 - Delta savings on the update card ("full APK 9.4 MiB · this update ≈ 1.3 MiB (86% less)"), during the download and in the "updated" notification.
 
 ### Changed
+- Database schema 5 (storage places, saved copies, watched marks; automatic migration). The queue backup file also keeps them.
+- The offline badge now means a recorded saved copy, with a small cloud-off mark when it's on a card that's out or another device.
 - History view: period chips, totals, bytes per day, and the log grouped by year, month and week (D-062).
 - An update pauses downloads for at most 8 seconds and never waits on a stuck one; paused downloads resume after the update (or if it's cancelled). Pausing a download stuck on a dead connection now stops it at once (D-060).
 - The update card can reopen Android's confirmation or cancel while waiting for it (SoftFog Core 0.5.0).

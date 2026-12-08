@@ -112,9 +112,19 @@ data class TreeRow(
     /** Queued files at or below this row, and the first queue position among them (0 = none). */
     val queuedFiles: Int = 0,
     val firstPosition: Int = 0,
-    /** Saved (completed) files at or below this row and their bytes. */
+    /** Saved files at or below this row (here or away, D-063) and their bytes. */
     val savedFiles: Int = 0,
     val savedBytes: Long = 0,
+    /** Of those, saved only where the app can't see them now (card out, another device). */
+    val awayFiles: Int = 0,
+    /** Saved files whose copy is gone from a mounted endpoint: relink or forget. */
+    val missingFiles: Int = 0,
+    /** Files marked watched at or below this row. */
+    val watchedFiles: Int = 0,
+    /** Bytes of completed jobs below: queued progress leaves them out. */
+    val queuedSavedBytes: Long = 0,
+    /** A file row's best saved copy, if any. */
+    val saved: app.softfog.tbdm.data.SavedMark? = null,
 ) {
     /** Progress of the queued files below (D-035); null when nothing below is queued. */
     val progress: Float? get() = if (queuedSize > 0) (queuedDone.toDouble() / queuedSize).toFloat().coerceIn(0f, 1f) else null
@@ -124,6 +134,9 @@ data class TreeRow(
 
     /** Every file at or below is saved. */
     val allSaved: Boolean get() = total > 0 && savedFiles == node.fileCount
+
+    /** Every file at or below is marked watched. */
+    val allWatched: Boolean get() = node.fileCount > 0 && watchedFiles == node.fileCount
 
     val state: Mark get() = when {
         total == 0 || marked == 0 -> Mark.None
@@ -162,26 +175,37 @@ object TreeBuilder {
         expanded: Set<String>?,
         marked: Set<String> = emptySet(),
         jobs: Map<String, JobProgress> = emptyMap(),
+        saved: Map<String, app.softfog.tbdm.data.SavedMark> = emptyMap(),
+        watched: Set<String> = emptySet(),
     ): List<TreeRow> {
         class Count(
             var marked: Int = 0, var total: Int = 0, var queuedSize: Long = 0, var queuedDone: Long = 0,
             var queuedFiles: Int = 0, var firstPosition: Int = 0, var savedFiles: Int = 0, var savedBytes: Long = 0,
+            var awayFiles: Int = 0, var missingFiles: Int = 0, var watchedFiles: Int = 0, var queuedSavedBytes: Long = 0,
         )
         val counts = HashMap<String, Count>()
         fun count(node: Node): Count = when (node) {
             is Node.File -> {
                 val j = jobs[node.key]
-                val saved = j?.state == app.softfog.tbdm.data.JobState.Completed
+                val done = j?.state == app.softfog.tbdm.data.JobState.Completed
+                val s = saved[node.key]?.state
+                val isSaved = isSaved(s, j)
                 Count(
                     if (node.key in marked) 1 else 0, 1, j?.size ?: 0, j?.let { it.bytes.coerceIn(0, it.size) } ?: 0,
-                    queuedFiles = if (j != null && !saved) 1 else 0, firstPosition = j?.position ?: 0,
-                    savedFiles = if (saved) 1 else 0, savedBytes = if (saved) node.size else 0,
+                    queuedFiles = if (j != null && !done) 1 else 0, firstPosition = j?.position ?: 0,
+                    savedFiles = if (isSaved) 1 else 0, savedBytes = if (isSaved) node.size else 0,
+                    awayFiles = if (isSaved && s == app.softfog.tbdm.data.SavedState.Away) 1 else 0,
+                    missingFiles = if (!isSaved && s == app.softfog.tbdm.data.SavedState.Missing) 1 else 0,
+                    watchedFiles = if (node.key in watched) 1 else 0,
+                    queuedSavedBytes = if (done) j!!.size else 0,
                 )
             }
             else -> node.children.fold(Count()) { acc, child ->
                 val c = count(child)
                 acc.marked += c.marked; acc.total += c.total; acc.queuedSize += c.queuedSize; acc.queuedDone += c.queuedDone
                 acc.queuedFiles += c.queuedFiles; acc.savedFiles += c.savedFiles; acc.savedBytes += c.savedBytes
+                acc.awayFiles += c.awayFiles; acc.missingFiles += c.missingFiles; acc.watchedFiles += c.watchedFiles
+                acc.queuedSavedBytes += c.queuedSavedBytes
                 if (c.firstPosition > 0 && (acc.firstPosition == 0 || c.firstPosition < acc.firstPosition)) acc.firstPosition = c.firstPosition
                 acc
             }
@@ -195,11 +219,35 @@ object TreeBuilder {
             out += TreeRow(
                 node, depth, open, c.marked, c.total, c.queuedSize, c.queuedDone, if (node is Node.File) jobs[node.key] else null,
                 c.queuedFiles, c.firstPosition, c.savedFiles, c.savedBytes,
+                c.awayFiles, c.missingFiles, c.watchedFiles, c.queuedSavedBytes, if (node is Node.File) saved[node.key] else null,
             )
             if (open) node.children.forEach { walk(it, depth + 1) }
         }
         roots.forEach { walk(it, 0) }
         return out
+    }
+
+    /**
+     * Saved for the tree (D-063): a copy here or away; a completed job with no record yet (the
+     * record follows from the run or the inference scan) counts too, unless its copy is missing.
+     */
+    fun isSaved(state: app.softfog.tbdm.data.SavedState?, job: JobProgress?): Boolean = when (state) {
+        app.softfog.tbdm.data.SavedState.Here, app.softfog.tbdm.data.SavedState.Away -> true
+        app.softfog.tbdm.data.SavedState.Missing -> false
+        null -> job?.state == app.softfog.tbdm.data.JobState.Completed
+    }
+
+    /**
+     * The tree with only the files [keep] accepts; folders and torrents left empty go too (Hide saved,
+     * Hide watched, D-063). Order is kept.
+     */
+    fun prune(roots: List<Node.Torrent>, keep: (Node.File) -> Boolean): List<Node.Torrent> {
+        fun walk(node: Node): Node? = when (node) {
+            is Node.File -> node.takeIf(keep)
+            is Node.Folder -> node.children.mapNotNull(::walk).let { k -> if (k.isEmpty()) null else if (k.size == node.children.size) node else Node.Folder(node.key, node.name, node.path, k) }
+            is Node.Torrent -> node.children.mapNotNull(::walk).let { k -> if (k.isEmpty()) null else if (k.size == node.children.size) node else Node.Torrent(node.id, node.name, node.createdAt, k, node.cachedAt) }
+        }
+        return roots.mapNotNull { walk(it) as Node.Torrent? }
     }
 
     /** Files below [node] in displayed order: what a folder mark appends to the queue. */

@@ -1,0 +1,54 @@
+# Saved (D-063)
+
+The Saved view (navigation bar, D-055) answers "where are my offline copies?". A file is **saved** when TBxDM recorded a finished copy at a known place; it is **visible** when the app can see that copy now. Saved changes only through the user or a finished download; visible is re-checked and never erases saved, so a swapped SD card never makes files look lost.
+
+## Storage endpoints
+- An endpoint is one place the user keeps files, with a name the user chose: "Internal (Score 7T)", "32 GB SD card", "Alice's tablet". Table `endpoint` (schema 5).
+- A volume endpoint is a storage volume of this device, identified by its volume id: `primary` for internal storage, the card's id for an SD card (`/storage/1A2B-3C4D`). Android gives each card its own id, so the same card is recognised when it comes back. Its root is the volume's top folder; saved paths are below it, so a card mounted at another path still matches.
+- Internal storage becomes an endpoint on first start, named "Internal (<device model>)". A card becomes one the first time a download finishes on it, a saved file is found on it, or a destination is set on it; it starts with a suggested name ("SD card 1A2B-3C4D") and TBxDM asks for a name once (a dialog in the Library and the Saved view). "Keep this name" ends the asking too.
+- Another device is an endpoint TBxDM can never see (`volumeId` null), added from Saved → ⋮ → Add another device. Files saved there are always "away", which is expected.
+- Endpoints can be renamed, and removed with their records (asked first; files are never touched).
+
+## Saved records
+- Table `saved_file` (schema 5): endpoint, path below its root, the torrent key and TorBox path of the file, last known torrent and file ids, size, finished-at time (UTC), and source: `download`, `found` or `marked`.
+- The torrent key is the info hash (lowercase), else `id:<torrent id>`. Records match library files by torrent key and TorBox path, so a re-added torrent still matches.
+- A finished download records its copy at once (the download run, after Completed). A file found complete by a run is recorded as `found`.
+- **Inference:** a library file with no record counts as saved, here, when a file with the same name and size and no `.tbdm` sidecar is at its resolved destination. The check runs in the background after each library refresh and after the reconcile scan (start, destination or rule change, end of a run), never while scrolling, and creates the record (`found`), so a later card swap keeps it saved.
+- **Saved on…** (Library selection ⋮): marks copies made outside TBxDM. On a volume this device can see, each file is looked up by name and size (its destination first, then the whole volume) and only found ones are recorded; on another device or a card that is out, files are recorded at their TorBox path and show as away. Undo offered.
+
+## States
+| State | Meaning | Shown as |
+|---|---|---|
+| Saved, here | On a mounted endpoint, file found with the right size | `offline_pin` badge |
+| Saved, away | Endpoint not mounted (card out) or another device | Badge with a small `cloud_off` mark; "✓ on 32 GB SD card" |
+| Missing | Endpoint mounted, file gone or a different size | `!` (error icon); tap opens Relink |
+
+- A file's best copy counts: here before away before missing. A completed job whose record isn't written yet counts as saved.
+- Visibility is checked on IO for every record: when records or endpoints change, when the Saved view opens, and from its refresh icon. Mounted volumes come from `StorageManager.storageVolumes`.
+
+## Relink
+- The `!` opens a bottom sheet: **Moved to…** lists the endpoints mounted here; **Find it…** opens Android's folder picker; **Download again** queues the file and drops the stale record; **Forget** drops the record (never a file).
+- Moved to… looks in the recorded folder on that volume, then the whole volume; Find it… looks in the chosen folder and below. Both match by name and size, skip hidden folders and the volume's `Android` folder, go at most 8 levels deep and stop after 50,000 entries.
+- After a relink, if other files of the same torrent are missing, TBxDM offers to look for them in the same folder ("rebase"): "Relink 5 more?".
+- Relink is the usual term (Lightroom, Premiere, iTunes).
+
+## Saved view
+- Top bar: "Saved", subtitle "N files · size · M place(s)"; refresh icon (check again, spinner while checking); ⋮ → Add another device.
+- Header text: "Where your offline copies are. Mark where files live so you know what's available without downloading again."
+- Endpoints as sections: those mounted here first, then cards that are out, then other devices. Each header shows the name, "here / not inserted / another device", files, bytes and missing count; a tap opens Rename / Remove….
+- Under each, torrents (collapsed at first, natural order) with file count, bytes and missing count; expanded, each saved file with size, state and source ("found on disk", "marked by you").
+- Long press selects (torrent rows select all their files); the command bar offers **Forget** with Undo.
+- The download strip and navigation bar sit at the bottom, as in every view.
+
+## Watched
+- A mark per file, kept until the user clears it: nothing clears it automatically, including deleting the file or re-adding the torrent. Never asked on completion ("Mark watched?" is never shown, user answer 2026-12-07).
+- Set or cleared from the Library selection bar (⋮ → Mark watched, Clear watched) and the info pane (one chip that toggles); Undo offered.
+- Shown as Material's `visibility` eye after the name; watched rows are dimmed, so unwatched ones stand out. A folder or torrent is watched when all its files are (filled eye, dimmed), and shows an outlined eye when some are.
+- Table `watched` (schema 5), keyed by torrent key and TorBox path, so it survives a re-add.
+
+## Library chips
+- Under the filter field: **Hide saved** and **Hide watched** (Material filter chips; their state reads in words). Hide saved hides files saved here or away (missing ones stay, to be relinked or downloaded again); Hide watched hides watched files; folders and torrents left empty go too. Together they leave exactly the next things to fetch. Select all and Invert act only on what is shown.
+- Later, with metadata: genre and length filters join the same chip row.
+
+## Backup
+- The queue backup file (`08-downloads.md`, version 3) also holds endpoints, saved records and Watched marks. When the database has none of those, a backup holding them is offered by the restore banner; restoring merges (records already present stay).
