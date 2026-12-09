@@ -77,7 +77,8 @@ class DownloadService : Service() {
                     stopSelf()
                     return@launch
                 }
-                AppLog.i("Service") { "Run starting, default destination ${graph.profiles.destination.first()}" }
+                val startDefault = graph.profiles.destination.first()
+                AppLog.i("Service") { "Run starting, default destination $startDefault" }
                 // Read before each file, so a new default applies from the next file (D-069).
                 graph.downloads.run(graph.library(profile)) { File(graph.profiles.destination.first()) }
             } finally {
