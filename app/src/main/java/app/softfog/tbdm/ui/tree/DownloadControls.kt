@@ -275,6 +275,8 @@ fun MoveStrip(vm: LibraryViewModel) {
 fun RelocateDialog(vm: LibraryViewModel) {
     val ask by vm.relocate.collectAsStateWithLifecycle()
     val a = ask ?: return
+    // Shown only when there is something to decide, or a problem to show.
+    if (a.jobs.none { it.onDisk > 0 || (!it.completed && it.ownRule) } && a.newDefault != null && a.problem == null) return
     if (a.jobs.isEmpty() && a.problem == null) return
     val default by vm.destination.collectAsStateWithLifecycle()
     val where = when {
@@ -282,17 +284,20 @@ fun RelocateDialog(vm: LibraryViewModel) {
         a.target == app.softfog.tbdm.data.FOLLOW_DEFAULT -> "the default folder ($default)"
         else -> a.target
     }
+    val plan = remember(a, default) { vm.previewRelocation(a) }
+    val movingBytes = plan.moves.sumOf { it.job.onDisk }
     fun summary(list: List<app.softfog.tbdm.data.Relocation.Job>): String {
         val started = list.filter { it.onDisk > 0 }
         return "${list.size} · ${started.size} with ${formatBytes(started.sumOf { it.onDisk })} on disk"
     }
     AlertDialog(
         onDismissRequest = vm::cancelRelocate,
-        title = { Text(if (a.newDefault != null) "Move jobs to the new default folder?" else "Move ${a.jobs.size} job(s)?") },
+        title = { Text(if (a.newDefault != null) "New default folder" else "Move ${a.jobs.size} job(s)?") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text(if (a.newDefault != null) "New default folder: $where" else "To $where", style = MaterialTheme.typography.bodyMedium)
+                Text(if (a.newDefault != null) where else "To $where", style = MaterialTheme.typography.bodyMedium)
                 if (a.newDefault != null) {
+                    Text("Move these there too:", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 12.dp))
                     val own = a.active.count { it.ownRule }
                     TickRow(a.moveActive, "Active jobs (${summary(a.active)})" + if (own > 0) ", including $own with a folder of their own" else "", enabled = a.active.isNotEmpty()) {
                         vm.setRelocateTicks(it, a.moveCompleted)
@@ -301,32 +306,55 @@ fun RelocateDialog(vm: LibraryViewModel) {
                         vm.setRelocateTicks(a.moveActive, it)
                     }
                     Text(
-                        "Unticked jobs stay where they are: partial files keep resuming there and finished ones are still found. New jobs use the new default.",
+                        "Unticked jobs stay where they are: partial files keep resuming there and finished ones are still found. " +
+                            "Don't move files keeps every file where it is: only jobs not started yet, and new jobs, use the new default.",
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.padding(top = 4.dp),
                     )
                 } else {
                     Text("Active ${summary(a.active)}; completed ${summary(a.completed)}.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
                     Text(
-                        "Files on disk are copied, checked and then removed from the old place; jobs still to download go there from now on.",
+                        "Jobs still to download go there from now on.",
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.padding(top = 4.dp),
                     )
                 }
+                // Every move of data is stated with its size before it starts (D-071).
                 Text(
-                    "A running download is paused first if its file moves. Space and write access are checked before anything changes.",
+                    if (plan.moves.isEmpty()) "No files on disk move." else "${plan.moves.size} file(s), ${formatBytes(movingBytes)}, are copied to the new place, checked, then removed from the old one. A running download is paused first if its file moves.",
                     style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(top = 4.dp),
+                    modifier = Modifier.padding(top = 8.dp),
                 )
+                if (movingBytes >= Preflight.GIB) {
+                    Text(
+                        "That's ${formatBytes(movingBytes)} to copy: it can take a long time, and the app shouldn't be closed meanwhile. You can cancel; files already moved stay moved.",
+                        color = MaterialTheme.colorScheme.tertiary,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
+                Text("Space and write access are checked before anything changes.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
                 a.problem?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp)) }
             }
         },
         confirmButton = {
-            TextButton(onClick = vm::confirmRelocate, enabled = !a.checking) {
-                Text(if (a.checking) "Checking…" else if (a.newDefault != null) "Change" else "Move")
+            TextButton(onClick = { vm.confirmRelocate() }, enabled = !a.checking) {
+                Text(
+                    when {
+                        a.checking -> "Checking…"
+                        plan.moves.isNotEmpty() -> "Move ${plan.moves.size} file(s) · ${formatBytes(movingBytes)}"
+                        a.newDefault != null -> "Change"
+                        else -> "Move"
+                    },
+                )
             }
         },
-        dismissButton = { TextButton(onClick = vm::cancelRelocate) { Text("Cancel") } },
+        dismissButton = {
+            Row {
+                if (a.newDefault != null) TextButton(onClick = { vm.confirmRelocate(keepFiles = true) }, enabled = !a.checking) { Text("Don't move files") }
+                TextButton(onClick = vm::cancelRelocate) { Text("Cancel") }
+            }
+        },
     )
 }
 

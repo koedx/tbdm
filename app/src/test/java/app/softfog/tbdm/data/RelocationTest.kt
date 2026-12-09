@@ -53,6 +53,16 @@ class RelocationTest {
         assertEquals(listOf("$oldDef/Movies/T/f5.mkv"), p.moves.map { it.to.path })
     }
 
+    @Test fun `don't move files moves no data and keeps own folders`() {
+        val all = listOf(queuedDefault, partialDefault, doneDefault, partialOwn)
+        val ask = app.softfog.tbdm.ui.tree.RelocateAsk(FOLLOW_DEFAULT, newDef, all, moveActive = true, moveCompleted = true, keepFiles = true)
+        val p = Relocation.plan(all, FOLLOW_DEFAULT, newDef, ask::chosen, defaultChanges = true)
+        assertTrue(p.moves.isEmpty())
+        assertEquals(1, p.moving)
+        // Started and finished files that followed the default are pinned where they are; the ruled job keeps its rule.
+        assertEquals(setOf(Relocation.Rule(1, "T/f2.mkv", oldDef), Relocation.Rule(1, "T/f3.mkv", oldDef)), p.rules.toSet())
+    }
+
     @Test fun `a follow-default rule resolves to the current default`() {
         val idx = RuleIndex(listOf(Relocation.Rule(1, "", "/sd/all").asLike(), Relocation.Rule(1, "T/a.mkv", FOLLOW_DEFAULT).asLike()))
         assertEquals(Resolved(oldDef, "T/a.mkv", followsDefault = true), idx.resolve(1, "T/a.mkv", oldDef))

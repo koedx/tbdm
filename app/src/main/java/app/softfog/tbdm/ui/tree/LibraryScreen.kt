@@ -222,7 +222,7 @@ fun LibraryScreen(
                                     b.watched.size.takeIf { it > 0 }?.let { "$it watched" },
                                 ).joinToString(", ") +
                                     // Found outside the default folder (D-069): restoring makes that folder the default again.
-                                    (restoreDir?.let { " · in $it, which becomes the default folder again" } ?: ""),
+                                    (restoreDir?.let { " · its download folder $it becomes the default again" } ?: ""),
                                 color = MaterialTheme.colorScheme.onTertiaryContainer,
                                 modifier = Modifier.weight(1f),
                             )

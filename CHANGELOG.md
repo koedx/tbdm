@@ -33,6 +33,8 @@ starts with its highlights; changes land in Unreleased with the commit that make
 - Transfers → select jobs → Move to…: the default folder, a storage's Download/torbox or any folder; files on disk move along after space and write checks (D-070)
 - A badge on Transfers rows that don't save to the default folder: an SD card or folder glyph and the folder's name
 - Tap "Saving to …" in Transfers to change the default folder
+- Changing the default folder always says how much data would move, with Don't move files to apply it only going forward (D-071)
+- The queue backup is always kept on internal storage too, so taking out the SD card never leaves you without one
 - A fixed download link to the newest build (`releases/download/latest/tbdm.apk`), linked from the README with install steps (D-068).
 - Auto-sorting into Shows, Movies, Audiobooks and Other, on by default (Library ⋮ → Sort into Shows, Movies…). A torrent's folder is decided right before its first file downloads and then stays (D-066).
 - "Where should this be saved?" has a one-tap choice per storage: its `Download/torbox` folder, created if needed (D-067).

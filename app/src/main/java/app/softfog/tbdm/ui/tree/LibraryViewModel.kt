@@ -123,10 +123,19 @@ data class RelocateAsk(
     val checking: Boolean = false,
     /** Why it can't go ahead (too little space, no write access). */
     val problem: String? = null,
+    /**
+     * "Don't move files" (D-071): only jobs with nothing on disk that follow the default go to the new
+     * one; everything with data stays where it is, and jobs with their own folder keep it.
+     */
+    val keepFiles: Boolean = false,
 ) {
     val active: List<app.softfog.tbdm.data.Relocation.Job> get() = jobs.filterNot { it.completed }
     val completed: List<app.softfog.tbdm.data.Relocation.Job> get() = jobs.filter { it.completed }
-    fun chosen(j: app.softfog.tbdm.data.Relocation.Job) = if (j.completed) moveCompleted else moveActive
+    fun chosen(j: app.softfog.tbdm.data.Relocation.Job) = when {
+        keepFiles -> !j.completed && j.onDisk == 0L && !j.ownRule
+        j.completed -> moveCompleted
+        else -> moveActive
+    }
 }
 
 /** A removal waiting for the user's OK (D-033): how many jobs, how many partly or fully downloaded. */
@@ -760,6 +769,10 @@ class LibraryViewModel(
     private val _relocate = MutableStateFlow<RelocateAsk?>(null)
     val relocate: StateFlow<RelocateAsk?> = _relocate.asStateFlow()
 
+    /** What [ask] would do as it stands (pure; for the dialog's numbers). */
+    fun previewRelocation(ask: RelocateAsk): app.softfog.tbdm.data.Relocation.Plan =
+        app.softfog.tbdm.data.Relocation.plan(ask.jobs, ask.target, ask.newDefault ?: destination.value, ask::chosen, defaultChanges = ask.newDefault != null)
+
     /** Every job in Transfers, or [only] those, with where each goes now. */
     private suspend fun relocationJobs(only: Set<Pair<Long, Long>>? = null): List<app.softfog.tbdm.data.Relocation.Job> {
         val resolve = repo.resolver(destination.value)
@@ -776,8 +789,8 @@ class LibraryViewModel(
         if (File(newDefault).path == File(destination.value).path) return
         viewModelScope.launch {
             _relocate.value = RelocateAsk(app.softfog.tbdm.data.FOLLOW_DEFAULT, newDefault, relocationJobs())
-            // An empty Transfers has nothing to ask: check the folder and go ahead.
-            if (_relocate.value?.jobs?.isEmpty() == true) confirmRelocate()
+            // Nothing on disk to move and no job with a folder of its own: nothing to ask. Check the folder and go ahead.
+            if (_relocate.value?.jobs?.none { it.onDisk > 0 || (!it.completed && it.ownRule) } == true) confirmRelocate()
         }
     }
 
@@ -797,8 +810,8 @@ class LibraryViewModel(
     fun cancelRelocate() { _relocate.value = null }
 
     /** Checks write access and space on the target, then sets the default and rules and moves the files. */
-    fun confirmRelocate() {
-        val ask = _relocate.value ?: return
+    fun confirmRelocate(keepFiles: Boolean = false) {
+        val ask = (_relocate.value ?: return).copy(keepFiles = keepFiles)
         if (ask.checking) return
         _relocate.value = ask.copy(checking = true, problem = null)
         viewModelScope.launch {
@@ -1098,6 +1111,11 @@ class LibraryViewModel(
 
     private fun backupFile(dest: String = destination.value) = File(dest, QueueBackup.fileName(repo.accountId))
 
+    /** Where the backup is written: internal storage's Download/torbox, and the default folder when it is elsewhere (D-071). */
+    private fun backupFiles(dest: String): List<File> =
+        listOf(backupFile(File(app.softfog.tbdm.storage.SafBackend.primaryRoot, app.softfog.tbdm.ui.common.TBXDM_ROOT).path), backupFile(dest))
+            .distinctBy { it.absoluteFile.normalize().path }
+
     /** Jobs found in the queue backup when this profile's queue is empty (D-032). */
     private val _restore = MutableStateFlow<QueueBackup?>(null)
     val restore: StateFlow<QueueBackup?> = _restore.asStateFlow()
@@ -1122,9 +1140,14 @@ class LibraryViewModel(
             val candidates = (listOf(backupFile(dest)) +
                 runCatching { volumes() }.getOrDefault(emptyList()).map { backupFile(File(it.root, app.softfog.tbdm.ui.common.TBXDM_ROOT).path) })
                 .distinctBy { it.path }
-            val found = candidates.firstOrNull { it.isFile }
-            _restoreDir.value = found?.parentFile?.path?.takeIf { found.path != backupFile(dest).path }
-            found?.let { runCatching { QueueBackup.decode(it.readText()) }.getOrNull() }
+            // The newest copy wins: the one on internal storage (D-071) and the one in the default are the same when both exist.
+            val found = candidates.filter { it.isFile }
+                .mapNotNull { f -> runCatching { QueueBackup.decode(f.readText()) }.getOrNull()?.let { f to it } }
+                .maxByOrNull { it.second.writtenAt }
+            // The default folder the backup was written with (older backups: the folder it was found in).
+            _restoreDir.value = found?.let { (f, b) -> b.defaultFolder ?: f.parentFile?.path }
+                ?.takeIf { File(it).absoluteFile.normalize().path != File(dest).absoluteFile.normalize().path }
+            found?.second
                 ?.let { b -> b.copy(jobs = if (emptyQueue) b.jobs else emptyList(), saved = if (emptyMarks) b.saved else emptyList(), watched = if (emptyMarks) b.watched else emptyList()) }
         }
         val hasAny = backup != null && (backup.jobs.isNotEmpty() || backup.saved.isNotEmpty() || backup.watched.isNotEmpty())
@@ -1141,12 +1164,18 @@ class LibraryViewModel(
         val elsewhere = _restoreDir.value
         _restoreDir.value = null
         viewModelScope.launch {
-            // A backup lives in the default download folder, so one found elsewhere was written when
-            // that folder was the default: it becomes the default again, so restored jobs find their files.
+            // The backup's default folder becomes the default again, so restored jobs find their files;
+            // unless its storage is out (a card that was removed): then the default stays and the message says so.
             if (elsewhere != null) {
-                AppLog.i("Destination") { "Restore: default download folder ${destination.value} -> $elsewhere" }
-                setDefault(elsewhere)
-                withTimeoutOrNull(5_000) { destination.first { File(it).path == File(elsewhere).path } }
+                val mounted = runCatching { volumes() }.getOrDefault(emptyList()).any { v -> File(elsewhere).absoluteFile.normalize().path.startsWith(v.root.absoluteFile.normalize().path.trimEnd('/') + "/") }
+                if (mounted) {
+                    AppLog.i("Destination") { "Restore: default download folder ${destination.value} -> $elsewhere" }
+                    setDefault(elsewhere)
+                    withTimeoutOrNull(5_000) { destination.first { File(it).path == File(elsewhere).path } }
+                } else {
+                    AppLog.i("Destination") { "Restore: the backup's default folder $elsewhere isn't mounted; keeping ${destination.value}" }
+                    _messages.send("The backup's download folder $elsewhere isn't available (is the SD card in?). Kept ${destination.value}; change it in ⋮ → Download location once the card is back.")
+                }
             }
             backup.rules.forEach { repo.setRule(it.torrentId, it.relPath, it.destination) }
             repo.enqueue(backup.jobs.map { QueueItemEntity(it.torrentId, it.fileId, 0, it.path, it.size, it.state, it.reason) })
@@ -1183,14 +1212,14 @@ class LibraryViewModel(
     private suspend fun backupQueue() {
         restoreChecked.first { it }
         var sawJobs = false
-        // The last file written: when the default download folder changes, the backup moves with it (D-069).
-        var written: File? = backupFile(destinationFlow.first())
+        // The files last written: when the default download folder changes, the backup moves with it (D-069).
+        var written: Set<File> = backupFiles(destinationFlow.first()).toSet()
         val records = combine(repo.saved, repo.watched, repo.categories) { sv, w, c -> Triple(sv, w, c) }
         combine(repo.queue, repo.rules, repo.endpoints, records, destination) { q, rules, eps, (sv, w, c), d -> Marks(q, rules, eps, sv, w, c, d) }
             .debounce(BACKUP_DEBOUNCE_MS).collectLatest { (q, rules, eps, sv, w, cats, d) ->
             if (q.isNotEmpty() || sv.isNotEmpty() || w.isNotEmpty()) sawJobs = true
             if (!sawJobs || _restore.value != null) return@collectLatest
-            val file = backupFile(d)
+            val files = backupFiles(d)
             val backup = QueueBackup(
                 accountId = repo.accountId,
                 writtenAt = Instant.now().truncatedTo(ChronoUnit.SECONDS).toString(),
@@ -1200,21 +1229,28 @@ class LibraryViewModel(
                 saved = sv.map { QueueBackup.Saved(it.endpointId, it.relPath, it.torrentKey, it.path, it.torrentId, it.fileId, it.size, it.finishedAt, it.source) },
                 watched = w.map { QueueBackup.Watched(it.torrentKey, it.path, it.markedAt) },
                 categories = cats.map { QueueBackup.Category(it.torrentKey, it.category, it.source, it.setAt) },
+                defaultFolder = d,
             )
             withContext(Dispatchers.IO) {
-                runCatching {
-                    val backend = storage.backendFor(file)
-                    file.parentFile?.let(backend::mkdirs)
-                    backend.writeAtomically(file, backup.encode())
-                    val old = written
-                    written = file
-                    // No copy left behind at the old default (no cruft).
-                    if (old != null && old.path != file.path && old.isFile) {
-                        runCatching { storage.backendFor(old).delete(old) }
-                            .onSuccess { AppLog.i("Backup") { "Queue backup moved from ${old.path} to ${file.path}" } }
-                            .onFailure { e -> AppLog.e("Backup", e) { "Couldn't remove the old queue backup ${old.path}" } }
+                // Internal storage first, so a card that is out never leaves the queue without a backup (D-071).
+                val failed = files.mapNotNull { file ->
+                    runCatching {
+                        val backend = storage.backendFor(file)
+                        file.parentFile?.let(backend::mkdirs)
+                        backend.writeAtomically(file, backup.encode())
+                    }.exceptionOrNull()?.let { e ->
+                        AppLog.e("Backup", e) { "Couldn't write the queue backup ${file.path}" }
+                        file to e
                     }
-                }.onFailure { _messages.send("Couldn't write the queue backup ${file.name}: ${it.message}") }
+                }
+                if (failed.size == files.size) failed.firstOrNull()?.let { (file, e) -> _messages.send("Couldn't write the queue backup ${file.name}: ${e.message}") }
+                // No copy left behind at an old default (no cruft).
+                (written - files.toSet()).filter { it.isFile }.forEach { old ->
+                    runCatching { storage.backendFor(old).delete(old) }
+                        .onSuccess { AppLog.i("Backup") { "Removed the old queue backup ${old.path}" } }
+                        .onFailure { e -> AppLog.e("Backup", e) { "Couldn't remove the old queue backup ${old.path}" } }
+                }
+                written = files.toSet()
             }
         }
     }
