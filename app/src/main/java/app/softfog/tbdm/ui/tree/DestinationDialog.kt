@@ -21,6 +21,11 @@ import androidx.compose.ui.unit.dp
 import app.softfog.tbdm.storage.SafBackend
 import app.softfog.tbdm.storage.pathForDocumentId
 import java.io.File
+import android.os.Build
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+
+/** Each storage's TBxDM root, below its top folder (D-067). */
+const val TBXDM_ROOT = "Download/torbox"
 
 /**
  * Chooses where [node] and everything below it is saved (spec 09-storage.md, D-034). "Choose folder"
@@ -30,6 +35,8 @@ import java.io.File
 @Composable
 fun DestinationDialog(node: Node, current: String, hasOwnRule: Boolean, vm: LibraryViewModel, onDismiss: () -> Unit) {
     val context = LocalContext.current
+    val mounted by vm.saved.mounted.collectAsStateWithLifecycle()
+    val volumes = mounted.values.sortedBy { it.removable }
     var error by remember { mutableStateOf<String?>(null) }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree: Uri? ->
         if (tree == null) return@rememberLauncherForActivityResult
@@ -54,6 +61,23 @@ fun DestinationDialog(node: Node, current: String, hasOwnRule: Boolean, vm: Libr
             Column {
                 Text(node.path, style = MaterialTheme.typography.bodySmall)
                 Text("Now: $current", modifier = Modifier.padding(top = 8.dp))
+                // One tap to each storage's TBxDM root, <volume>/Download/torbox (D-067): sorting folders go below it.
+                if (volumes.isNotEmpty()) Text("Quick choice", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 12.dp))
+                volumes.forEach { v ->
+                    val target = File(v.root, TBXDM_ROOT)
+                    TextButton(onClick = {
+                        // Android 10 writes an SD card only through a granted folder: open the picker there to grant it.
+                        if (v.removable && Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+                            error = "Choose or create Download › torbox on ${v.description}, then tap Use this folder."
+                            pick.launch(DocumentsContract.buildDocumentUri(SafBackend.EXTERNAL_STORAGE_AUTHORITY, "${v.volumeId}:Download"))
+                        } else if (target.isDirectory || target.mkdirs()) {
+                            vm.chooseDestination(node, target.path)
+                            onDismiss()
+                        } else {
+                            error = "Couldn't create ${target.path}. Check Storage volumes for permission."
+                        }
+                    }) { Text("${v.description} › $TBXDM_ROOT", maxLines = 1) }
+                }
                 Text(
                     if (node is Node.File) "Applies to this file." else "Applies to everything below it; a rule on a folder or file inside it wins.",
                     style = MaterialTheme.typography.bodySmall,

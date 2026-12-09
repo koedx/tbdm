@@ -54,6 +54,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.softfog.tbdm.AppInfo
 import app.softfog.tbdm.data.DestinationRuleEntity
+import app.softfog.tbdm.data.Category
+import app.softfog.tbdm.data.TorrentCategoryEntity
+import androidx.compose.runtime.produceState
 import app.softfog.tbdm.data.JobState
 import app.softfog.tbdm.data.RuleIndex
 import androidx.compose.foundation.clickable
@@ -97,6 +100,7 @@ fun LibraryScreen(
     val run by vm.run.collectAsStateWithLifecycle()
     val restore by vm.restore.collectAsStateWithLifecycle()
     val rules by vm.rules.collectAsStateWithLifecycle()
+    val autoSort by vm.autoSort.collectAsStateWithLifecycle()
     val hideSaved by vm.hideSaved.collectAsStateWithLifecycle()
     val hideWatched by vm.hideWatched.collectAsStateWithLifecycle()
     val watchedKeys by vm.saved.watchedKeys.collectAsStateWithLifecycle()
@@ -153,6 +157,12 @@ fun LibraryScreen(
                             IconAction(R.drawable.ic_more_vert, "More options", onClick = { menu = true })
                             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                                 DropdownMenuItem(text = { Text("Speed limit") }, onClick = { menu = false; speedDialog = true })
+                                // Auto-sorting (D-066): a checkable item, on by default.
+                                DropdownMenuItem(
+                                    text = { Text("Sort into Shows, Movies…") },
+                                    trailingIcon = { androidx.compose.material3.Checkbox(checked = autoSort, onCheckedChange = null) },
+                                    onClick = { menu = false; vm.setAutoSort(!autoSort) },
+                                )
                                 DropdownMenuItem(text = { Text("Storage volumes") }, onClick = { menu = false; onOpenStorage() })
                                 DropdownMenuItem(text = { Text("Diagnostics") }, onClick = { menu = false; onOpenLog() })
                                 DropdownMenuItem(text = { Text("About") }, onClick = { menu = false; onOpenAbout() })
@@ -473,17 +483,39 @@ private fun InfoPane(node: Node, vm: LibraryViewModel, defaultDestination: Strin
     val index = remember(rules) { RuleIndex(rules) }
     val resolved = index.resolve(node.owningTorrentId, node.path, defaultDestination)
     val own = index.own(node.owningTorrentId, node.ruleKey)
+    // The torrent's sorting folder (D-066): stored, or detected while nothing has downloaded yet.
+    val autoSort by vm.autoSort.collectAsStateWithLifecycle()
+    val categories by vm.categories.collectAsStateWithLifecycle()
+    val info by produceState<Pair<TorrentCategoryEntity?, Category>?>(null, node.owningTorrentId, categories) {
+        value = vm.categoryInfo(node.owningTorrentId)
+    }
+    val stored = info?.first?.let { Category.of(it.category) }
+    val category = stored ?: if (autoSort) info?.second ?: Category.None else Category.None
+    var pickingCategory by remember(node.key) { mutableStateOf(false) }
     Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(node.path, style = MaterialTheme.typography.bodySmall)
         Text(infoLine(node), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         // The destination field: tap to choose where this item (and everything below it) is saved.
         Text(
-            "Saves to: ${resolved.destination} · ${destinationSource(resolved.from, own != null)} ›",
+            "Saves to: ${resolved.copy(category = category).destination} · ${destinationSource(resolved.from, own != null)} ›",
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.primary,
             modifier = Modifier.fillMaxWidth().clickable { picking = true }.padding(vertical = 8.dp),
         )
-        if (picking) DestinationDialog(node, resolved.destination, hasOwnRule = own != null, vm = vm, onDismiss = { picking = false })
+        if (picking) DestinationDialog(node, resolved.base, hasOwnRule = own != null, vm = vm, onDismiss = { picking = false })
+        if (info != null) Text(
+            "Sorted into: ${category.folder ?: "no folder"} · ${categorySource(info?.first, autoSort)} ›",
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.fillMaxWidth().clickable { pickingCategory = true }.padding(vertical = 8.dp),
+        )
+        if (pickingCategory) CategoryDialog(
+            torrentName = node.path.substringBefore('/'),
+            current = category,
+            detected = info?.second,
+            onPick = { c -> pickingCategory = false; vm.chooseCategory(node.owningTorrentId, node.path.substringBefore('/'), c) },
+            onDismiss = { pickingCategory = false },
+        )
         // Each action is one chip, so a label never wraps away from its action.
         val files = remember(node) { TreeBuilder.filesUnder(node) }
         val allWatched = files.isNotEmpty() && files.all { it.key in watchedKeys }
@@ -500,6 +532,39 @@ private fun InfoPane(node: Node, vm: LibraryViewModel, defaultDestination: Strin
             }
         }
     }
+}
+
+/** Why a torrent is sorted where it is (D-066), for the info panel. */
+private fun categorySource(stored: TorrentCategoryEntity?, autoSort: Boolean): String = when (stored?.source) {
+    null -> if (autoSort) "detected, decided when its first file starts" else "auto-sorting is off"
+    app.softfog.tbdm.data.LibraryRepository.SOURCE_USER -> "your choice"
+    app.softfog.tbdm.data.LibraryRepository.SOURCE_KEPT -> "kept, downloaded before auto-sorting"
+    else -> "detected, fixed since its first download"
+}
+
+/** Choose a torrent's sorting folder (D-066): one tap picks, the detected one is marked. */
+@Composable
+private fun CategoryDialog(torrentName: String, current: Category, detected: Category?, onPick: (Category) -> Unit, onDismiss: () -> Unit) {
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Sort into") },
+        text = {
+            Column {
+                Text(torrentName, style = MaterialTheme.typography.bodySmall, maxLines = 2)
+                Category.entries.forEach { c ->
+                    Row(
+                        Modifier.fillMaxWidth().clickable { onPick(c) }.padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        androidx.compose.material3.RadioButton(selected = c == current, onClick = { onPick(c) })
+                        Text(c.label + if (c == detected) " (detected)" else "")
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 /** "default", "set here" or "set on Season 1" for the info panel. */

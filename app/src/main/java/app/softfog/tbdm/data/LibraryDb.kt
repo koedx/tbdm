@@ -169,6 +169,22 @@ data class WatchedEntity(
     val markedAt: String,
 )
 
+/**
+ * A torrent's auto-sorting folder (D-066, spec 17-auto-sorting.md), by torrent key (info hash, else
+ * "id:<id>") so it survives a re-add. Stored when the torrent's first file starts downloading
+ * ([source] "auto"), when the user chooses one ("user"), or for torrents with files from before
+ * auto-sorting ("kept", always [Category.None]); until then it is decided anew. [category] is a
+ * [Category] name. Added in schema 6.
+ */
+@Entity(tableName = "torrent_category")
+data class TorrentCategoryEntity(
+    @PrimaryKey val torrentKey: String,
+    val category: String,
+    val source: String,
+    /** UTC, ISO-8601 with Z. */
+    val setAt: String,
+)
+
 /** Just a torrent's id and name, for turning file paths into tree paths. */
 data class TorrentName(val id: Long, val name: String)
 
@@ -195,6 +211,9 @@ interface LibraryDao {
 
     @Query("SELECT value FROM meta WHERE `key` = :key")
     fun meta(key: String): Flow<String?>
+
+    @Query("SELECT value FROM meta WHERE `key` = :key")
+    suspend fun metaNow(key: String): String?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun putMeta(meta: MetaEntity)
@@ -379,6 +398,26 @@ interface LibraryDao {
     @Transaction
     suspend fun clearWatched(rows: List<Pair<String, String>>) { rows.forEach { (k, p) -> deleteWatched(k, p) } }
 
+    // ---- auto-sorting (D-066) ----
+
+    @Query("SELECT * FROM torrent_category")
+    fun categories(): Flow<List<TorrentCategoryEntity>>
+
+    @Query("SELECT * FROM torrent_category")
+    suspend fun categoriesNow(): List<TorrentCategoryEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun putCategories(rows: List<TorrentCategoryEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun addCategoriesIfAbsent(rows: List<TorrentCategoryEntity>)
+
+    @Query("SELECT DISTINCT torrentId FROM download_journal")
+    suspend fun journalTorrentIds(): List<Long>
+
+    @Query("SELECT * FROM file WHERE torrentId = :torrentId")
+    suspend fun filesOf(torrentId: Long): List<FileEntity>
+
     @Transaction
     suspend fun deleteTorrent(id: Long) {
         deleteFilesOf(id)
@@ -387,16 +426,20 @@ interface LibraryDao {
 
     companion object {
         const val META_REFRESHED_AT = "refreshed_at"
+        /** Auto-sorting on ("1", the default when absent) or off ("0") (D-066). */
+        const val META_AUTO_SORT = "auto_sort"
+        /** Set once torrents with files from before auto-sorting were kept unsorted (D-066). */
+        const val META_CATEGORIES_SEEDED = "categories_seeded"
     }
 }
 
 @Database(
     entities = [TorrentEntity::class, FileEntity::class, MetaEntity::class, QueueItemEntity::class, DestinationRuleEntity::class, JournalEntity::class,
-        EndpointEntity::class, SavedFileEntity::class, WatchedEntity::class],
-    version = 5,
+        EndpointEntity::class, SavedFileEntity::class, WatchedEntity::class, TorrentCategoryEntity::class],
+    version = 6,
     exportSchema = true,
     // Schema JSON lives in app/schemas/ (committed; CI warns when one isn't); each new version adds an automatic migration here.
-    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5)],
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5), AutoMigration(from = 5, to = 6)],
 )
 abstract class LibraryDb : RoomDatabase() {
     abstract fun dao(): LibraryDao
