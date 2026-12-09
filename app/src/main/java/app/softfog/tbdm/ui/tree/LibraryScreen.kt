@@ -317,6 +317,7 @@ fun LibraryScreen(
     RemoveJobsDialog(vm)
     app.softfog.tbdm.ui.saved.SavedDialogs(vm.saved, destination, onDownloadAgain = vm::downloadAgain)
     DestinationAskDialog(vm)
+    RelocateDialog(vm)
     QueueAddDialog(vm)
     if (selecting) androidx.activity.compose.BackHandler { vm.clearSelection() }
     chipFor?.let { r ->
@@ -503,7 +504,7 @@ private fun InfoPane(node: Node, vm: LibraryViewModel, defaultDestination: Strin
         Text(infoLine(node), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         // The destination field: tap to choose where this item (and everything below it) is saved.
         Text(
-            "Saves to: ${resolved.copy(category = category).destination} · ${destinationSource(resolved.from, own != null)} ›",
+            "Saves to: ${resolved.copy(category = category).destination} · ${destinationSource(resolved.from.takeUnless { resolved.followsDefault }, own != null)} ›",
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.primary,
             modifier = Modifier.fillMaxWidth().clickable { picking = true }.padding(vertical = 8.dp),

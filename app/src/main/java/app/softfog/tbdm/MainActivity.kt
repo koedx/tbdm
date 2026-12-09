@@ -81,7 +81,7 @@ class MainActivity : ComponentActivity() {
                             showStorage -> {
                                 StorageScreen(destination, onBack = { showStorage = false }, onChangeDefault = vm::chooseDefaultDestination)
                                 // Asked here too, when the default changes from this screen (D-069).
-                                app.softfog.tbdm.ui.tree.DestinationAskDialog(vm)
+                                app.softfog.tbdm.ui.tree.RelocateDialog(vm)
                             }
                             showLog -> DiagnosticsScreen(onBack = { showLog = false })
                             about == AboutPage.About -> AboutScreen(onBack = { about = AboutPage.None }, onLicenses = { about = AboutPage.Licenses })

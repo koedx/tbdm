@@ -1,0 +1,67 @@
+package app.softfog.tbdm.data
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class RelocationTest {
+    private val oldDef = "/storage/emulated/0/Download/torbox"
+    private val newDef = "/storage/1A2B-3C4D/Download/torbox"
+
+    private fun job(id: Long, state: JobState, onDisk: Long, now: Resolved, size: Long = 100) = Relocation.Job(
+        QueueItemEntity(1, id, id.toInt(), "T/f$id.mkv", size, state.name, bytesOnDisk = onDisk),
+        "T/f$id.mkv",
+        now,
+    )
+
+    private val queuedDefault = job(1, JobState.Queued, 0, Resolved(oldDef, null))
+    private val partialDefault = job(2, JobState.Paused, 40, Resolved(oldDef, null))
+    private val doneDefault = job(3, JobState.Completed, 100, Resolved(oldDef, null))
+    private val partialOwn = job(4, JobState.Queued, 10, Resolved("/sd/elsewhere", ""))
+
+    @Test fun `default change moving active jobs brings ruled ones along and pins completed ones`() {
+        val all = listOf(queuedDefault, partialDefault, doneDefault, partialOwn)
+        val p = Relocation.plan(all, FOLLOW_DEFAULT, newDef, chosen = { !it.completed }, defaultChanges = true)
+        assertEquals(3, p.moving)
+        // The ruled job gets a follow-default file rule; the finished one is pinned at the old default.
+        assertEquals(
+            setOf(Relocation.Rule(1, "T/f4.mkv", FOLLOW_DEFAULT), Relocation.Rule(1, "T/f3.mkv", oldDef)),
+            p.rules.toSet(),
+        )
+        assertEquals(listOf(2L, 4L), p.moves.map { it.job.item.fileId })
+        // Queued: 100 to download; partial: 40 moved + 60 left; ruled partial: 10 moved + 90 left.
+        assertEquals(mapOf("/storage/1A2B-3C4D" to 300L), p.need)
+    }
+
+    @Test fun `unticked jobs that follow the default stay where they are`() {
+        val p = Relocation.plan(listOf(queuedDefault, partialOwn), FOLLOW_DEFAULT, newDef, chosen = { false }, defaultChanges = true)
+        assertEquals(listOf(Relocation.Rule(1, "T/f1.mkv", oldDef)), p.rules)
+        assertTrue(p.moves.isEmpty())
+        assertEquals(0, p.moving)
+    }
+
+    @Test fun `move to a folder sets file rules and moves what is on disk`() {
+        val p = Relocation.plan(listOf(queuedDefault, doneDefault), "/sd/x", oldDef, chosen = { true }, defaultChanges = false)
+        assertEquals(listOf(Relocation.Rule(1, "T/f1.mkv", "/sd/x"), Relocation.Rule(1, "T/f3.mkv", "/sd/x")), p.rules)
+        assertEquals(listOf("/sd/x/T/f3.mkv"), p.moves.map { it.to.path })
+    }
+
+    @Test fun `back to default only overrides jobs a rule sends elsewhere, keeping the sorting folder`() {
+        val sorted = job(5, JobState.Completed, 100, Resolved("/sd/elsewhere", "", Category.Movies))
+        val p = Relocation.plan(listOf(queuedDefault, sorted), FOLLOW_DEFAULT, oldDef, chosen = { true }, defaultChanges = false)
+        assertEquals(listOf(Relocation.Rule(1, "T/f5.mkv", FOLLOW_DEFAULT)), p.rules)
+        assertEquals(listOf("$oldDef/Movies/T/f5.mkv"), p.moves.map { it.to.path })
+    }
+
+    @Test fun `a follow-default rule resolves to the current default`() {
+        val idx = RuleIndex(listOf(Relocation.Rule(1, "", "/sd/all").asLike(), Relocation.Rule(1, "T/a.mkv", FOLLOW_DEFAULT).asLike()))
+        assertEquals(Resolved(oldDef, "T/a.mkv", followsDefault = true), idx.resolve(1, "T/a.mkv", oldDef))
+        assertEquals(Resolved("/sd/all", ""), idx.resolve(1, "T/b.mkv", oldDef))
+    }
+
+    private fun Relocation.Rule.asLike() = object : RuleLike {
+        override val torrentId = this@asLike.torrentId
+        override val relPath = this@asLike.relPath
+        override val destination = this@asLike.destination
+    }
+}

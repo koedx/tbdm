@@ -231,10 +231,7 @@ fun DestinationAskDialog(vm: LibraryViewModel) {
         title = { Text("Move ${a.moves.size} started or finished file(s)?") },
         text = {
             Text(
-                (
-                    if (a.isDefault) "The default download folder becomes ${a.newDestination}. ${a.moves.size} file(s) (${formatBytes(bytes)}) of torrents without their own folder "
-                    else "${a.label} now goes to ${if (a.category != null) a.target else a.newDestination ?: "its inherited folder"}. ${a.moves.size} file(s) (${formatBytes(bytes)}) "
-                    ) +
+                "${a.label} now goes to ${if (a.category != null) a.target else a.newDestination ?: "its inherited folder"}. ${a.moves.size} file(s) (${formatBytes(bytes)}) " +
                     "are already started or finished at the old place.\n\n" +
                     "Move them: they are copied to the new place, checked, and then removed from the old one. A running download is paused first.\n\n" +
                     "Leave them: they stay where they are and download again, from zero, at the new place.",
@@ -266,5 +263,80 @@ fun MoveStrip(vm: LibraryViewModel) {
                 OutlinedButton(onClick = vm::cancelMove) { Text("Cancel") }
             }
         }
+    }
+}
+
+/**
+ * Asks before jobs go to another folder (D-070). For a new default folder: ticks for active jobs
+ * (all of them, also those with a folder of their own) and completed files; unticked ones stay where
+ * they are. For Move to…: what moves. Space and write access are checked on Move; a problem is shown here.
+ */
+@Composable
+fun RelocateDialog(vm: LibraryViewModel) {
+    val ask by vm.relocate.collectAsStateWithLifecycle()
+    val a = ask ?: return
+    if (a.jobs.isEmpty() && a.problem == null) return
+    val default by vm.destination.collectAsStateWithLifecycle()
+    val where = when {
+        a.newDefault != null -> a.newDefault
+        a.target == app.softfog.tbdm.data.FOLLOW_DEFAULT -> "the default folder ($default)"
+        else -> a.target
+    }
+    fun summary(list: List<app.softfog.tbdm.data.Relocation.Job>): String {
+        val started = list.filter { it.onDisk > 0 }
+        return "${list.size} · ${started.size} with ${formatBytes(started.sumOf { it.onDisk })} on disk"
+    }
+    AlertDialog(
+        onDismissRequest = vm::cancelRelocate,
+        title = { Text(if (a.newDefault != null) "Move jobs to the new default folder?" else "Move ${a.jobs.size} job(s)?") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(if (a.newDefault != null) "New default folder: $where" else "To $where", style = MaterialTheme.typography.bodyMedium)
+                if (a.newDefault != null) {
+                    val own = a.active.count { it.ownRule }
+                    TickRow(a.moveActive, "Active jobs (${summary(a.active)})" + if (own > 0) ", including $own with a folder of their own" else "", enabled = a.active.isNotEmpty()) {
+                        vm.setRelocateTicks(it, a.moveCompleted)
+                    }
+                    TickRow(a.moveCompleted, "Completed files (${summary(a.completed)})", enabled = a.completed.isNotEmpty()) {
+                        vm.setRelocateTicks(a.moveActive, it)
+                    }
+                    Text(
+                        "Unticked jobs stay where they are: partial files keep resuming there and finished ones are still found. New jobs use the new default.",
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                } else {
+                    Text("Active ${summary(a.active)}; completed ${summary(a.completed)}.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
+                    Text(
+                        "Files on disk are copied, checked and then removed from the old place; jobs still to download go there from now on.",
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
+                Text(
+                    "A running download is paused first if its file moves. Space and write access are checked before anything changes.",
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+                a.problem?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp)) }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = vm::confirmRelocate, enabled = !a.checking) {
+                Text(if (a.checking) "Checking…" else if (a.newDefault != null) "Change" else "Move")
+            }
+        },
+        dismissButton = { TextButton(onClick = vm::cancelRelocate) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun TickRow(checked: Boolean, label: String, enabled: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(enabled = enabled) { onChange(!checked) }.padding(top = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        androidx.compose.material3.Checkbox(checked = checked && enabled, onCheckedChange = null, enabled = enabled)
+        Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 8.dp))
     }
 }

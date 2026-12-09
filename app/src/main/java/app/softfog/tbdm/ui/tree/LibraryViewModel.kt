@@ -57,6 +57,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -99,14 +100,33 @@ data class DestAsk(
     val moves: List<PlannedMove>,
     /** Set when this is a change of the torrent's sorting folder (D-066), not of a destination rule. */
     val category: app.softfog.tbdm.data.Category? = null,
-    /** Set when this is a change of the default download folder (D-069), not of a rule. */
-    val isDefault: Boolean = false,
 ) {
     /** Where the files go, in words, for the messages. */
     val target: String get() = when {
         category != null -> category.folder?.let { "the $it folder" } ?: "no sorting folder"
         else -> newDestination ?: "the inherited folder"
     }
+}
+
+/**
+ * Jobs about to go to another folder, waiting for the user's OK (D-070): a change of the default
+ * download folder ([newDefault] set; ticks for active and completed jobs), or Transfers → Move to…
+ * on selected jobs ([target] a folder, or [FOLLOW_DEFAULT] for the default folder).
+ */
+data class RelocateAsk(
+    val target: String,
+    val newDefault: String?,
+    val jobs: List<app.softfog.tbdm.data.Relocation.Job>,
+    val moveActive: Boolean = true,
+    val moveCompleted: Boolean = false,
+    /** Space and write checks are running. */
+    val checking: Boolean = false,
+    /** Why it can't go ahead (too little space, no write access). */
+    val problem: String? = null,
+) {
+    val active: List<app.softfog.tbdm.data.Relocation.Job> get() = jobs.filterNot { it.completed }
+    val completed: List<app.softfog.tbdm.data.Relocation.Job> get() = jobs.filter { it.completed }
+    fun chosen(j: app.softfog.tbdm.data.Relocation.Job) = if (j.completed) moveCompleted else moveActive
 }
 
 /** A removal waiting for the user's OK (D-033): how many jobs, how many partly or fully downloaded. */
@@ -724,25 +744,156 @@ class LibraryViewModel(
     }
 
     /**
-     * Sets the default download folder (D-069). It covers every torrent without a rule of its own;
-     * if their files are already started or finished at the old default, asks first whether to move them.
+     * Jobs that don't go to the default download folder, with the folder they go to (D-070), for the
+     * badge on Transfers rows. Jobs that follow the default are left out.
+     */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val awayFromDefault: StateFlow<Map<Pair<Long, Long>, String>> =
+        combine(repo.queue, destination, repo.rules) { q, d, _ -> q to d }
+            .mapLatest { (q, d) ->
+                val resolve = repo.resolver(d)
+                q.mapNotNull { item -> resolve(item).takeIf { !it.followsDefault }?.let { (item.torrentId to item.fileId) to it.base } }.toMap()
+            }
+            .flowOn(Dispatchers.IO)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
+    private val _relocate = MutableStateFlow<RelocateAsk?>(null)
+    val relocate: StateFlow<RelocateAsk?> = _relocate.asStateFlow()
+
+    /** Every job in Transfers, or [only] those, with where each goes now. */
+    private suspend fun relocationJobs(only: Set<Pair<Long, Long>>? = null): List<app.softfog.tbdm.data.Relocation.Job> {
+        val resolve = repo.resolver(destination.value)
+        val names = repo.torrentNames()
+        return repo.queueNow().filter { only == null || (it.torrentId to it.fileId) in only }
+            .map { app.softfog.tbdm.data.Relocation.Job(it, TreePaths.of(names[it.torrentId] ?: "", it.path), resolve(it)) }
+    }
+
+    /**
+     * Sets a new default download folder (D-069). With jobs in Transfers it first asks which go
+     * there too (D-070): active ones (ticked; also those with a folder of their own) and completed ones.
      */
     fun chooseDefaultDestination(newDefault: String) {
+        if (File(newDefault).path == File(destination.value).path) return
         viewModelScope.launch {
-            val old = destination.value
-            if (File(newDefault).path == File(old).path) return@launch
-            val before = repo.resolver(old)
-            val next = repo.resolver(newDefault)
-            val moves = withContext(Dispatchers.IO) {
-                repo.queueNow().mapNotNull { item ->
-                    val from = before(item).destination
-                    val to = next(item).destination
-                    if (from == to || !(item.job == JobState.Completed || item.bytesOnDisk > 0)) null
-                    else PlannedMove(item, File(from, item.path), File(to, item.path))
+            _relocate.value = RelocateAsk(app.softfog.tbdm.data.FOLLOW_DEFAULT, newDefault, relocationJobs())
+            // An empty Transfers has nothing to ask: check the folder and go ahead.
+            if (_relocate.value?.jobs?.isEmpty() == true) confirmRelocate()
+        }
+    }
+
+    /** Transfers → Move to… (D-070): the selected jobs go to [target], or back to the default folder with [FOLLOW_DEFAULT]. */
+    fun moveSelectedJobsTo(target: String) {
+        val keys = selectedJobs().mapTo(HashSet()) { it.torrentId to it.fileId }
+        if (keys.isEmpty()) return
+        viewModelScope.launch {
+            _relocate.value = RelocateAsk(target, null, relocationJobs(keys), moveActive = true, moveCompleted = true)
+        }
+    }
+
+    fun setRelocateTicks(active: Boolean, completed: Boolean) {
+        _relocate.update { it?.copy(moveActive = active, moveCompleted = completed, problem = null) }
+    }
+
+    fun cancelRelocate() { _relocate.value = null }
+
+    /** Checks write access and space on the target, then sets the default and rules and moves the files. */
+    fun confirmRelocate() {
+        val ask = _relocate.value ?: return
+        if (ask.checking) return
+        _relocate.value = ask.copy(checking = true, problem = null)
+        viewModelScope.launch {
+            val newDefault = ask.newDefault ?: destination.value
+            val plan = app.softfog.tbdm.data.Relocation.plan(ask.jobs, ask.target, newDefault, ask::chosen, defaultChanges = ask.newDefault != null)
+            val folder = File(if (ask.target == app.softfog.tbdm.data.FOLLOW_DEFAULT) newDefault else ask.target)
+            val problem = withContext(Dispatchers.IO) {
+                probeWrite(folder) ?: plan.need.entries.firstNotNullOfOrNull { (vol, need) ->
+                    val free = StorageAccess.freeBytes(plan.sample[vol] ?: vol)
+                    if (free != null && need + Preflight.MARGIN > free) {
+                        "Not enough space on $vol: this needs ${formatBytes(need)} (files moved there plus what is left to download), ${formatBytes(free)} is free."
+                    } else null
                 }
             }
-            val ask = DestAsk(0, "", "Torrents without their own folder", newDefault, moves, isDefault = true)
-            if (moves.isEmpty()) applyDestination(ask, move = false) else _destAsk.value = ask
+            if (problem != null) {
+                AppLog.e("Destination") { "Move to ${folder.path} refused: $problem" }
+                _relocate.update { it?.copy(checking = false, problem = problem) }
+                return@launch
+            }
+            _relocate.value = null
+            runRelocation(ask, plan, newDefault, folder)
+        }
+    }
+
+    /** Writes and removes a small file in [dir], through the back end its downloads would use. Null when it works. */
+    private fun probeWrite(dir: File): String? = runCatching {
+        val backend = storage.backendFor(dir)
+        backend.mkdirs(dir)
+        val probe = File(dir, ".tbdm-probe-${System.currentTimeMillis()}")
+        backend.writeAtomically(probe, "tbdm")
+        backend.delete(probe)
+        null
+    }.getOrElse { "Can't write to ${dir.path}: ${it.message ?: it.javaClass.simpleName}. Check ⋮ → Storage volumes." }
+
+    private fun runRelocation(ask: RelocateAsk, plan: app.softfog.tbdm.data.Relocation.Plan, newDefault: String, folder: File) {
+        moveJob = viewModelScope.launch {
+            val moves = plan.moves
+            if (moves.isNotEmpty()) _moveState.value = MoveState(0, moves.size, "", 0, 0)
+            try {
+                // A file being downloaded is paused first; its partial file moves with its sidecar.
+                val cur = run.value.current
+                if (run.value.running && cur != null && moves.any { it.job.item.torrentId == cur.torrentId && it.job.item.fileId == cur.fileId }) {
+                    pauseRun()
+                    withTimeoutOrNull(15_000) { downloads.state.first { !it.running } }
+                    if (run.value.running) {
+                        _messages.send("Couldn't pause the download in time; nothing was changed. Pause it and try again.")
+                        return@launch
+                    }
+                }
+                if (ask.newDefault != null) {
+                    AppLog.i("Destination") { "Default download folder ${destination.value} -> $newDefault" }
+                    setDefault(newDefault)
+                    // The state follows DataStore; wait for it so the scans below use the new default.
+                    withTimeoutOrNull(5_000) { destination.first { File(it).path == File(newDefault).path } }
+                }
+                plan.rules.forEach { repo.setRule(it.torrentId, it.relPath, it.destination) }
+                // A folder on a volume TBxDM hasn't seen yet becomes an endpoint (D-063).
+                app.softfog.tbdm.data.SavedPaths.locate(folder.path, app.softfog.tbdm.storage.SafBackend.primaryRoot.path)?.let { repo.ensureVolumeEndpoint(it.volumeId) }
+                val failures = ArrayList<String>()
+                var moved = 0
+                moves.forEachIndexed { i, m ->
+                    val name = m.job.item.path.substringAfterLast('/')
+                    _moveState.value = MoveState(i + 1, moves.size, name, 0, m.from.length())
+                    AppLog.i("Move") { "Move ${m.from.path} -> ${m.to.path} (${m.from.length()} bytes)" }
+                    when (val r = mover.move(m.from, m.to) { done, total -> _moveState.update { it?.copy(done = done, total = total) } }) {
+                        is MoveResult.Failed -> { failures += "$name: ${r.message}"; AppLog.e("Move") { "Move failed: ${r.message}" } }
+                        else -> moved++
+                    }
+                }
+                _moveState.value = null
+                reconcileJobs(File(destination.value))
+                val where = if (ask.target == app.softfog.tbdm.data.FOLLOW_DEFAULT) "the default folder" else ask.target
+                val stay = ask.jobs.size - plan.moving
+                _messages.send(
+                    listOfNotNull(
+                        if (ask.newDefault != null) "Default download folder: $newDefault" else "${plan.moving} job(s) now go to $where",
+                        if (ask.newDefault != null && plan.moving > 0) "${plan.moving} job(s) go there too" else null,
+                        if (ask.newDefault != null && stay > 0) "$stay stay where they are" else null,
+                        when {
+                            moves.isEmpty() -> null
+                            failures.isEmpty() -> "moved $moved file(s)"
+                            else -> "moved $moved file(s); ${failures.size} failed: ${failures.first()}"
+                        },
+                    ).joinToString(". "),
+                )
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                withContext(kotlinx.coroutines.NonCancellable) {
+                    _moveState.value = null
+                    reconcileJobs(File(destination.value))
+                    _messages.send("Move cancelled. Files already moved stay at the new place; the rest stay where they were.")
+                }
+                throw e
+            } finally {
+                _moveState.value = null
+            }
         }
     }
 
@@ -777,12 +928,6 @@ class LibraryViewModel(
                     }
                 }
                 when {
-                    ask.isDefault && ask.newDestination != null -> {
-                        AppLog.i("Destination") { "Default download folder ${destination.value} -> ${ask.newDestination}" }
-                        setDefault(ask.newDestination)
-                        // The state follows DataStore; wait for it so the scans below use the new default.
-                        withTimeoutOrNull(5_000) { destination.first { File(it).path == File(ask.newDestination).path } }
-                    }
                     ask.category != null -> repo.setCategory(ask.torrentId, ask.category)
                     ask.newDestination == null -> repo.clearRule(ask.torrentId, ask.relPath)
                     else -> repo.setRule(ask.torrentId, ask.relPath, ask.newDestination)
@@ -806,8 +951,6 @@ class LibraryViewModel(
                 reconcileJobs(File(destination.value))
                 _messages.send(
                     when {
-                        ask.isDefault && ask.moves.isEmpty() -> "Default download folder: ${ask.newDestination}"
-                        ask.isDefault && !move -> "Default download folder: ${ask.newDestination}. ${ask.moves.size} started or finished file(s) stay where they are and download again there"
                         ask.category != null && ask.moves.isEmpty() -> "${ask.label}: sorted into ${ask.target}"
                         ask.moves.isEmpty() -> if (ask.newDestination == null) "${ask.label}: destination reset to inherited" else "${ask.label}: files go to ${ask.newDestination}"
                         !move -> "${ask.label}: new files go to ${ask.target}; ${ask.moves.size} started or finished file(s) stay where they are and download again there"
@@ -1078,7 +1221,7 @@ class LibraryViewModel(
 
     private suspend fun scanInterrupted(dest: File): Interrupted = withContext(Dispatchers.IO) {
         // The default destination and every folder a rule points to; folders inside another root are walked once.
-        val all = (listOf(dest) + repo.rulesNow().map { File(it.destination) }).distinct().filter { it.isDirectory }
+        val all = (listOf(dest) + repo.rulesNow().filter { it.destination != app.softfog.tbdm.data.FOLLOW_DEFAULT }.map { File(it.destination) }).distinct().filter { it.isDirectory }
         val roots = all.filter { r -> all.none { o -> o != r && r.absoluteFile.normalize().path.startsWith(o.absoluteFile.normalize().path.trimEnd('/') + "/") } }
         if (roots.isEmpty()) return@withContext Interrupted()
         val queued = repo.queueNow().mapTo(HashSet()) { it.torrentId to it.fileId }
