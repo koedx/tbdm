@@ -264,15 +264,29 @@ fun LibraryScreen(
                     focused?.let { InfoPane(it, vm, destination, rules, watchedKeys) }
                     HorizontalDivider()
                     val list = torrents.orEmpty()
-                    // One footer line: library totals, cache age and the HUD (version + revision date).
-                    Text(
-                        "${list.size} torrents · ${formatBytes(list.sumOf { it.size })}  │  " +
-                            "${refreshedAt?.let { "cache ${LocalTime.dateTimeIso(it)}" } ?: "no cache yet"}  │  ${AppInfo.HUD}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                    )
+                    // One footer line: library totals, cache age and the HUD (version, build run, revision date).
+                    // The HUD is never cut: the totals and cache age are shortened instead (D-072).
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "${list.size} torrents · ${formatBytes(list.sumOf { it.size })}  │  " +
+                                "${refreshedAt?.let { "cache ${LocalTime.dateTimeIso(it)}" } ?: "no cache yet"}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        Text(
+                            "  │  ${AppInfo.HUD}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
                     AppNavBar(Dest.Library, queue.count { it.job.pending }, onNavigate)
                 }
             }

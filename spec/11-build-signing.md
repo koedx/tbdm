@@ -42,4 +42,4 @@
 - Foreground service (`dataSync`) and its notification; `POST_NOTIFICATIONS` on API 33+; `WAKE_LOCK`. The user-initiated job permission on API 34+ is deferred (D-023).
 
 ## Versioning
-- `appVersion` and `revisionDate` in `app/build.gradle.kts`, exposed as `BuildConfig.APP_VERSION` and `BuildConfig.REVISION_DATE`, shown together in the HUD.
+- `appVersion` and `revisionDate` in `app/build.gradle.kts`, exposed as `BuildConfig.APP_VERSION` and `BuildConfig.REVISION_DATE`, shown together in the HUD with `BuildConfig.BUILD_RUN` (`GITHUB_RUN_NUMBER`, 0 locally) as `v0.5.12 (66) · 2026-12-09` (D-072).

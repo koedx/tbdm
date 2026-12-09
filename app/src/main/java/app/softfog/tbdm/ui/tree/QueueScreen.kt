@@ -147,11 +147,21 @@ fun QueueScreen(vm: LibraryViewModel, onBack: () -> Unit, onNavigate: (Dest) -> 
                     // Tap to change the default folder (D-069).
                     var changeDefault by remember { mutableStateOf(false) }
                     if (changeDefault) app.softfog.tbdm.ui.common.DefaultLocationDialog(destination, onChoose = vm::chooseDefaultDestination, onDismiss = { changeDefault = false })
-                    Text(
-                        "Saving to $destination › · ${AppInfo.HUD}", style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
-                        modifier = Modifier.fillMaxWidth().clickable { changeDefault = true }.padding(horizontal = 16.dp, vertical = 4.dp),
-                    )
+                    // The HUD is never cut: the folder is shortened instead (D-072).
+                    Row(
+                        Modifier.fillMaxWidth().clickable { changeDefault = true }.padding(horizontal = 16.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "Saving to $destination ›", style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+                        )
+                        Text(
+                            " · ${AppInfo.HUD}", style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false,
+                        )
+                    }
                     AppNavBar(Dest.Transfers, pending.size, onNavigate)
                 }
             }
