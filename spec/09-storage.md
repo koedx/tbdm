@@ -18,13 +18,18 @@
 - Through SAF a sidecar replace is delete + rename (the provider won't overwrite), so a reader that finds no sidecar uses a complete `.tbdm.tmp` beside it.
 
 ## Settings → Storage volumes
+- Starts with the Default download folder card (path, free space, Change…; see Destination below).
 - Lists each storage volume (internal, SD card) with its path (`StorageVolume.directory` on API 30+, `/storage/<uuid>` on API 29), free and total space, and how the app writes there.
 - Offers the storage permission when it is missing (All files access on API 30+, the runtime permission on API 29).
 - "Grant folder…" opens the folder picker, on a removable volume where a grant is needed (API 29) or one already exists; grants are listed and can be revoked.
 - "Check" shows the Android version and whether All files access is on, then runs direct writes and, if a folder is granted, writes through it as well, each on a small test file in a `.tbdm-check` folder: create, write 64 KiB, append 64 KiB, seek and read back, rename, delete. Each step shows pass or fail with the error. The test file and folder are always removed.
 
 ## Destination
-- Default destination `/storage/emulated/0/Download/torbox` (Termux's `~/storage/downloads/torbox`). It can be changed in the UI and is shown in the footer.
+- Default download folder (D-069): where every torrent without a destination rule of its own is saved. It starts as `/storage/emulated/0/Download/torbox` (Termux's `~/storage/downloads/torbox`) and is app-wide (all accounts).
+  - Chosen in first-run setup (`03-accounts-onboarding.md`) and changed later from Library ⋮ → **Download location…** or the **Default download folder** card at the top of ⋮ → Storage volumes. All three use the same chooser: the current folder and its free space, one quick choice per mounted storage (`<volume>/Download/torbox`, with its free space; on Android 10 a card's opens the folder picker at the card's `Download`, as for rules), and **Choose folder…** (Android's folder picker; the grant is kept).
+  - A change covers only torrents without a rule of their own. When files of those are already started or finished at the old default, the user chooses **Move them** or **Leave them**, as for rules (below).
+  - The run reads the default before each file, as it reads the rules, so a change applies from the next file. A file being downloaded is paused only when it is among the files moved.
+  - The queue backup (`08-downloads.md`) moves with the default: it is written in the new folder and the old copy is removed.
 - Destination rules (D-034, D-047): a rule on a torrent, a folder or a file; the most specific wins (file, nearest folder, torrent, default). A rule on a torrent or folder covers everything below it, so a whole season goes to the SD card with one rule. The path below the destination still mirrors TorBox (torrent folder / sub-folders / file).
   - With auto-sorting (D-066, `17-auto-sorting.md`), a sorting folder (`Shows/`, `Movies/`, `Audiobooks/`, `Other/`) goes between the destination and the torrent folder.
   - Rules are stored in `destination_rule`, keyed by torrent id and the node's tree path (`""` = the whole torrent), and are read before each file, so a change applies from the next file of a running download.

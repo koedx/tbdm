@@ -77,9 +77,9 @@ class DownloadService : Service() {
                     stopSelf()
                     return@launch
                 }
-                val destination = File(graph.profiles.destination.first())
-                AppLog.i("Service") { "Run starting, default destination ${destination.path}" }
-                graph.downloads.run(graph.library(profile), destination)
+                AppLog.i("Service") { "Run starting, default destination ${graph.profiles.destination.first()}" }
+                // Read before each file, so a new default applies from the next file (D-069).
+                graph.downloads.run(graph.library(profile)) { File(graph.profiles.destination.first()) }
             } finally {
                 AppLog.i("Service") { "Run ended: ${graph.downloads.state.value.message}" }
                 if (wake.isHeld) wake.release()

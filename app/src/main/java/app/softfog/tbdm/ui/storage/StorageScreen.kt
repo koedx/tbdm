@@ -80,7 +80,7 @@ private fun volumes(context: Context): List<VolumeInfo> {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun StorageScreen(defaultDestination: String, onBack: () -> Unit) {
+fun StorageScreen(defaultDestination: String, onBack: () -> Unit, onChangeDefault: (String) -> Unit = {}) {
     BackHandler(onBack = onBack)
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -144,6 +144,20 @@ fun StorageScreen(defaultDestination: String, onBack: () -> Unit) {
             Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            // The default download folder (D-069), changed here or from Library ⋮ → Download location.
+            item {
+                var changing by remember { mutableStateOf(false) }
+                if (changing) app.softfog.tbdm.ui.common.DefaultLocationDialog(defaultDestination, onChoose = onChangeDefault, onDismiss = { changing = false })
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Default download folder", style = MaterialTheme.typography.titleMedium)
+                        val free = app.softfog.tbdm.ui.common.freeSpace(defaultDestination)
+                        Text(defaultDestination + (free?.let { " · ${formatBytes(it)} free" } ?: ""), style = MaterialTheme.typography.bodyMedium)
+                        Text("For torrents without a folder of their own.", style = MaterialTheme.typography.bodySmall)
+                        OutlinedButton(onClick = { changing = true }) { Text("Change…") }
+                    }
+                }
+            }
             item {
                 Text(
                     "Internal storage is written directly. On Android 11 and later, All files access lets the app write an SD card directly too; " +

@@ -176,13 +176,18 @@ private fun StorageStep(vm: OnboardingViewModel, onDone: () -> Unit) {
             modifier = Modifier.fillMaxWidth(),
         ) { Text("Allow storage access") }
     }
-    OutlinedTextField(
-        value = path,
-        onValueChange = { path = it },
-        label = { Text("Download folder") },
-        singleLine = true,
-        supportingText = { Text(free?.let { "${formatBytes(it)} free" } ?: "Free space unknown") },
-        modifier = Modifier.fillMaxWidth(),
+    // The default download folder (D-069): each storage's Download/torbox, or any folder from Android's picker.
+    var pickError by remember { mutableStateOf<String?>(null) }
+    val chooser = app.softfog.tbdm.ui.common.rememberFolderChooser(onPath = { path = it }, onError = { pickError = it }, mustCreate = false)
+    Text("Download folder", style = MaterialTheme.typography.titleSmall)
+    Text("$path · ${free?.let { "${formatBytes(it)} free" } ?: "free space unknown"}", style = MaterialTheme.typography.bodyMedium)
+    app.softfog.tbdm.ui.common.VolumeChoices(app.softfog.tbdm.ui.common.rememberVolumes(), chooser, current = path)
+    OutlinedButton(onClick = chooser.pickAny, modifier = Modifier.fillMaxWidth()) { Text("Choose folder…") }
+    pickError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+    Text(
+        "You can change it later in ⋮ → Download location.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     Button(
         onClick = { vm.setDestination(path); onDone() },

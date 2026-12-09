@@ -231,7 +231,10 @@ fun DestinationAskDialog(vm: LibraryViewModel) {
         title = { Text("Move ${a.moves.size} started or finished file(s)?") },
         text = {
             Text(
-                "${a.label} now goes to ${if (a.category != null) a.target else a.newDestination ?: "its inherited folder"}. ${a.moves.size} file(s) (${formatBytes(bytes)}) " +
+                (
+                    if (a.isDefault) "The default download folder becomes ${a.newDestination}. ${a.moves.size} file(s) (${formatBytes(bytes)}) of torrents without their own folder "
+                    else "${a.label} now goes to ${if (a.category != null) a.target else a.newDestination ?: "its inherited folder"}. ${a.moves.size} file(s) (${formatBytes(bytes)}) "
+                    ) +
                     "are already started or finished at the old place.\n\n" +
                     "Move them: they are copied to the new place, checked, and then removed from the old one. A running download is paused first.\n\n" +
                     "Leave them: they stay where they are and download again, from zero, at the new place.",

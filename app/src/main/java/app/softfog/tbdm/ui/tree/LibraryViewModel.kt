@@ -99,6 +99,8 @@ data class DestAsk(
     val moves: List<PlannedMove>,
     /** Set when this is a change of the torrent's sorting folder (D-066), not of a destination rule. */
     val category: app.softfog.tbdm.data.Category? = null,
+    /** Set when this is a change of the default download folder (D-069), not of a rule. */
+    val isDefault: Boolean = false,
 ) {
     /** Where the files go, in words, for the messages. */
     val target: String get() = when {
@@ -125,7 +127,9 @@ class LibraryViewModel(
     /** Asks the download service to pause (needs a Context, which the view model doesn't have). */
     private val pauseRun: () -> Unit = {},
     /** The device's mounted storage volumes now, for storage endpoints (D-063). */
-    volumes: () -> List<app.softfog.tbdm.storage.MountedVolume> = { emptyList() },
+    private val volumes: () -> List<app.softfog.tbdm.storage.MountedVolume> = { emptyList() },
+    /** Stores a new default download folder (D-069). */
+    private val setDefault: suspend (String) -> Unit = {},
 ) : ViewModel() {
 
     private val mover = FileMover(storage)
@@ -719,6 +723,29 @@ class LibraryViewModel(
         }
     }
 
+    /**
+     * Sets the default download folder (D-069). It covers every torrent without a rule of its own;
+     * if their files are already started or finished at the old default, asks first whether to move them.
+     */
+    fun chooseDefaultDestination(newDefault: String) {
+        viewModelScope.launch {
+            val old = destination.value
+            if (File(newDefault).path == File(old).path) return@launch
+            val before = repo.resolver(old)
+            val next = repo.resolver(newDefault)
+            val moves = withContext(Dispatchers.IO) {
+                repo.queueNow().mapNotNull { item ->
+                    val from = before(item).destination
+                    val to = next(item).destination
+                    if (from == to || !(item.job == JobState.Completed || item.bytesOnDisk > 0)) null
+                    else PlannedMove(item, File(from, item.path), File(to, item.path))
+                }
+            }
+            val ask = DestAsk(0, "", "Torrents without their own folder", newDefault, moves, isDefault = true)
+            if (moves.isEmpty()) applyDestination(ask, move = false) else _destAsk.value = ask
+        }
+    }
+
     private fun inside(node: Node, treePath: String) = when (node) {
         is Node.Torrent -> true
         is Node.Folder -> treePath.startsWith(node.path + "/")
@@ -750,6 +777,12 @@ class LibraryViewModel(
                     }
                 }
                 when {
+                    ask.isDefault && ask.newDestination != null -> {
+                        AppLog.i("Destination") { "Default download folder ${destination.value} -> ${ask.newDestination}" }
+                        setDefault(ask.newDestination)
+                        // The state follows DataStore; wait for it so the scans below use the new default.
+                        withTimeoutOrNull(5_000) { destination.first { File(it).path == File(ask.newDestination).path } }
+                    }
                     ask.category != null -> repo.setCategory(ask.torrentId, ask.category)
                     ask.newDestination == null -> repo.clearRule(ask.torrentId, ask.relPath)
                     else -> repo.setRule(ask.torrentId, ask.relPath, ask.newDestination)
@@ -773,6 +806,8 @@ class LibraryViewModel(
                 reconcileJobs(File(destination.value))
                 _messages.send(
                     when {
+                        ask.isDefault && ask.moves.isEmpty() -> "Default download folder: ${ask.newDestination}"
+                        ask.isDefault && !move -> "Default download folder: ${ask.newDestination}. ${ask.moves.size} started or finished file(s) stay where they are and download again there"
                         ask.category != null && ask.moves.isEmpty() -> "${ask.label}: sorted into ${ask.target}"
                         ask.moves.isEmpty() -> if (ask.newDestination == null) "${ask.label}: destination reset to inherited" else "${ask.label}: files go to ${ask.newDestination}"
                         !move -> "${ask.label}: new files go to ${ask.target}; ${ask.moves.size} started or finished file(s) stay where they are and download again there"
@@ -924,6 +959,10 @@ class LibraryViewModel(
     private val _restore = MutableStateFlow<QueueBackup?>(null)
     val restore: StateFlow<QueueBackup?> = _restore.asStateFlow()
 
+    /** The folder the offered backup was found in, when it isn't the default download folder (D-069). */
+    private val _restoreDir = MutableStateFlow<String?>(null)
+    val restoreDir: StateFlow<String?> = _restoreDir.asStateFlow()
+
     /** Set once the restore check has run, so an empty queue never overwrites a backup before it is offered. */
     private val restoreChecked = MutableStateFlow(false)
 
@@ -935,7 +974,14 @@ class LibraryViewModel(
             val emptyQueue = repo.queueNow().isEmpty()
             val emptyMarks = repo.savedNow().isEmpty() && repo.watchedNow().isEmpty()
             if (!emptyQueue && !emptyMarks) return@withContext null
-            backupFile(dest).takeIf { it.isFile }?.let { runCatching { QueueBackup.decode(it.readText()) }.getOrNull() }
+            // The default first, then each storage's TBxDM root (D-069): after a reinstall the default
+            // starts on internal storage, while the backup may sit on the SD card it was moved to.
+            val candidates = (listOf(backupFile(dest)) +
+                runCatching { volumes() }.getOrDefault(emptyList()).map { backupFile(File(it.root, app.softfog.tbdm.ui.common.TBXDM_ROOT).path) })
+                .distinctBy { it.path }
+            val found = candidates.firstOrNull { it.isFile }
+            _restoreDir.value = found?.parentFile?.path?.takeIf { found.path != backupFile(dest).path }
+            found?.let { runCatching { QueueBackup.decode(it.readText()) }.getOrNull() }
                 ?.let { b -> b.copy(jobs = if (emptyQueue) b.jobs else emptyList(), saved = if (emptyMarks) b.saved else emptyList(), watched = if (emptyMarks) b.watched else emptyList()) }
         }
         val hasAny = backup != null && (backup.jobs.isNotEmpty() || backup.saved.isNotEmpty() || backup.watched.isNotEmpty())
@@ -949,7 +995,16 @@ class LibraryViewModel(
     fun restoreJobs() {
         val backup = _restore.value ?: return
         _restore.value = null
+        val elsewhere = _restoreDir.value
+        _restoreDir.value = null
         viewModelScope.launch {
+            // A backup lives in the default download folder, so one found elsewhere was written when
+            // that folder was the default: it becomes the default again, so restored jobs find their files.
+            if (elsewhere != null) {
+                AppLog.i("Destination") { "Restore: default download folder ${destination.value} -> $elsewhere" }
+                setDefault(elsewhere)
+                withTimeoutOrNull(5_000) { destination.first { File(it).path == File(elsewhere).path } }
+            }
             backup.rules.forEach { repo.setRule(it.torrentId, it.relPath, it.destination) }
             repo.enqueue(backup.jobs.map { QueueItemEntity(it.torrentId, it.fileId, 0, it.path, it.size, it.state, it.reason) })
             // Saved copies and Watched marks (D-063), merged: records already here stay.
@@ -974,7 +1029,7 @@ class LibraryViewModel(
         }
     }
 
-    fun dismissRestore() { _restore.value = null }
+    fun dismissRestore() { _restore.value = null; _restoreDir.value = null }
 
     /**
      * Writes the queue backup a few seconds after the queue settles, atomically, through the
@@ -985,12 +1040,14 @@ class LibraryViewModel(
     private suspend fun backupQueue() {
         restoreChecked.first { it }
         var sawJobs = false
+        // The last file written: when the default download folder changes, the backup moves with it (D-069).
+        var written: File? = backupFile(destinationFlow.first())
         val records = combine(repo.saved, repo.watched, repo.categories) { sv, w, c -> Triple(sv, w, c) }
-        combine(repo.queue, repo.rules, repo.endpoints, records) { q, rules, eps, (sv, w, c) -> Marks(q, rules, eps, sv, w, c) }
-            .debounce(BACKUP_DEBOUNCE_MS).collectLatest { (q, rules, eps, sv, w, cats) ->
+        combine(repo.queue, repo.rules, repo.endpoints, records, destination) { q, rules, eps, (sv, w, c), d -> Marks(q, rules, eps, sv, w, c, d) }
+            .debounce(BACKUP_DEBOUNCE_MS).collectLatest { (q, rules, eps, sv, w, cats, d) ->
             if (q.isNotEmpty() || sv.isNotEmpty() || w.isNotEmpty()) sawJobs = true
             if (!sawJobs || _restore.value != null) return@collectLatest
-            val file = backupFile()
+            val file = backupFile(d)
             val backup = QueueBackup(
                 accountId = repo.accountId,
                 writtenAt = Instant.now().truncatedTo(ChronoUnit.SECONDS).toString(),
@@ -1006,6 +1063,14 @@ class LibraryViewModel(
                     val backend = storage.backendFor(file)
                     file.parentFile?.let(backend::mkdirs)
                     backend.writeAtomically(file, backup.encode())
+                    val old = written
+                    written = file
+                    // No copy left behind at the old default (no cruft).
+                    if (old != null && old.path != file.path && old.isFile) {
+                        runCatching { storage.backendFor(old).delete(old) }
+                            .onSuccess { AppLog.i("Backup") { "Queue backup moved from ${old.path} to ${file.path}" } }
+                            .onFailure { e -> AppLog.e("Backup", e) { "Couldn't remove the old queue backup ${old.path}" } }
+                    }
                 }.onFailure { _messages.send("Couldn't write the queue backup ${file.name}: ${it.message}") }
             }
         }
@@ -1100,6 +1165,7 @@ class LibraryViewModel(
         val sv: List<app.softfog.tbdm.data.SavedFileEntity>,
         val w: List<app.softfog.tbdm.data.WatchedEntity>,
         val cats: List<app.softfog.tbdm.data.TorrentCategoryEntity>,
+        val dest: String,
     )
 
     private companion object {
