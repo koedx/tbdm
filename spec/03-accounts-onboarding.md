@@ -14,7 +14,7 @@ Shown only when no profile exists. Each step can be revisited from Settings.
    - Success saves the profile under its email and continues.
    - A 401 says "TorBox rejected this key" and keeps the field.
    - Offline: **Save without checking**, with a note that the key is checked on the first refresh.
-3. **Storage access and download folder.** Grant storage access (`09-storage.md`), confirm or change `Download/torbox`, and show the free space.
+3. **Storage access and download folder.** Grant storage access (`09-storage.md`), then confirm `Download/torbox` on internal storage or pick another with the default-folder chooser (each storage's `Download/torbox`, or Choose folder…, D-069), showing the free space. It can be changed later in ⋮ → Download location.
 After the last step the library screen opens and runs the first refresh with its usual progress bar ("Refreshing library… page i, N torrents"). Offline, it says "No cached library yet. Refresh when online."
 
 ## Key storage

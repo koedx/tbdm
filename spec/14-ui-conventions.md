@@ -4,7 +4,7 @@ Standard Material 3 patterns ("bspp": best practice, standard patterns) for icon
 
 - Top app bar: back arrow (←) at the top left of sub-screens; actions as icons at the top right; the overflow menu (⋮) always last.
 - A bottom navigation bar switches the four main views: Library, Transfers (N pending), History, Saved. Back from another view returns to Library. The mini-player (download strip: name, %, speed, time left, Pause/Resume) sits above it in Library and Transfers.
-- Library actions, left to right: Sort (menu with direction) (menu, current option ticked), Refresh (a spinner while it runs), ⋮ (Storage volumes, Updates, Diagnostics).
+- Library actions, left to right: Sort (menu with direction) (menu, current option ticked), Refresh (a spinner while it runs), ⋮ (Speed limit, Sort into Shows, Movies…, Download location…, Storage volumes, Diagnostics, About).
 - Icons are Material icons (vector drawables in `res/drawable`, Apache 2.0). Every icon button has a content description and shows its label as a tooltip on long press.
 - Touch targets are at least 48 dp. Every tappable element shows Material's ripple (state layer) when pressed; actions that take time also change visibly ("Checking…", a spinner, a progress bar).
 - Long press on a list row starts selection; while selecting, a tap toggles a row. Every long-press action is also reachable without a long press, except the Start button's tools menu (`13-diagnostics.md`).

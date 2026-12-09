@@ -99,6 +99,7 @@ fun LibraryScreen(
     val interrupted by vm.interrupted.collectAsStateWithLifecycle()
     val run by vm.run.collectAsStateWithLifecycle()
     val restore by vm.restore.collectAsStateWithLifecycle()
+    val restoreDir by vm.restoreDir.collectAsStateWithLifecycle()
     val rules by vm.rules.collectAsStateWithLifecycle()
     val autoSort by vm.autoSort.collectAsStateWithLifecycle()
     val hideSaved by vm.hideSaved.collectAsStateWithLifecycle()
@@ -153,6 +154,8 @@ fun LibraryScreen(
                         var menu by remember { mutableStateOf(false) }
                         var speedDialog by remember { mutableStateOf(false) }
                         if (speedDialog) SpeedLimitDialog(onDismiss = { speedDialog = false })
+                        var locationDialog by remember { mutableStateOf(false) }
+                        if (locationDialog) app.softfog.tbdm.ui.common.DefaultLocationDialog(destination, onChoose = vm::chooseDefaultDestination, onDismiss = { locationDialog = false })
                         Box {
                             IconAction(R.drawable.ic_more_vert, "More options", onClick = { menu = true })
                             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -163,6 +166,7 @@ fun LibraryScreen(
                                     trailingIcon = { androidx.compose.material3.Checkbox(checked = autoSort, onCheckedChange = null) },
                                     onClick = { menu = false; vm.setAutoSort(!autoSort) },
                                 )
+                                DropdownMenuItem(text = { Text("Download location…") }, onClick = { menu = false; locationDialog = true })
                                 DropdownMenuItem(text = { Text("Storage volumes") }, onClick = { menu = false; onOpenStorage() })
                                 DropdownMenuItem(text = { Text("Diagnostics") }, onClick = { menu = false; onOpenLog() })
                                 DropdownMenuItem(text = { Text("About") }, onClick = { menu = false; onOpenAbout() })
@@ -216,7 +220,9 @@ fun LibraryScreen(
                                     b.jobs.size.takeIf { it > 0 }?.let { "$it job(s)" },
                                     b.saved.size.takeIf { it > 0 }?.let { "$it saved" },
                                     b.watched.size.takeIf { it > 0 }?.let { "$it watched" },
-                                ).joinToString(", "),
+                                ).joinToString(", ") +
+                                    // Found outside the default folder (D-069): restoring makes that folder the default again.
+                                    (restoreDir?.let { " · its download folder $it becomes the default again" } ?: ""),
                                 color = MaterialTheme.colorScheme.onTertiaryContainer,
                                 modifier = Modifier.weight(1f),
                             )
@@ -311,6 +317,7 @@ fun LibraryScreen(
     RemoveJobsDialog(vm)
     app.softfog.tbdm.ui.saved.SavedDialogs(vm.saved, destination, onDownloadAgain = vm::downloadAgain)
     DestinationAskDialog(vm)
+    RelocateDialog(vm)
     QueueAddDialog(vm)
     if (selecting) androidx.activity.compose.BackHandler { vm.clearSelection() }
     chipFor?.let { r ->
@@ -497,7 +504,7 @@ private fun InfoPane(node: Node, vm: LibraryViewModel, defaultDestination: Strin
         Text(infoLine(node), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         // The destination field: tap to choose where this item (and everything below it) is saved.
         Text(
-            "Saves to: ${resolved.copy(category = category).destination} · ${destinationSource(resolved.from, own != null)} ›",
+            "Saves to: ${resolved.copy(category = category).destination} · ${destinationSource(resolved.from.takeUnless { resolved.followsDefault }, own != null)} ›",
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.primary,
             modifier = Modifier.fillMaxWidth().clickable { picking = true }.padding(vertical = 8.dp),

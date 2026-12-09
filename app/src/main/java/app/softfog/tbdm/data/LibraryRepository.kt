@@ -169,6 +169,7 @@ class LibraryRepository(
 
     /** The tree path of each file, by torrent name, for rules set on nodes. */
     suspend fun torrentName(id: Long): String? = dao.torrentNames().firstOrNull { it.id == id }?.name
+    suspend fun torrentNames(): Map<Long, String> = dao.torrentNames().associate { it.id to it.name }
 
     suspend fun setRule(torrentId: Long, relPath: String, destination: String) = dao.putRule(DestinationRuleEntity(torrentId, relPath, destination))
     suspend fun clearRule(torrentId: Long, relPath: String) = dao.deleteRule(torrentId, relPath)

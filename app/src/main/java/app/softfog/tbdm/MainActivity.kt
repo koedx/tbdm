@@ -65,6 +65,7 @@ class MainActivity : ComponentActivity() {
                                     graph.storage,
                                     pauseRun = { DownloadService.pause(applicationContext) },
                                     volumes = { app.softfog.tbdm.storage.Volumes.mounted(applicationContext) },
+                                    setDefault = { graph.profiles.setDestination(it) },
                                 )
                             }
                         })
@@ -77,7 +78,11 @@ class MainActivity : ComponentActivity() {
                         // Back from any other view returns to Library (Material's top-level navigation).
                         if (dest != Dest.Library) androidx.activity.compose.BackHandler { dest = Dest.Library }
                         when {
-                            showStorage -> StorageScreen(destination, onBack = { showStorage = false })
+                            showStorage -> {
+                                StorageScreen(destination, onBack = { showStorage = false }, onChangeDefault = vm::chooseDefaultDestination)
+                                // Asked here too, when the default changes from this screen (D-069).
+                                app.softfog.tbdm.ui.tree.RelocateDialog(vm)
+                            }
                             showLog -> DiagnosticsScreen(onBack = { showLog = false })
                             about == AboutPage.About -> AboutScreen(onBack = { about = AboutPage.None }, onLicenses = { about = AboutPage.Licenses })
                             about == AboutPage.Licenses -> LicensesScreen(onBack = { about = AboutPage.About })

@@ -60,8 +60,11 @@ class DownloadRunner(private val downloader: FileDownloader) {
 
     @Synchronized fun restartFromZero(torrentId: Long, fileId: Long) { restart += torrentId to fileId }
 
-    /** [destination] is the default; destination rules (D-034) are read before each file, so changes apply from the next one. */
-    suspend fun run(repo: LibraryRepository, destination: File) {
+    /**
+     * [defaultFolder] gives the default download folder; it and the destination rules (D-034) are read
+     * before each file, so changes apply from the next one (D-069).
+     */
+    suspend fun run(repo: LibraryRepository, defaultFolder: suspend () -> File) {
         val attempted = HashSet<Pair<Long, Long>>()
         var curTarget: File? = null
         _state.value = RunState(running = true, message = "Starting")
@@ -75,6 +78,7 @@ class DownloadRunner(private val downloader: FileDownloader) {
                 attempted += key
                 val index = attempted.size
                 val count = index + queue.count { (it.torrentId to it.fileId) !in attempted }
+                val destination = defaultFolder()
                 // The torrent's sorting folder is decided for good before its first file (D-066).
                 runCatching { repo.freezeCategory(item.torrentId, destination.path) }.onFailure { e -> AppLog.e("Run", e) { "Couldn't store the torrent's category" } }
                 val where = repo.resolver(destination.path)(item).destination

@@ -4,7 +4,8 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 /**
- * `.tbdm-queue-<account>.json` in the default destination (D-032, D-039): the whole job list,
+ * `.tbdm-queue-<account>.json` in the default destination and, when that isn't on internal storage,
+ * also in internal storage's Download/torbox (D-032, D-039, D-071): the whole job list,
  * destination rules, (since version 3, D-063) storage endpoints, saved copies and Watched marks, and
  * (since version 4, D-066) sorting folders,
  * so they survive an uninstall or cleared app data. Written atomically after changes.
@@ -24,6 +25,8 @@ data class QueueBackup(
     val watched: List<Watched> = emptyList(),
     /** Torrents' sorting folders (D-066); added in version 4. */
     val categories: List<Category> = emptyList(),
+    /** The default download folder when it was written (D-071); null in older backups. */
+    val defaultFolder: String? = null,
 ) {
     @Serializable
     data class Category(val torrentKey: String, val category: String, val source: String, val setAt: String)

@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -105,6 +106,8 @@ fun QueueScreen(vm: LibraryViewModel, onBack: () -> Unit, onNavigate: (Dest) -> 
     val tabJobs = if (tab == 0) pending + skipped else completed
     val selectedKeys by vm.selected.collectAsStateWithLifecycle()
     val selecting = selectedKeys.isNotEmpty()
+    // Jobs not going to the default folder get a badge (D-070).
+    val away by vm.awayFromDefault.collectAsStateWithLifecycle()
     fun tap(item: QueueItemEntity) { if (selecting) vm.toggleJob(item) else if (tab == 0) selected = item }
     LaunchedEffect(vm) {
         vm.undoable.collect { u ->
@@ -137,12 +140,17 @@ fun QueueScreen(vm: LibraryViewModel, onBack: () -> Unit, onNavigate: (Dest) -> 
             Surface(tonalElevation = 3.dp) {
                 Column(Modifier.fillMaxWidth()) {
                     QueueSelectionBar(vm, queue.count { "f${it.torrentId}:${it.fileId}" in selectedKeys }, completedTab = tab == 1)
+                    // Moves started here (Move to…) show their progress here too (D-070).
+                    MoveStrip(vm)
                     // The same mini-player as in Library (D-055): one place for name, %, speed, time left, Pause/Resume.
                     DownloadStrip(vm, onStart = startDownloads, onOpenQueue = {}, onOpenLog = onOpenLog)
+                    // Tap to change the default folder (D-069).
+                    var changeDefault by remember { mutableStateOf(false) }
+                    if (changeDefault) app.softfog.tbdm.ui.common.DefaultLocationDialog(destination, onChoose = vm::chooseDefaultDestination, onDismiss = { changeDefault = false })
                     Text(
-                        "Saving to $destination · ${AppInfo.HUD}", style = MaterialTheme.typography.labelSmall,
+                        "Saving to $destination › · ${AppInfo.HUD}", style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                        modifier = Modifier.fillMaxWidth().clickable { changeDefault = true }.padding(horizontal = 16.dp, vertical = 4.dp),
                     )
                     AppNavBar(Dest.Transfers, pending.size, onNavigate)
                 }
@@ -207,7 +215,7 @@ fun QueueScreen(vm: LibraryViewModel, onBack: () -> Unit, onNavigate: (Dest) -> 
                     ReorderableItem(reorder, key = jobKey(item)) { isDragging ->
                         SwipeJob(item, vm, enabled = !isDragging && !selecting) {
                             QueueLine(
-                                item, gone = (item.torrentId to item.fileId) !in present, run = run,
+                                item, gone = (item.torrentId to item.fileId) !in present, run = run, away = away[item.torrentId to item.fileId],
                                 checked = "f${item.torrentId}:${item.fileId}" in selectedKeys, onLongPress = { vm.toggleJob(item) }, onClick = { tap(item) },
                                 lifted = isDragging,
                                 handle = {
@@ -233,7 +241,7 @@ fun QueueScreen(vm: LibraryViewModel, onBack: () -> Unit, onNavigate: (Dest) -> 
                     }
                     itemsIndexed(skipped, key = { _, q -> "s" + jobKey(q) }) { _, item ->
                         SwipeJob(item, vm, enabled = !selecting) {
-                            QueueLine(item, gone = (item.torrentId to item.fileId) !in present, run = run, checked = "f${item.torrentId}:${item.fileId}" in selectedKeys, onLongPress = { vm.toggleJob(item) }, onClick = { tap(item) })
+                            QueueLine(item, gone = (item.torrentId to item.fileId) !in present, run = run, away = away[item.torrentId to item.fileId], checked = "f${item.torrentId}:${item.fileId}" in selectedKeys, onLongPress = { vm.toggleJob(item) }, onClick = { tap(item) })
                         }
                     }
                 }
@@ -242,6 +250,7 @@ fun QueueScreen(vm: LibraryViewModel, onBack: () -> Unit, onNavigate: (Dest) -> 
     }
 
     selected?.let { item -> ReorderDialog(vm, item, onDismiss = { selected = null }, onRemove = { vm.removeFromQueue(item) }) }
+    RelocateDialog(vm)
     RemoveJobsDialog(vm)
     app.softfog.tbdm.ui.saved.SavedDialogs(vm.saved, destination, onDownloadAgain = vm::downloadAgain)
 }
@@ -264,6 +273,7 @@ private fun CompletedTab(
     }
     val selecting = selectedKeys.isNotEmpty()
     val marks by vm.saved.marks.collectAsStateWithLifecycle()
+    val away by vm.awayFromDefault.collectAsStateWithLifecycle()
     LazyColumn(modifier) {
         item(key = "summary") {
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -278,7 +288,7 @@ private fun CompletedTab(
         itemsIndexed(completed, key = { _, q -> "c" + jobKey(q) }) { _, item ->
             SwipeJob(item, vm, enabled = !selecting, completed = true) {
                 CompletedLine(
-                    item, journal[item.torrentId to item.fileId], gone = (item.torrentId to item.fileId) !in present,
+                    item, journal[item.torrentId to item.fileId], gone = (item.torrentId to item.fileId) !in present, away = away[item.torrentId to item.fileId],
                     checked = "f${item.torrentId}:${item.fileId}" in selectedKeys, onLongPress = { vm.toggleJob(item) }, onClick = { onTap(item) },
                     // Not where it was saved (D-064): ! opens Relink.
                     onRelink = marks["f${item.torrentId}:${item.fileId}"]?.takeIf { it.state == app.softfog.tbdm.data.SavedState.Missing }?.record?.let { r -> { vm.saved.openRelink(r) } },
@@ -292,7 +302,7 @@ private fun CompletedTab(
 @Composable
 @OptIn(ExperimentalFoundationApi::class)
 private fun CompletedLine(
-    item: QueueItemEntity, entry: JournalEntity?, gone: Boolean, checked: Boolean, onLongPress: () -> Unit, onClick: () -> Unit,
+    item: QueueItemEntity, entry: JournalEntity?, gone: Boolean, away: String?, checked: Boolean, onLongPress: () -> Unit, onClick: () -> Unit,
     onRelink: (() -> Unit)? = null,
 ) {
     Row(
@@ -310,6 +320,7 @@ private fun CompletedLine(
                 color = if (gone) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(completedStats(item, entry), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+            away?.let { AwayBadge(it) }
             entry?.let {
                 Text(
                     "→ ${it.destination}/${item.path.substringBeforeLast('/', "")}".trimEnd('/'),
@@ -347,7 +358,7 @@ internal fun completedStats(item: QueueItemEntity, entry: JournalEntity?): Strin
 @Composable
 @OptIn(ExperimentalFoundationApi::class)
 private fun QueueLine(
-    item: QueueItemEntity, gone: Boolean, run: app.softfog.tbdm.download.RunState, checked: Boolean, onLongPress: () -> Unit, onClick: () -> Unit,
+    item: QueueItemEntity, gone: Boolean, run: app.softfog.tbdm.download.RunState, away: String?, checked: Boolean, onLongPress: () -> Unit, onClick: () -> Unit,
     lifted: Boolean = false, handle: (@Composable () -> Unit)? = null,
 ) {
     val live = run.running && run.current?.let { it.torrentId == item.torrentId && it.fileId == item.fileId } == true
@@ -391,6 +402,7 @@ private fun QueueLine(
                 style = MaterialTheme.typography.labelMedium,
                 color = if (state == JobState.NeedsAttention) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
             )
+            away?.let { AwayBadge(it) }
         }
         handle?.invoke()
     }
@@ -402,6 +414,8 @@ private fun QueueLine(
 private fun QueueSelectionBar(vm: LibraryViewModel, count: Int, completedTab: Boolean) {
     if (count == 0) return
     var more by remember { mutableStateOf(false) }
+    var moveTo by remember { mutableStateOf(false) }
+    if (moveTo) MoveToDialog(vm, count, onDismiss = { moveTo = false })
     Surface(color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(horizontal = 4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -412,12 +426,17 @@ private fun QueueSelectionBar(vm: LibraryViewModel, count: Int, completedTab: Bo
                     DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
                         if (!completedTab) DropdownMenuItem(text = { Text("Skip (don't download)") }, onClick = { more = false; vm.skipSelectedJobs() })
                         if (!completedTab) DropdownMenuItem(text = { Text("Download again (unskip)") }, onClick = { more = false; vm.unskipSelection() })
+                        DropdownMenuItem(text = { Text("Move to…") }, onClick = { more = false; moveTo = true })
                         DropdownMenuItem(text = { Text("Clear selection") }, onClick = { more = false; vm.clearSelection() })
                     }
                 }
             }
             if (completedTab) Row(Modifier.padding(bottom = 4.dp)) {
                 TextButton(onClick = { vm.clearCompleted(vm.selectedJobs()) }) { Text("Clear from Transfers") }
+                TextButton(onClick = { moveTo = true }) {
+                    Icon(painterResource(R.drawable.ic_drive_file_move), contentDescription = null)
+                    Text("  Move to…")
+                }
             } else Row(Modifier.padding(bottom = 4.dp)) {
                 TextButton(onClick = vm::moveSelectedToTop) { Text("Move to top") }
                 TextButton(onClick = vm::dequeueSelectedJobs) {
@@ -464,4 +483,55 @@ private fun SwipeJob(item: QueueItemEntity, vm: LibraryViewModel, enabled: Boole
             }
         },
     ) { content() }
+}
+
+/**
+ * The folder a job goes to when it isn't the default (D-070): an SD card glyph and the card's name,
+ * or a folder glyph and the folder's name, in the tertiary accent. Jobs going to the default show nothing.
+ */
+@Composable
+private fun AwayBadge(base: String) {
+    val mounted = app.softfog.tbdm.ui.common.rememberVolumes()
+    val located = app.softfog.tbdm.data.SavedPaths.locate(base, app.softfog.tbdm.storage.SafBackend.primaryRoot.path)
+    val card = located != null && located.volumeId != app.softfog.tbdm.data.SavedPaths.PRIMARY
+    val cardName = if (card) mounted.firstOrNull { it.volumeId == located?.volumeId }?.description ?: "SD card" else null
+    val folder = java.io.File(base).name.ifEmpty { base }
+    val label = cardName?.let { "$it › $folder" } ?: folder
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
+        Icon(
+            painterResource(if (card) R.drawable.ic_sd_card else R.drawable.ic_drive_file_move),
+            contentDescription = if (card) "On an SD card, not the default folder" else "Not the default folder",
+            tint = MaterialTheme.colorScheme.tertiary,
+            modifier = Modifier.size(14.dp),
+        )
+        Text(" $label", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary, maxLines = 1)
+    }
+}
+
+/** Transfers → Move to… (D-070): the default folder, each storage's Download/torbox, or any folder. */
+@Composable
+private fun MoveToDialog(vm: LibraryViewModel, count: Int, onDismiss: () -> Unit) {
+    val default by vm.destination.collectAsStateWithLifecycle()
+    var error by remember { mutableStateOf<String?>(null) }
+    val chooser = app.softfog.tbdm.ui.common.rememberFolderChooser(onPath = { p -> onDismiss(); vm.moveSelectedJobsTo(p) }, onError = { error = it })
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Move $count job(s) to…") },
+        text = {
+            Column {
+                TextButton(onClick = { onDismiss(); vm.moveSelectedJobsTo(app.softfog.tbdm.data.FOLLOW_DEFAULT) }) {
+                    Text("Default folder ($default)", maxLines = 2)
+                }
+                Text(
+                    "They follow the default from then on, also when it changes.",
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(start = 12.dp),
+                )
+                app.softfog.tbdm.ui.common.VolumeChoices(app.softfog.tbdm.ui.common.rememberVolumes(), chooser)
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp)) }
+            }
+        },
+        confirmButton = { TextButton(onClick = chooser.pickAny) { Text("Choose folder…") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }

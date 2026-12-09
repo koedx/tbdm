@@ -5,7 +5,13 @@ package app.softfog.tbdm.data
  * default. [base] is the rule's or default folder; [category] adds its sorting folder below it
  * (D-066), and [destination] is the two together: the file is at destination / TorBox path.
  */
-data class Resolved(val base: String, val from: String?, val category: Category = Category.None) {
+data class Resolved(
+    val base: String,
+    val from: String?,
+    val category: Category = Category.None,
+    /** It goes to the default folder: no rule, or a [FOLLOW_DEFAULT] rule (D-070). */
+    val followsDefault: Boolean = from == null,
+) {
     val destination: String get() = category.folder?.let { base.trimEnd('/') + "/" + it } ?: base
 }
 
@@ -20,6 +26,12 @@ interface RuleLike {
     val destination: String
 }
 
+/**
+ * A rule whose destination is [FOLLOW_DEFAULT] sends its node to the default download folder,
+ * whatever that is now, overriding a rule further up (D-070: Move to… → Default folder).
+ */
+const val FOLLOW_DEFAULT = ""
+
 class RuleIndex(rules: List<RuleLike>) {
     private val byKey = HashMap<String, String>(rules.size * 2)
 
@@ -28,12 +40,12 @@ class RuleIndex(rules: List<RuleLike>) {
     fun resolve(torrentId: Long, path: String, default: String): Resolved {
         var p = path
         while (true) {
-            byKey[key(torrentId, p)]?.let { return Resolved(it, p) }
+            byKey[key(torrentId, p)]?.let { return Resolved(it.ifEmpty { default }, p, followsDefault = it.isEmpty()) }
             val cut = p.lastIndexOf('/')
             if (cut < 0) break
             p = p.substring(0, cut)
         }
-        byKey[key(torrentId, "")]?.let { return Resolved(it, "") }
+        byKey[key(torrentId, "")]?.let { return Resolved(it.ifEmpty { default }, "", followsDefault = it.isEmpty()) }
         return Resolved(default, null)
     }
 
