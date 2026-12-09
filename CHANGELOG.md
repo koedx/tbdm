@@ -8,7 +8,8 @@ starts with its highlights; changes land in Unreleased with the commit that make
 ## [Unreleased]
 
 ### Highlights
-- Change the default download folder any time: ⋮ → Download location… offers each storage's Download/torbox (internal or SD card) or any folder, and asks whether files already started there should move
+- Change the default download folder any time: ⋮ → Download location… offers each storage's Download/torbox (internal or SD card) or any folder, and can take every active job (and, if you like, completed files) along, after checking space and write access
+- Transfers: select jobs and Move to… another folder or back to the default; jobs not saving to the default folder show where they go
 - Auto-sorting: new downloads go into Shows, Movies, Audiobooks or Other folders, detected from the file names; change a torrent's folder in its info pane, or turn sorting off in ⋮. Files you already have stay where they are
 - A finished file you moved or deleted outside TBxDM is no longer downloaded again on its own: it stays completed with ! so you can relink it, say where it is (another device, a card that's out) or download it again
 - Saved: see where every offline copy is, on this device, on each SD card and on other devices; a card that's out never makes files look lost
@@ -29,6 +30,9 @@ starts with its highlights; changes land in Unreleased with the commit that make
 - Download location… in the Library ⋮ menu and a Default download folder card in Storage volumes, with free space for each storage (D-069)
 - First-run setup picks the download folder from the same choices instead of a typed path
 - The queue backup follows the default folder, and a backup on an SD card is found again after a reinstall
+- Transfers → select jobs → Move to…: the default folder, a storage's Download/torbox or any folder; files on disk move along after space and write checks (D-070)
+- A badge on Transfers rows that don't save to the default folder: an SD card or folder glyph and the folder's name
+- Tap "Saving to …" in Transfers to change the default folder
 - A fixed download link to the newest build (`releases/download/latest/tbdm.apk`), linked from the README with install steps (D-068).
 - Auto-sorting into Shows, Movies, Audiobooks and Other, on by default (Library ⋮ → Sort into Shows, Movies…). A torrent's folder is decided right before its first file downloads and then stays (D-066).
 - "Where should this be saved?" has a one-tap choice per storage: its `Download/torbox` folder, created if needed (D-067).
