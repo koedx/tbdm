@@ -25,6 +25,7 @@ starts with its highlights; changes land in Unreleased with the commit that make
 - Folders show whether they are open or closed with standard › and ⌄ arrows
 
 ### Added
+- A fixed download link to the newest build (`releases/download/latest/tbdm.apk`), linked from the README with install steps (D-067).
 - Auto-sorting into Shows, Movies, Audiobooks and Other, on by default (Library ⋮ → Sort into Shows, Movies…). A torrent's folder is decided right before its first file downloads and then stays (D-065).
 - "Where should this be saved?" has a one-tap choice per storage: its `Download/torbox` folder, created if needed (D-066).
 - Info pane: "Sorted into" shows a torrent's folder and why; tap it to choose another (or none). Started or finished files can be moved along.

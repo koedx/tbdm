@@ -331,3 +331,8 @@ Supersedes: the doc's "a setting, off by default" (the user chose on); the file 
 What: Each storage's TBxDM root is `<volume>/Download/torbox`, and the sorting folders of D-065 go below it. The destination dialog offers a quick choice per mounted volume that sets the rule to that folder, creating it; on Android 10 a card's quick choice opens the folder picker at the card's `Download` so the write grant is given in the same step.
 Why: User request (2026-12-09): sort folders all live under a `torbox` root inside Download on every storage, which keeps permissions simple (Download is the one shared folder every Android version lets the app use the same way).
 Supersedes: nothing (refines D-034's free folder choice and D-065).
+
+## D-067 · 2026-12-09
+What: CI also keeps a pre-release tagged `latest` whose single asset `tbdm.apk` is the newest build from `main` (its tag is moved to the build's commit), and the README links to `releases/download/latest/tbdm.apk` with install steps and a short description of the app.
+Why: User request (2026-12-09): a fixed, public direct link to the newest build for installing on a new device. GitHub's own `releases/latest` only follows non-pre-releases, and dev builds' file names change with each build. The tag `latest` and the name `tbdm.apk` match neither the updater's `dev-<sha>-run<N>` tags nor apkdelta's `tbdm-*.apk`, so both are unaffected. A fixed name is the exception to "no rolling filenames", made at the user's request for this one download link.
+Supersedes: the one-line README.

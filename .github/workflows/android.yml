@@ -162,6 +162,19 @@ jobs:
             gh release create "$tag" "dist/${{ steps.apk.outputs.name }}" $map --prerelease --target "$GITHUB_SHA" \
               --title "Development build ${GITHUB_SHA::7} (run ${GITHUB_RUN_NUMBER})" --notes "$notes"
           fi
+          # A fixed link to the newest build for the README and new devices (D-067): the pre-release
+          # "latest" always holds tbdm.apk. Neither its tag nor that name matches the updater's dev tags
+          # or apkdelta's tbdm-*.apk, so both keep using the dev-<sha>-run<N> releases.
+          cp "dist/${{ steps.apk.outputs.name }}" dist/tbdm.apk
+          latest_notes="Always the newest development build: currently v${{ steps.apk.outputs.version }} (${GITHUB_SHA::7}, run ${GITHUB_RUN_NUMBER}), the same APK as release ${tag}. Direct link: https://github.com/${GITHUB_REPOSITORY}/releases/download/latest/tbdm.apk"
+          if gh release view latest >/dev/null 2>&1; then
+            gh api -X PATCH "repos/${GITHUB_REPOSITORY}/git/refs/tags/latest" -f sha="$GITHUB_SHA" -F force=true >/dev/null
+            gh release upload latest dist/tbdm.apk --clobber
+            gh release edit latest --notes "$latest_notes"
+          else
+            gh release create latest dist/tbdm.apk --prerelease --target "$GITHUB_SHA" \
+              --title "Latest development build" --notes "$latest_notes"
+          fi
           # Keep the 10 newest dev builds; older ones (and the retired rolling "dev") are removed.
           gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" --paginate \
             --jq '.[] | select(.prerelease and (.tag_name | test("^dev(-.*-run[0-9]+)?$"))) | [.created_at, .tag_name] | @tsv' \
