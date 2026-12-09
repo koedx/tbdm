@@ -2,6 +2,8 @@
 
 From 0.5.1 tbdm uses SoftFog Core (koedx/softfog, git submodule at `softfog/`) for the in-app updater, About, open-source licences and the changelog (D-056). Its spec is the source of truth: `softfog/spec/02-updates.md` (release lookup, channels, check limits and schedule, delta install, notifications, delta-savings wording), `03-about-licences.md` and `04-changelog.md`. tbdm's own updater (0.4.3 to 0.5.0, D-042 to D-048) was moved there and removed here.
 
+Keeping current: `.gitmodules` follows softfog's `release` branch and Dependabot (`.github/dependabot.yml`, daily, no cooldown) opens a PR when a new core version is published; it is merged by hand with a CHANGELOG line (D-065, softfog D-010).
+
 ## What tbdm configures (`TbdmApp`)
 - `SoftFogConfig`: app name "TBxDM" (the brand in all UI text, including About's header and the notifications; the repository and package stay `tbdm`, D-059), repo `koedx/tbdm`, one APK variant `tbdm-*.apk` (no ABI splits), version from `AppInfo` plus `BuildConfig.BUILD_RUN` and `BuildConfig.COMMIT` (CI's `GITHUB_RUN_NUMBER` and `GITHUB_SHA`; 0 and empty for local builds), the fzf credit and licence as the notice asset (`assets/licenses/NOTICE.txt`), AboutLibraries' `R.raw.aboutlibraries` (kept from resource shrinking by `res/raw/keep.xml`), and `CHANGELOG.md` bundled at build time as `changelog/CHANGELOG.md`.
 - No licence is shown for tbdm itself (none is required; user preference), and About has no links to the repository (softfog D-008).

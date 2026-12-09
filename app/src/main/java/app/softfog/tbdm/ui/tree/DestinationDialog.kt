@@ -24,7 +24,7 @@ import java.io.File
 import android.os.Build
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
-/** Each storage's TBxDM root, below its top folder (D-066). */
+/** Each storage's TBxDM root, below its top folder (D-067). */
 const val TBXDM_ROOT = "Download/torbox"
 
 /**
@@ -61,7 +61,7 @@ fun DestinationDialog(node: Node, current: String, hasOwnRule: Boolean, vm: Libr
             Column {
                 Text(node.path, style = MaterialTheme.typography.bodySmall)
                 Text("Now: $current", modifier = Modifier.padding(top = 8.dp))
-                // One tap to each storage's TBxDM root, <volume>/Download/torbox (D-066): sorting folders go below it.
+                // One tap to each storage's TBxDM root, <volume>/Download/torbox (D-067): sorting folders go below it.
                 if (volumes.isNotEmpty()) Text("Quick choice", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 12.dp))
                 volumes.forEach { v ->
                     val target = File(v.root, TBXDM_ROOT)

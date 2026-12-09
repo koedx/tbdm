@@ -97,7 +97,7 @@ data class DestAsk(
     val label: String,
     val newDestination: String?,
     val moves: List<PlannedMove>,
-    /** Set when this is a change of the torrent's sorting folder (D-065), not of a destination rule. */
+    /** Set when this is a change of the torrent's sorting folder (D-066), not of a destination rule. */
     val category: app.softfog.tbdm.data.Category? = null,
 ) {
     /** Where the files go, in words, for the messages. */
@@ -142,10 +142,10 @@ class LibraryViewModel(
     val rules: StateFlow<List<DestinationRuleEntity>> =
         repo.rules.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    /** Auto-sorting into Shows, Movies, Audiobooks and Other (D-065); on unless turned off. */
+    /** Auto-sorting into Shows, Movies, Audiobooks and Other (D-066); on unless turned off. */
     val autoSort: StateFlow<Boolean> = repo.autoSort.stateIn(viewModelScope, SharingStarted.Eagerly, true)
 
-    /** Stored sorting folders by torrent key (D-065), for the info pane. */
+    /** Stored sorting folders by torrent key (D-066), for the info pane. */
     val categories: StateFlow<List<app.softfog.tbdm.data.TorrentCategoryEntity>> =
         repo.categories.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
@@ -159,7 +159,7 @@ class LibraryViewModel(
         }
     }
 
-    /** A torrent's stored sorting folder, if any, and the one the rules detect (D-065). */
+    /** A torrent's stored sorting folder, if any, and the one the rules detect (D-066). */
     suspend fun categoryInfo(torrentId: Long) = repo.categoryInfo(torrentId)
 
     /** Download folder (spec 09-storage.md). */
@@ -696,7 +696,7 @@ class LibraryViewModel(
     }
 
     /**
-     * Sets a torrent's sorting folder (D-065). The user's choice is kept for good. If files of the
+     * Sets a torrent's sorting folder (D-066). The user's choice is kept for good. If files of the
      * torrent are already started or finished elsewhere, asks first whether to move them.
      */
     fun chooseCategory(torrentId: Long, label: String, category: app.softfog.tbdm.data.Category) {
@@ -956,7 +956,7 @@ class LibraryViewModel(
             repo.insertEndpoints(backup.endpoints.map { app.softfog.tbdm.data.EndpointEntity(it.id, it.name, it.volumeId, named = true, createdAt = it.createdAt) })
             repo.addSavedIfAbsent(backup.saved.map { app.softfog.tbdm.data.SavedFileEntity(it.endpointId, it.relPath, it.torrentKey, it.path, it.torrentId, it.fileId, it.size, it.finishedAt, it.source) })
             repo.addWatched(backup.watched.map { app.softfog.tbdm.data.WatchedEntity(it.torrentKey, it.path, it.markedAt) })
-            // Sorting folders (D-065). A backup from before auto-sorting keeps its torrents' files unsorted.
+            // Sorting folders (D-066). A backup from before auto-sorting keeps its torrents' files unsorted.
             val keys = repo.torrentKeys()
             if (backup.version >= 4) {
                 repo.putCategories(backup.categories.map { app.softfog.tbdm.data.TorrentCategoryEntity(it.torrentKey, it.category, it.source, it.setAt) })
@@ -1019,7 +1019,7 @@ class LibraryViewModel(
         val queued = repo.queueNow().mapTo(HashSet()) { it.torrentId to it.fileId }
         val found = ArrayList<QueueItemEntity>()
         var unknown = 0
-        // A partial file of a torrent not sorted yet, found in the unsorted place, keeps it there (D-065).
+        // A partial file of a torrent not sorted yet, found in the unsorted place, keeps it there (D-066).
         val resolve = repo.resolver(dest.path)
         val keys = repo.torrentKeys()
         val decided = repo.categoriesNow().mapTo(HashSet()) { it.torrentKey }

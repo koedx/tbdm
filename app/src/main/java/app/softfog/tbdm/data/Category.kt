@@ -1,7 +1,7 @@
 package app.softfog.tbdm.data
 
 /**
- * Auto-sorting (D-065, spec 17-auto-sorting.md): the folder a torrent goes under, between its
+ * Auto-sorting (D-066, spec 17-auto-sorting.md): the folder a torrent goes under, between its
  * destination and its torrent folder. [folder] is null for [None] (no sorting folder). Stored by
  * [name] in `torrent_category`.
  */

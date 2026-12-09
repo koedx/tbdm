@@ -220,7 +220,7 @@ fun RemoveJobsDialog(vm: LibraryViewModel) {
     )
 }
 
-/** Asks what to do with files already started or finished when a destination (D-034) or sorting folder (D-065) changes. */
+/** Asks what to do with files already started or finished when a destination (D-034) or sorting folder (D-066) changes. */
 @Composable
 fun DestinationAskDialog(vm: LibraryViewModel) {
     val ask by vm.destAsk.collectAsStateWithLifecycle()

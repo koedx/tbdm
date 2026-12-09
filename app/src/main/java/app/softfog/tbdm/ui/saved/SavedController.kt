@@ -145,7 +145,7 @@ class SavedController(
             if (SavedPaths.fileKey(tk, f.path) in have) continue
             val r = resolve(QueueItemEntity(f.torrentId, f.fileId, 0, f.path, f.size))
             var target = File(r.destination, f.path)
-            // A torrent not sorted yet whose file is already in the unsorted place (D-065): it stays there.
+            // A torrent not sorted yet whose file is already in the unsorted place (D-066): it stays there.
             if (!target.isFile && tk !in decided && r.category.folder != null) {
                 val unsorted = File(r.base, f.path)
                 if (unsorted.isFile && unsorted.length() == f.size) { target = unsorted; keep += tk }

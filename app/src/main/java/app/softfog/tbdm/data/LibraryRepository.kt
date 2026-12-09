@@ -70,7 +70,7 @@ class LibraryRepository(
     suspend fun rulesNow(): List<DestinationRuleEntity> = dao.rulesNow()
     /**
      * The destination of each queue item under the current rules, for [defaultDestination] (D-034),
-     * with its torrent's sorting folder (D-065). [categories] replaces the stored ones, to see where
+     * with its torrent's sorting folder (D-066). [categories] replaces the stored ones, to see where
      * files would go after a change.
      */
     suspend fun resolver(
@@ -93,7 +93,7 @@ class LibraryRepository(
         }
     }
 
-    // ---- auto-sorting (D-065, spec 17-auto-sorting.md) ----
+    // ---- auto-sorting (D-066, spec 17-auto-sorting.md) ----
 
     val categories: Flow<List<TorrentCategoryEntity>> = dao.categories()
     val autoSort: Flow<Boolean> = dao.meta(LibraryDao.META_AUTO_SORT).map { it != "0" }

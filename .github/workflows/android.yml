@@ -162,7 +162,7 @@ jobs:
             gh release create "$tag" "dist/${{ steps.apk.outputs.name }}" $map --prerelease --target "$GITHUB_SHA" \
               --title "Development build ${GITHUB_SHA::7} (run ${GITHUB_RUN_NUMBER})" --notes "$notes"
           fi
-          # A fixed link to the newest build for the README and new devices (D-067): the pre-release
+          # A fixed link to the newest build for the README and new devices (D-068): the pre-release
           # "latest" always holds tbdm.apk. Neither its tag nor that name matches the updater's dev tags
           # or apkdelta's tbdm-*.apk, so both keep using the dev-<sha>-run<N> releases.
           cp "dist/${{ steps.apk.outputs.name }}" dist/tbdm.apk

@@ -170,7 +170,7 @@ data class WatchedEntity(
 )
 
 /**
- * A torrent's auto-sorting folder (D-065, spec 17-auto-sorting.md), by torrent key (info hash, else
+ * A torrent's auto-sorting folder (D-066, spec 17-auto-sorting.md), by torrent key (info hash, else
  * "id:<id>") so it survives a re-add. Stored when the torrent's first file starts downloading
  * ([source] "auto"), when the user chooses one ("user"), or for torrents with files from before
  * auto-sorting ("kept", always [Category.None]); until then it is decided anew. [category] is a
@@ -398,7 +398,7 @@ interface LibraryDao {
     @Transaction
     suspend fun clearWatched(rows: List<Pair<String, String>>) { rows.forEach { (k, p) -> deleteWatched(k, p) } }
 
-    // ---- auto-sorting (D-065) ----
+    // ---- auto-sorting (D-066) ----
 
     @Query("SELECT * FROM torrent_category")
     fun categories(): Flow<List<TorrentCategoryEntity>>
@@ -426,9 +426,9 @@ interface LibraryDao {
 
     companion object {
         const val META_REFRESHED_AT = "refreshed_at"
-        /** Auto-sorting on ("1", the default when absent) or off ("0") (D-065). */
+        /** Auto-sorting on ("1", the default when absent) or off ("0") (D-066). */
         const val META_AUTO_SORT = "auto_sort"
-        /** Set once torrents with files from before auto-sorting were kept unsorted (D-065). */
+        /** Set once torrents with files from before auto-sorting were kept unsorted (D-066). */
         const val META_CATEGORIES_SEEDED = "categories_seeded"
     }
 }

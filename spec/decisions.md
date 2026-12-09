@@ -323,16 +323,21 @@ Why: User report (2026-12-08): a completed file deleted outside the app reappear
 Supersedes: D-033's "missing finished file needs attention and downloads again on the next start unless removed".
 
 ## D-065 · 2026-12-08
+What: tbdm stays current with SoftFog Core: the submodule follows softfog's `release` branch (`branch = release` in `.gitmodules`) and Dependabot's `gitsubmodule` updates (daily, no cooldown) open a PR for each new core version, merged by hand with a CHANGELOG line. No code change.
+Why: amvc had fallen three core versions behind (found 2026-12-08); the user accepted the same setup for every app (softfog D-010, workflow W-018).
+Supersedes: nothing.
+
+## D-066 · 2026-12-08
 What: Views redesign build 5, auto-sorting (`17-auto-sorting.md`). A sorting folder (Shows, Movies, Audiobooks, Other, or none) goes between a file's destination (default or rule) and its torrent folder. Detected from TorBox's file names and sizes by the doc's five rules (episode or season tokens, a numbered series, audiobook by audio share plus .m4b, token or long files, movie by one dominant video, else Other), with samples and extras ignored. On by default (Library ⋮, a checkable item, stored per library). A torrent's category is stored for good (table `torrent_category`, schema 6, automatic 5->6 migration; queue backup version 4) right before its first file downloads, or when the user picks one in the info pane (Sort into…, with Move them / Leave them for started files). Torrents with files from before auto-sorting (jobs started or completed, files or sidecars at the unsorted place, saved records, journal entries, files found by inference or interrupted downloads at the unsorted place, restores of older backups) are kept unsorted.
 Why: Approved views redesign doc ("TBxDM views redesign", build 5) and the user's answer that auto-sorting is on by default (2026-12-07). The sorting folder applies under rules too, because a rule picks a place and sorting organises what lands there; "No sorting folder" in the info pane opts a torrent out. Deciding once, before the first file, keeps a torrent's files together when TorBox's file list or the setting changes later, and keeping older torrents unsorted honours "never restart a finished or partial file from zero without saying so".
 Supersedes: the doc's "a setting, off by default" (the user chose on); the file path being destination / TorBox path (D-034), which now has the sorting folder in between.
 
-## D-066 · 2026-12-09
-What: Each storage's TBxDM root is `<volume>/Download/torbox`, and the sorting folders of D-065 go below it. The destination dialog offers a quick choice per mounted volume that sets the rule to that folder, creating it; on Android 10 a card's quick choice opens the folder picker at the card's `Download` so the write grant is given in the same step.
-Why: User request (2026-12-09): sort folders all live under a `torbox` root inside Download on every storage, which keeps permissions simple (Download is the one shared folder every Android version lets the app use the same way).
-Supersedes: nothing (refines D-034's free folder choice and D-065).
-
 ## D-067 · 2026-12-09
+What: Each storage's TBxDM root is `<volume>/Download/torbox`, and the sorting folders of D-066 go below it. The destination dialog offers a quick choice per mounted volume that sets the rule to that folder, creating it; on Android 10 a card's quick choice opens the folder picker at the card's `Download` so the write grant is given in the same step.
+Why: User request (2026-12-09): sort folders all live under a `torbox` root inside Download on every storage, which keeps permissions simple (Download is the one shared folder every Android version lets the app use the same way).
+Supersedes: nothing (refines D-034's free folder choice and D-066).
+
+## D-068 · 2026-12-09
 What: CI also keeps a pre-release tagged `latest` whose single asset `tbdm.apk` is the newest build from `main` (its tag is moved to the build's commit), and the README links to `releases/download/latest/tbdm.apk` with install steps and a short description of the app.
 Why: User request (2026-12-09): a fixed, public direct link to the newest build for installing on a new device. GitHub's own `releases/latest` only follows non-pre-releases, and dev builds' file names change with each build. The tag `latest` and the name `tbdm.apk` match neither the updater's `dev-<sha>-run<N>` tags nor apkdelta's `tbdm-*.apk`, so both are unaffected. A fixed name is the exception to "no rolling filenames", made at the user's request for this one download link.
 Supersedes: the one-line README.

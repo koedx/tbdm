@@ -3,7 +3,7 @@ package app.softfog.tbdm.data
 /**
  * Where a file goes and why: [from] is the rule's path ("" = the whole torrent), or null for the
  * default. [base] is the rule's or default folder; [category] adds its sorting folder below it
- * (D-065), and [destination] is the two together: the file is at destination / TorBox path.
+ * (D-066), and [destination] is the two together: the file is at destination / TorBox path.
  */
 data class Resolved(val base: String, val from: String?, val category: Category = Category.None) {
     val destination: String get() = category.folder?.let { base.trimEnd('/') + "/" + it } ?: base

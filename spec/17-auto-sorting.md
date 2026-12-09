@@ -1,10 +1,10 @@
-# Auto-sorting (D-065)
+# Auto-sorting (D-066)
 
 With auto-sorting on, each torrent's folder goes under a sorting folder, `Shows/`, `Movies/`, `Audiobooks/` or `Other/`, between its destination and the torrent folder:
 
 `<destination>/<Shows|Movies|Audiobooks|Other>/<torrent folder>/<sub-folders>/<file>`
 
-The destination is normally a storage's TBxDM root, `<volume>/Download/torbox` (D-066), so a card gets `<card>/Download/torbox/Movies/…`.
+The destination is normally a storage's TBxDM root, `<volume>/Download/torbox` (D-067), so a card gets `<card>/Download/torbox/Movies/…`.
 
 The destination is the default folder or the folder of a destination rule (`09-storage.md`); the sorting folder is added below either. Every place that works out a file's location (download run, preflight, reconcile scan, inference, Saved on…, moves) goes through the same resolver, so they always agree.
 

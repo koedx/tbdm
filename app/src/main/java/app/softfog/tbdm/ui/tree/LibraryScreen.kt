@@ -157,7 +157,7 @@ fun LibraryScreen(
                             IconAction(R.drawable.ic_more_vert, "More options", onClick = { menu = true })
                             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                                 DropdownMenuItem(text = { Text("Speed limit") }, onClick = { menu = false; speedDialog = true })
-                                // Auto-sorting (D-065): a checkable item, on by default.
+                                // Auto-sorting (D-066): a checkable item, on by default.
                                 DropdownMenuItem(
                                     text = { Text("Sort into Shows, Movies…") },
                                     trailingIcon = { androidx.compose.material3.Checkbox(checked = autoSort, onCheckedChange = null) },
@@ -483,7 +483,7 @@ private fun InfoPane(node: Node, vm: LibraryViewModel, defaultDestination: Strin
     val index = remember(rules) { RuleIndex(rules) }
     val resolved = index.resolve(node.owningTorrentId, node.path, defaultDestination)
     val own = index.own(node.owningTorrentId, node.ruleKey)
-    // The torrent's sorting folder (D-065): stored, or detected while nothing has downloaded yet.
+    // The torrent's sorting folder (D-066): stored, or detected while nothing has downloaded yet.
     val autoSort by vm.autoSort.collectAsStateWithLifecycle()
     val categories by vm.categories.collectAsStateWithLifecycle()
     val info by produceState<Pair<TorrentCategoryEntity?, Category>?>(null, node.owningTorrentId, categories) {
@@ -534,7 +534,7 @@ private fun InfoPane(node: Node, vm: LibraryViewModel, defaultDestination: Strin
     }
 }
 
-/** Why a torrent is sorted where it is (D-065), for the info panel. */
+/** Why a torrent is sorted where it is (D-066), for the info panel. */
 private fun categorySource(stored: TorrentCategoryEntity?, autoSort: Boolean): String = when (stored?.source) {
     null -> if (autoSort) "detected, decided when its first file starts" else "auto-sorting is off"
     app.softfog.tbdm.data.LibraryRepository.SOURCE_USER -> "your choice"
@@ -542,7 +542,7 @@ private fun categorySource(stored: TorrentCategoryEntity?, autoSort: Boolean): S
     else -> "detected, fixed since its first download"
 }
 
-/** Choose a torrent's sorting folder (D-065): one tap picks, the detected one is marked. */
+/** Choose a torrent's sorting folder (D-066): one tap picks, the detected one is marked. */
 @Composable
 private fun CategoryDialog(torrentName: String, current: Category, detected: Category?, onPick: (Category) -> Unit, onDismiss: () -> Unit) {
     androidx.compose.material3.AlertDialog(
