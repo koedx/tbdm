@@ -11,11 +11,21 @@ class RemoteProtocolTest {
     private val b = "0123456789ABCDEF".repeat(4)
 
     @Test fun codeIsSymmetricAndSixDigits() {
-        val c1 = Pairing.code(a, b)
-        assertEquals(c1, Pairing.code(b, a))
+        val nh = Pairing.nonce()
+        val nc = Pairing.nonce()
+        val c1 = Pairing.code(a, b, nh, nc)
+        assertEquals(c1, Pairing.code(b, a, nh, nc))
         assertTrue(c1.matches(Regex("\\d{6}")))
-        assertTrue(Pairing.code(a, b) != Pairing.code(a, b.replaceFirst('0', '1')))
+        assertTrue(Pairing.code(a, b, nh, nc) != Pairing.code(a, b.replaceFirst('0', '1'), nh, nc))
         assertEquals("123 456", Pairing.spaced("123456"))
+    }
+
+    @Test fun commitmentBindsTheNonce() {
+        val n = Pairing.nonce()
+        assertTrue(Pairing.validNonce(n))
+        assertEquals(Pairing.commit(n), Pairing.commit(n))
+        assertTrue(Pairing.commit(n) != Pairing.commit(Pairing.nonce()))
+        assertTrue(!Pairing.validNonce("xyz") && !Pairing.validNonce(null) && !Pairing.validNonce(n.uppercase()))
     }
 
     @Test fun fingerprintIsUpperHexSha256() {
@@ -28,7 +38,8 @@ class RemoteProtocolTest {
         val frames = listOf(
             Hello("Score 7T", "0.6.0"),
             Req(3, Op.MOVE, keys = listOf(JobKey(1, 2)), position = 1),
-            Welcome("Phone", Welcome.PAIRING),
+            Welcome("Phone", Welcome.PAIRING, commit = "ab"),
+            PairNonce("00"), PairReveal("11"),
             QueueFrame(listOf(RemoteJob(1, 2, 1, "T/x.mkv", 10, "Queued"))),
             RunFrame(RemoteRun(running = true, current = JobKey(1, 2), done = 5, total = 10)),
             Reply(3, false, ask = "Download 2 GiB?"),
