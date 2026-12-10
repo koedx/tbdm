@@ -26,12 +26,12 @@ Not in this build: the Guest and Viewer roles, private (incognito) jobs, the uni
 
 ## Hosting (D-076)
 - Off by default: Remote access → **Host this session**. While on, a foreground service (`connectedDevice`) keeps the listener and a partial wake lock, so the phone answers with its screen off; its notification says "Hosting on port 47811" and who is attached ("Tablet attached"). Turning hosting on asks Android to exempt TBxDM from battery optimisation, once, explaining why. Hosting restarts when the app starts if it was on.
-- A new attach posts a notification on its own channel ("Remote connections", mutable in Android settings) and is logged. An eye icon with a count shows in Library's top bar while devices are attached; it opens Remote access, which lists each one (name, IP, since when) with **Disconnect**.
+- A new attach posts a notification on its own channel ("Remote connections", mutable in Android settings) and is logged. While devices are attached, ☰ carries a badge with their number, and the drawer's Remote access line says "Hosting · 2 attached"; Remote access lists each one (name, IP, since when) with **Disconnect**.
 - The host runs every request against its active account's queue, exactly as its own screens would (same repository and download service), logs it as "<device>: <what>", and sends a `notice` to the other attached devices.
 - Start from a remote device runs the host's free-space preflight. A queue that doesn't fit is refused with the numbers; a need of 1 GiB or more comes back as a question that the remote device confirms before the run starts (08-downloads.md, Preflight).
 
 ## Sessions drawer (D-077)
-- A Material 3 modal navigation drawer from the left, opened by ☰ at the top left of Library, Transfers, History and Saved (and of a remote session), or by an edge swipe. On gesture navigation the back gesture takes the screen edge, so ☰ is the reliable way.
+- A Material 3 modal navigation drawer from the left, opened by ☰ at the top left of Library, Transfers, History and Saved (and of a remote session). It doesn't open by swiping: Material's drawer takes horizontal swipes across the whole screen, which would clash with swiping jobs, and on gesture navigation the back gesture takes the edge. A swipe closes it.
 - Rows: **This device** first, then each remembered host: name (nickname rules above), address, last seen (local time). The open session is highlighted. Tap opens that session; this device's own session keeps running.
 - Row ⋮: **Edit** (nickname, note, address and port), **Forget** (asks first).
 - Bottom: **Add session** and **Remote access** (shows "Hosting · 2 attached" or "Not hosting").

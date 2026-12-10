@@ -373,6 +373,6 @@ Why: Bluetooth tethering has no working mDNS (user constraint) and little bandwi
 Supersedes: nothing.
 
 ## D-077 · 2026-12-10
-What: A Material 3 modal navigation drawer (☰ at the top left of the main views, or an edge swipe) lists This device and remembered hosts, with Add session and Remote access. A remote session opens in its own screen with Transfers, Library and Diagnostics and a tertiary strip naming the host and the connection state.
+What: A Material 3 modal navigation drawer (☰ at the top left of the main views; no swipe to open, which would clash with swiping jobs; ☰ carries a badge with the number of devices attached here) lists This device and remembered hosts, with Add session and Remote access. A remote session opens in its own screen with Transfers, Library and Diagnostics and a tertiary strip naming the host and the connection state.
 Why: User request (2026-12-09) for a Termux-style sessions drawer; ☰ because the back gesture takes the screen edge. A strip naming the host keeps it clear whose queue is being changed (never silent). A separate screen keeps the remote views to what the protocol carries in this build.
 Supersedes: nothing.
