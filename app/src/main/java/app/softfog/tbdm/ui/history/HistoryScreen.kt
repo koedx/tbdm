@@ -89,7 +89,7 @@ fun HistoryScreen(vm: LibraryViewModel, onNavigate: (Dest) -> Unit, onOpenLog: (
 
     Scaffold(
         topBar = {
-            TopAppBar(title = {
+            TopAppBar(navigationIcon = { app.softfog.tbdm.ui.remote.DrawerButton() }, title = {
                 Column {
                     Text("History")
                     Text("${all.size} downloads · ${formatBytes(all.sumOf { it.size })} in all", style = MaterialTheme.typography.labelMedium)

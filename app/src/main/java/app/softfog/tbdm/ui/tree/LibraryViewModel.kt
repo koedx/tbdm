@@ -229,27 +229,7 @@ class LibraryViewModel(
      * Free-space preflight: bytes still to write for the whole queue (partials count only
      * their missing part, finished files nothing) against free space at the destination.
      */
-    suspend fun preflight(): Preflight = withContext(Dispatchers.IO) {
-        val resolve = repo.resolver(destination.value)
-        val need = LinkedHashMap<String, Long>()
-        val sample = HashMap<String, String>()
-        for (item in repo.queueNow().filter { it.job.pending }) {
-            val dest = resolve(item).destination
-            val target = File(dest, item.path)
-            val bytes = when {
-                !target.exists() -> item.size
-                Sidecar.fileFor(target).exists() -> (item.size - target.length()).coerceAtLeast(0)
-                else -> 0
-            }
-            val key = volumeKey(dest)
-            need[key] = (need[key] ?: 0) + bytes
-            sample.putIfAbsent(key, dest)
-        }
-        val volumes = need.map { (k, n) -> Triple(sample.getValue(k), n, StorageAccess.freeBytes(sample.getValue(k))) }
-        val short = volumes.filter { (_, n, f) -> f != null && n + Preflight.MARGIN > f }.maxByOrNull { (_, n, f) -> n - f!! }
-        val shown = short ?: volumes.maxByOrNull { it.second }
-        Preflight(shown?.second ?: 0, shown?.third, shown?.first ?: destination.value, total = need.values.sum())
-    }
+    suspend fun preflight(): Preflight = computePreflight(repo, destination.value)
 
     fun restartFromZero(o: ItemOutcome) = downloads.restartFromZero(o.torrentId, o.fileId)
 
@@ -1109,7 +1089,7 @@ class LibraryViewModel(
         }
     }
 
-    /** Backup errors already shown this session (D-072). */
+    /** Backup errors already shown this session (D-079). */
     private val reportedBackupErrors = HashSet<String>()
 
     private fun backupFile(dest: String = destination.value) = File(dest, QueueBackup.fileName(repo.accountId))
@@ -1248,7 +1228,7 @@ class LibraryViewModel(
                         file to e
                     }
                 }
-                // Said once per session and reason, not after every queue change (D-072); each failure is in the log.
+                // Said once per session and reason, not after every queue change (D-079); each failure is in the log.
                 if (failed.size == files.size) failed.firstOrNull()?.let { (file, e) ->
                     val text = "Couldn't write the queue backup ${file.path}: ${e.message}. Details: ⋮ → Diagnostics, filter Backup."
                     if (reportedBackupErrors.add(e.message ?: "")) _messages.send(text)

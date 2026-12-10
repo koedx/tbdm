@@ -64,7 +64,7 @@ object PlainBackend : Backend {
 
     override fun replace(from: File, to: File) {
         // rename(2) replaces atomically on the same file system. Files.move says why when it can't
-        // (File.renameTo only returns false), so the reason reaches the log (D-072).
+        // (File.renameTo only returns false), so the reason reaches the log (D-079).
         val reason = try {
             java.nio.file.Files.move(from.toPath(), to.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE)
             return
@@ -81,7 +81,7 @@ object PlainBackend : Backend {
 
 /**
  * Writes [text] to [file] so a crash never leaves it half-written: temp file, fsync, rename.
- * When the storage refuses the rename (seen on an Android 11 phone's internal storage, D-072), it
+ * When the storage refuses the rename (seen on an Android 11 phone's internal storage, D-079), it
  * writes [file] in place instead and removes the temp file, so the write still happens and leaves
  * no `.tmp` behind; the result is then the rename's error, for the caller to log. Null when atomic.
  */

@@ -11,6 +11,11 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Keeps the CPU awake while a file downloads with the screen off. -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Hosting a session for other TBxDMs (spec 18-sessions.md): a connectedDevice foreground
+         service; CHANGE_NETWORK_STATE is that type's required companion on API 34+. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <!-- REQUEST_INSTALL_PACKAGES and the updater's receivers come from softfog core's manifest (D-056). -->
 
@@ -52,5 +57,10 @@
             android:name=".download.DownloadService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+
+        <service
+            android:name=".remote.HostingService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
     </application>
 </manifest>

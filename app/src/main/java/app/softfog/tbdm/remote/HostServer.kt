@@ -1,0 +1,349 @@
+package app.softfog.tbdm.remote
+
+import android.content.Context
+import app.softfog.tbdm.AppGraph
+import app.softfog.tbdm.AppInfo
+import app.softfog.tbdm.data.JobState
+import app.softfog.tbdm.data.LibraryRepository
+import app.softfog.tbdm.data.QueueItemEntity
+import app.softfog.tbdm.download.DownloadService
+import app.softfog.tbdm.download.RunState
+import app.softfog.tbdm.download.formatBytes
+import app.softfog.tbdm.log.AppLog
+import app.softfog.tbdm.log.LogLevel
+import app.softfog.tbdm.ui.tree.computePreflight
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
+import java.net.ServerSocket
+import java.net.SocketTimeoutException
+import java.util.concurrent.ConcurrentHashMap
+import javax.net.ssl.SSLServerSocket
+import javax.net.ssl.SSLSocket
+
+/** A device asking to pair, shown on the host with the code to compare (D-075). */
+data class PairRequest(val fp: String, val name: String, val ip: String, val code: String, internal val answer: CompletableDeferred<Boolean>)
+
+/**
+ * The host side of a session (spec 18-sessions.md, Hosting): listens on the port, pairs new
+ * devices, sends the queue, run and host info to every attached device, and runs their requests
+ * against the active account's queue, as this device's own screens would.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class HostServer(private val context: Context, private val graph: AppGraph, private val store: PeerStore) {
+    private var scope: CoroutineScope? = null
+    private var server: ServerSocket? = null
+    private val conns = ConcurrentHashMap<String, Conn>()
+    private val queueLock = Mutex()
+
+    private val _attached = MutableStateFlow<List<AttachedDevice>>(emptyList())
+    val attached: StateFlow<List<AttachedDevice>> = _attached.asStateFlow()
+    private val _pairRequest = MutableStateFlow<PairRequest?>(null)
+    val pairRequest: StateFlow<PairRequest?> = _pairRequest.asStateFlow()
+    /** Why hosting isn't listening (port in use, …), or null. */
+    private val _problem = MutableStateFlow<String?>(null)
+    val problem: StateFlow<String?> = _problem.asStateFlow()
+    private val _listening = MutableStateFlow(false)
+    val listening: StateFlow<Boolean> = _listening.asStateFlow()
+
+    /** Called on a new attach, for the notification. */
+    var onAttach: (AttachedDevice) -> Unit = {}
+    var onPairRequest: (PairRequest) -> Unit = {}
+
+    private val infoTick = MutableStateFlow(0)
+    @Volatile private var lastQueue: List<RemoteJob> = emptyList()
+    @Volatile private var lastRun: RemoteRun = RemoteRun()
+    @Volatile private var lastInfo: HostInfo? = null
+    private lateinit var repo: StateFlow<LibraryRepository?>
+
+    private inner class Conn(val link: Link, val fp: String, val name: String, val since: String) {
+        val device get() = AttachedDevice(fp, name, link.ip, since)
+    }
+
+    @Synchronized
+    fun start(port: Int) {
+        if (scope != null) return
+        val s = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        scope = s
+        repo = graph.profiles.activeProfile.map { p -> p?.let { graph.library(it) } }
+            .stateIn(s, SharingStarted.Eagerly, null)
+        s.launch { listen(port) }
+        s.launch {
+            repo.flatMapLatest { it?.queue ?: flowOf(emptyList()) }
+                .map { list -> list.map { it.toRemote() } }
+                .distinctUntilChanged()
+                .collect { q -> lastQueue = q; broadcast(QueueFrame(q)) }
+        }
+        s.launch {
+            // At most once a second, always the latest (D-076): little traffic on Bluetooth.
+            graph.downloads.state.map { it.toRemote() }.distinctUntilChanged().conflate().collect { r ->
+                lastRun = r; broadcast(RunFrame(r)); delay(1000)
+            }
+        }
+        s.launch {
+            combine(graph.profiles.activeProfile, graph.profiles.destination, graph.speedCap.limit, _attached, store.deviceName) { p, d, cap, att, name ->
+                HostInfo(name, p?.label, d, cap, att, AppLog.level.name, "${AppInfo.APP_VERSION}")
+            }.combine(infoTick) { i, _ -> i.copy(logLevel = AppLog.level.name) }
+                .distinctUntilChanged()
+                .collect { i -> lastInfo = i; broadcast(InfoFrame(i)) }
+        }
+    }
+
+    @Synchronized
+    fun stop() {
+        conns.values.forEach { it.link.trySend(Bye("Hosting turned off")); it.link.close() }
+        conns.clear()
+        _attached.value = emptyList()
+        _pairRequest.value?.answer?.complete(false)
+        _pairRequest.value = null
+        runCatching { server?.close() }
+        server = null
+        scope?.cancel()
+        scope = null
+        _listening.value = false
+        AppLog.i("Remote") { "Hosting stopped" }
+    }
+
+    private suspend fun listen(port: Int) {
+        val ctx = DeviceIdentity.tlsContext { /* any certificate: who may stay is decided after the handshake */ }
+        val ss = try {
+            (ctx.serverSocketFactory.createServerSocket(port) as SSLServerSocket).apply {
+                needClientAuth = true
+                reuseAddress = true
+            }
+        } catch (e: Exception) {
+            AppLog.e("Remote", e) { "Can't listen on port $port: ${e.message}" }
+            _problem.value = "Can't listen on port $port: ${e.message}"
+            return
+        }
+        server = ss
+        _problem.value = null
+        _listening.value = true
+        AppLog.i("Remote") { "Hosting on port $port as ${store.deviceName.value} (${Pairing.pretty(DeviceIdentity.fingerprint)})" }
+        while (scope != null) {
+            val sock = try { ss.accept() as SSLSocket } catch (e: Exception) { if (scope != null) AppLog.d("Remote") { "accept: ${e.message}" }; break }
+            scope?.launch { handle(sock) }
+        }
+    }
+
+    private suspend fun handle(sock: SSLSocket) {
+        val link = Link(sock)
+        var conn: Conn? = null
+        try {
+            sock.soTimeout = 60_000
+            sock.startHandshake()
+            val fp = DeviceIdentity.peerFingerprint(sock)
+            val hello = link.receive() as? Hello ?: return
+            val name = hello.name.take(40).ifBlank { "Device" }
+            val hostName = store.deviceName.value
+            if (hello.probe) { link.trySend(Welcome(hostName, Welcome.PROBE, AppInfo.APP_VERSION)); return }
+            if (store.client(fp) == null) {
+                if (!pair(link, fp, name)) return
+            }
+            store.update { all -> all.map { if (it.kind == Peer.Kind.Client && it.fp == fp) it.copy(advertised = name, lastSeen = PeerStore.now(), lastIp = link.ip) else it } }
+            val c = Conn(link, fp, name, PeerStore.now())
+            conns.put(fp, c)?.let { old -> old.link.trySend(Bye("Attached again from ${link.ip}")); old.link.close() }
+            conn = c
+            link.send(Welcome(hostName, Welcome.OK, AppInfo.APP_VERSION))
+            lastInfo?.let { link.send(InfoFrame(it)) }
+            link.send(QueueFrame(lastQueue))
+            link.send(RunFrame(lastRun))
+            refreshAttached()
+            AppLog.i("Remote") { "$name attached from ${link.ip}" }
+            onAttach(c.device)
+            broadcast(Notice("$name attached"), except = fp)
+            while (true) {
+                val f = try { link.receive() } catch (_: SocketTimeoutException) { AppLog.i("Remote") { "$name: no ping for 60 s" }; null } ?: break
+                when (f) {
+                    is Ping -> link.trySend(Pong)
+                    is Req -> scope?.launch { link.trySend(runCatching { serve(c, f) }.getOrElse { e -> AppLog.e("Remote", e) { "${c.name}: ${f.op} failed" }; Reply(f.id, false, e.message ?: e.toString()) }) }
+                    else -> Unit
+                }
+            }
+        } catch (e: Exception) {
+            AppLog.d("Remote") { "Connection from ${link.ip} ended: ${e.message}" }
+        } finally {
+            link.close()
+            conn?.let { c ->
+                if (conns.remove(c.fp, c)) {
+                    refreshAttached()
+                    AppLog.i("Remote") { "${c.name} detached" }
+                    broadcast(Notice("${c.name} detached"))
+                }
+            }
+        }
+    }
+
+    /** Asks the user here; true when accepted (D-075). */
+    private suspend fun pair(link: Link, fp: String, name: String): Boolean {
+        val code = Pairing.code(DeviceIdentity.fingerprint, fp)
+        link.send(Welcome(store.deviceName.value, Welcome.PAIRING, AppInfo.APP_VERSION))
+        val req = PairRequest(fp, name, link.ip, code, CompletableDeferred())
+        _pairRequest.value?.answer?.complete(false)
+        _pairRequest.value = req
+        AppLog.i("Remote") { "$name (${link.ip}) asks to pair, code $code" }
+        onPairRequest(req)
+        val ok = withTimeoutOrNull(120_000) { req.answer.await() } ?: false
+        _pairRequest.update { if (it === req) null else it }
+        if (!ok) {
+            AppLog.i("Remote") { "Pairing with $name refused" }
+            link.trySend(Bye("Pairing refused on ${store.deviceName.value}"))
+            return false
+        }
+        val now = PeerStore.now()
+        store.update { all -> all.filterNot { it.kind == Peer.Kind.Client && it.fp == fp } + Peer(Peer.Kind.Client, fp, name, address = link.ip, lastIp = link.ip, lastSeen = now, pairedAt = now) }
+        AppLog.i("Remote") { "Paired with $name (${Pairing.pretty(fp)})" }
+        return true
+    }
+
+    fun answerPairing(accept: Boolean) { _pairRequest.value?.answer?.complete(accept) }
+
+    fun disconnect(fp: String, reason: String = "Disconnected by ${store.deviceName.value}") {
+        conns.remove(fp)?.let { it.link.trySend(Bye(reason)); it.link.close(); refreshAttached() }
+    }
+
+    /** Remove a paired device: it must pair again. */
+    fun unpair(peer: Peer) {
+        store.remove(peer.id)
+        disconnect(peer.fp, "Access removed on ${store.deviceName.value}")
+        AppLog.i("Remote") { "Removed paired device ${peer.display}" }
+    }
+
+    private fun refreshAttached() { _attached.value = conns.values.sortedBy { it.since }.map { it.device } }
+
+    private fun broadcast(f: Frame, except: String? = null) {
+        conns.values.forEach { c -> if (c.fp != except && !c.link.trySend(f)) c.link.close() }
+    }
+
+    /** Logs a change made by an attached device and tells the others. */
+    private fun changed(c: Conn, what: String) {
+        AppLog.i("Remote") { "${c.name}: $what" }
+        broadcast(Notice("${c.name}: $what"), except = c.fp)
+    }
+
+    private suspend fun serve(c: Conn, r: Req): Reply {
+        val repo = repo.value ?: return Reply(r.id, false, "No TorBox account on ${store.deviceName.value}")
+        val keys = r.keys.orEmpty().map { it.torrent to it.file }.toSet()
+        return when (r.op) {
+            Op.START -> {
+                if (graph.downloads.state.value.running) return Reply(r.id, true, "Already downloading")
+                val p = computePreflight(repo, graph.profiles.destination.first())
+                if (!p.fits) return Reply(r.id, false, "Not enough space on ${p.where}: needs ${formatBytes(p.need)}, ${p.free?.let(::formatBytes) ?: "?"} free")
+                if (p.large && !r.confirm) return Reply(r.id, false, ask = "Download ${formatBytes(p.total)} on ${store.deviceName.value}? ${p.free?.let { formatBytes(it) + " free" } ?: ""}".trim())
+                DownloadService.start(context)
+                changed(c, "started downloads")
+                Reply(r.id, true, "Starting on ${store.deviceName.value}")
+            }
+            Op.PAUSE -> { DownloadService.pause(context); changed(c, "paused downloads"); Reply(r.id, true, "Pausing") }
+            Op.SKIP, Op.UNSKIP -> queueLock.withLock {
+                val jobs = repo.queueNow().filter { (it.torrentId to it.fileId) in keys }
+                var n = 0
+                for (j in jobs) {
+                    if (r.op == Op.SKIP && j.job != JobState.Completed && j.job != JobState.Skipped) { repo.setJob(j.torrentId, j.fileId, JobState.Skipped, "Skipped by ${c.name}", j.bytesOnDisk); n++ }
+                    if (r.op == Op.UNSKIP && j.job == JobState.Skipped) { repo.setJob(j.torrentId, j.fileId, JobState.Queued, null, j.bytesOnDisk); n++ }
+                }
+                val verb = if (r.op == Op.SKIP) "skipped" else "set to download again"
+                if (n > 0) changed(c, "$verb ${what(jobs, n)}")
+                Reply(r.id, n > 0, if (n > 0) "${what(jobs, n).replaceFirstChar { it.uppercase() }} $verb" else "Nothing to change")
+            }
+            Op.REMOVE -> queueLock.withLock {
+                val jobs = repo.queueNow().filter { (it.torrentId to it.fileId) in keys }
+                repo.dequeue(keys)
+                if (jobs.isNotEmpty()) changed(c, "removed ${what(jobs, jobs.size)} from the queue")
+                Reply(r.id, true, "Removed ${jobs.size} job(s); files stay on disk")
+            }
+            Op.MOVE -> queueLock.withLock {
+                val n = repo.queueNow().size.coerceAtLeast(1)
+                val target = (r.position ?: 1).coerceIn(1, n)
+                val jobs = repo.queueNow().filter { (it.torrentId to it.fileId) in keys }
+                // Several jobs keep their order: placed from the last one up.
+                jobs.asReversed().forEach { repo.moveTo(it.torrentId, it.fileId, target) }
+                if (jobs.isNotEmpty()) changed(c, "moved ${what(jobs, jobs.size)} to #$target")
+                Reply(r.id, true, null)
+            }
+            Op.CLEAR_COMPLETED -> queueLock.withLock {
+                val done = repo.queueNow().filter { it.job == JobState.Completed }
+                repo.dequeue(done.mapTo(HashSet()) { it.torrentId to it.fileId })
+                if (done.isNotEmpty()) changed(c, "cleared ${done.size} completed job(s)")
+                Reply(r.id, true, "Cleared ${done.size} completed")
+            }
+            Op.SPEED_CAP -> {
+                val v = (r.value ?: 0).coerceAtLeast(0)
+                graph.speedCap.set(v)
+                changed(c, if (v > 0) "set the speed limit to ${formatBytes(v)}/s" else "turned the speed limit off")
+                Reply(r.id, true, null)
+            }
+            Op.LIBRARY -> {
+                val t = repo.torrents.first().sortedByDescending { it.createdAt ?: 0 }
+                Reply(r.id, true, torrents = t.map { TorrentRow(it.id, it.name, it.size, it.createdAt, it.fileCount) })
+            }
+            Op.FILES -> {
+                val tid = r.torrent ?: return Reply(r.id, false, "No torrent")
+                val queued = repo.queueNow().mapTo(HashSet()) { it.torrentId to it.fileId }
+                val files = repo.filesNow().filter { it.torrentId == tid }.sortedBy { it.path }
+                Reply(r.id, true, files = files.map { FileRow(it.torrentId, it.fileId, it.path, it.size, (it.torrentId to it.fileId) in queued) })
+            }
+            Op.ADD -> queueLock.withLock {
+                val tid = r.torrent ?: return@withLock Reply(r.id, false, "No torrent")
+                val wanted = r.files.orEmpty().toSet()
+                val have = repo.queueNow().mapTo(HashSet()) { it.torrentId to it.fileId }
+                val add = repo.filesNow().filter { it.torrentId == tid && it.fileId in wanted && (tid to it.fileId) !in have }.sortedBy { it.path }
+                repo.enqueue(add.map { QueueItemEntity(it.torrentId, it.fileId, 0, it.path, it.size) })
+                if (add.isNotEmpty()) changed(c, "queued ${add.size} file(s) (${formatBytes(add.sumOf { it.size })})")
+                Reply(r.id, true, if (add.isEmpty()) "Already queued" else "Queued ${add.size} file(s) on ${store.deviceName.value}")
+            }
+            Op.REFRESH -> {
+                val res = repo.refresh(bypassCache = false) { _, _ -> }
+                changed(c, "refreshed the library")
+                Reply(r.id, true, res.summary)
+            }
+            Op.LOG -> {
+                val text = AppLog.lines().joinToString("\n")
+                Reply(r.id, true, log = if (text.length > LOG_CHARS) text.takeLast(LOG_CHARS) else text)
+            }
+            Op.LOG_LEVEL -> {
+                AppLog.level = LogLevel.of(r.text)
+                infoTick.update { it + 1 }
+                changed(c, "set the log level to ${AppLog.level.label}")
+                Reply(r.id, true, null)
+            }
+            else -> Reply(r.id, false, "Unknown request ${r.op}; update TBxDM on both devices")
+        }
+    }
+
+    private fun what(jobs: List<QueueItemEntity>, n: Int) = if (n == 1 && jobs.size == 1) jobs.first().path.substringAfterLast('/') else "$n job(s)"
+
+    private fun QueueItemEntity.toRemote() = RemoteJob(torrentId, fileId, position, path, size, state, reason, bytesOnDisk, changedAt)
+
+    private fun RunState.toRemote() = RemoteRun(
+        running, paused, index, count, current?.let { JobKey(it.torrentId, it.fileId) }, current?.path,
+        done, total, bytesPerSecond, etaSeconds, message, finished, problems.size,
+    )
+
+    companion object {
+        const val LOG_CHARS = 100_000
+    }
+}

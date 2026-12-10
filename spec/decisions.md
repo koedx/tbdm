@@ -357,7 +357,27 @@ What: A default-folder change never moves data without a confirmation that names
 Why: User request (2026-12-09): large or multi-file moves after a default change must always warn and allow applying the change going forward only, and a backup only on an SD card that is then removed would make the queue look lost. The queue itself stays in the app's database on internal storage; the internal copy covers reinstalls while the card is out.
 Supersedes: D-070's dialog without a "move nothing" choice and without the size on its button; D-069's single backup copy in the default folder and switching the default to the folder a backup was found in.
 
-## D-072 · 2026-12-10
+## D-074 · 2026-12-10
+What: Sessions are built before the multi-account work, and the first sessions build (0.6.0) gives an attached device full control of the host's queue: Transfers (start, pause, reorder, skip, remove, clear completed, speed limit), adding from the host's library, and the host's Diagnostics. History and Saved of a remote session, Guest and Viewer roles, private jobs and the unified multi-account queue come later and stay proposals (`18-sessions.md`).
+Why: User choice (2026-12-10, "Sessions first, full control"): the user wants to manage and troubleshoot the phone's TBxDM from the tablet without juggling devices, starting with an error on the phone.
+Supersedes: the roadmap order "accounts, then sessions" in the remote sessions proposal (not yet in the spec).
+
+## D-075 · 2026-12-10
+What: Each install has a device key in Android Keystore with a self-signed certificate; a device is identified by its certificate's SHA-256 fingerprint, not its IP. Two devices pair once by comparing a 6-digit code derived from both fingerprints and accepting on the host; afterwards they connect with mutual TLS pinned to the paired fingerprints. Every paired device is an Owner. Devices advertise a name; each side can set a nickname and note that override it locally.
+Why: User approval (2026-12-10) of the proposal's device identity and Owner role. On Bluetooth tethering addresses come from DHCP and change, and anyone can claim an IP; a key cannot be claimed. Comparing a code is the Bluetooth and KDE Connect pattern and defeats a man in the middle without a QR scanner. The advertised name plus local override is the user's own lean and Android's pattern for paired Bluetooth devices.
+Supersedes: nothing.
+
+## D-076 · 2026-12-10
+What: Transport is one TLS socket per attached device on port 47811 (changeable), carrying single-line JSON frames (whole queue on change, run state at most once a second, requests and replies), with pings every 20 s and automatic reconnects. No HTTP server library. Hosts are found without mDNS: remembered hosts, each non-VPN network's gateway, address and port typed in, and a /24 scan. Hosting is off by default and runs in a `connectedDevice` foreground service with a partial wake lock; attaches are notified and listed with Disconnect.
+Why: Bluetooth tethering has no working mDNS (user constraint) and little bandwidth; a small framed protocol on platform TLS adds no dependency or memory on the low-RAM tablet. The wake lock is what keeps a phone with its screen off answering; hosting is opt-in because it costs battery.
+Supersedes: nothing.
+
+## D-077 · 2026-12-10
+What: A Material 3 modal navigation drawer (☰ at the top left of the main views; no swipe to open, which would clash with swiping jobs; ☰ carries a badge with the number of devices attached here) lists This device and remembered hosts, with Add session and Remote access. A remote session opens in its own screen with Transfers, Library and Diagnostics and a tertiary strip naming the host and the connection state.
+Why: User request (2026-12-09) for a Termux-style sessions drawer; ☰ because the back gesture takes the screen edge. A strip naming the host keeps it clear whose queue is being changed (never silent). A separate screen keeps the remote views to what the protocol carries in this build.
+Supersedes: nothing.
+
+## D-079 · 2026-12-10
 What: Atomic writes of small files (queue backup, sidecars) fall back to writing the file in place, then removing the temp file, when the storage refuses the rename; the refusal is logged. Plain renames use `Files.move` with ATOMIC_MOVE and REPLACE_EXISTING, whose exception carries the reason that `File.renameTo` hides. The queue backup's error snackbar shows once per session and reason, with the path and a pointer to Diagnostics.
 Why: On the user's Android 11 phone (All files access on, SD writes working), every backup write failed at renaming `.tbdm-queue-<id>.json.tmp` in internal `Download/torbox`, and the snackbar repeated after each queue change (user report, 2026-12-09). The cause is not known yet (UNVERIFIED); the fallback keeps the backup current meanwhile, and the logged reason will show the cause. Writing in place gives up atomicity only in that case, and the backup has two copies (D-071).
 Supersedes: nothing (refines D-039's atomic write and D-071's error reporting).
