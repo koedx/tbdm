@@ -437,6 +437,8 @@ class LibraryViewModel(
             _undoable.send(Undoable("Skipped ${jobs.size} job(s)") {
                 viewModelScope.launch {
                     jobs.forEach { repo.setJob(it.torrentId, it.fileId, it.job, it.reason, it.bytesOnDisk) }
+                    // Back to their numbers, from the top down, so each lands where it was (D-089).
+                    jobs.filter { it.job.pending }.sortedBy { it.position }.forEach { repo.moveTo(it.torrentId, it.fileId, it.position) }
                 }
             })
         }
@@ -531,7 +533,10 @@ class LibraryViewModel(
             } else if (item.job != JobState.Completed) {
                 repo.setJob(item.torrentId, item.fileId, JobState.Skipped, "Skipped by you", item.bytesOnDisk)
                 _undoable.send(Undoable("Skipped ${item.path.substringAfterLast('/')}") {
-                    viewModelScope.launch { repo.setJob(item.torrentId, item.fileId, item.job, item.reason, item.bytesOnDisk) }
+                    viewModelScope.launch {
+                        repo.setJob(item.torrentId, item.fileId, item.job, item.reason, item.bytesOnDisk)
+                        repo.moveTo(item.torrentId, item.fileId, item.position)
+                    }
                 })
             } else _messages.send("Completed jobs can't be skipped")
         }
@@ -542,7 +547,7 @@ class LibraryViewModel(
         if (position == item.position) return
         viewModelScope.launch {
             AppLog.d("Queue") { "Dragged ${item.path} from ${item.position} to $position" }
-            repo.moveTo(item.torrentId, item.fileId, position.coerceIn(1, queue.value.size.coerceAtLeast(1)))
+            repo.moveTo(item.torrentId, item.fileId, position.coerceIn(1, queue.value.count { it.job.pending }.coerceAtLeast(1)))
         }
     }
 
@@ -675,7 +680,7 @@ class LibraryViewModel(
      * nearest legal position (spec 07-queue.md). Returns the message to show, if any.
      */
     fun moveInQueue(item: QueueItemEntity, input: String): String? {
-        val n = queue.value.size
+        val n = queue.value.count { it.job.pending }.coerceAtLeast(1)
         val wanted = input.trim().toIntOrNull()
         val (target, warning) = when {
             wanted == null -> item.position to "\"$input\" isn't a number; the item stays at ${item.position}"
@@ -1064,7 +1069,10 @@ class LibraryViewModel(
      * in the same process shows the cache. A launch refresh that failed is tried again next time.
      * After the fields above: the refresh may touch them before its first suspension.
      */
-    init { if (LaunchRefresh.claim(repo.profileId)) refresh(bypassCache = false, launch = true) }
+    init {
+        if (LaunchRefresh.claim(repo.profileId)) refresh(bypassCache = false, launch = true)
+        viewModelScope.launch { repo.normalizeQueue() }
+    }
 
     /**
      * Interrupted downloads (spec 08-downloads.md, Interrupted-download scan): `*.tbdm`

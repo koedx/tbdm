@@ -399,7 +399,8 @@ private fun QueueLine(
             .padding(start = 4.dp, end = 16.dp),
         verticalAlignment = Alignment.Top,
     ) {
-        Text("${item.position}.", style = MaterialTheme.typography.titleSmall, modifier = Modifier.width(44.dp).padding(top = 12.dp))
+        // Only jobs still to download carry a number (D-089); skipped ones keep the space blank.
+        Text(if (item.job.pending) "${item.position}." else "", style = MaterialTheme.typography.titleSmall, modifier = Modifier.width(44.dp).padding(top = 12.dp))
         Column(Modifier.weight(1f).padding(vertical = 10.dp)) {
             Text(item.path.substringAfterLast('/'), style = MaterialTheme.typography.bodyMedium)
             Text(

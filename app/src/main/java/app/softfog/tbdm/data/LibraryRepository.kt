@@ -189,6 +189,9 @@ class LibraryRepository(
 
     suspend fun queueNow(): List<QueueItemEntity> = dao.queueNow()
 
+    /** Renumbers a queue from 0.6.4 or earlier once: finished and skipped jobs give up their numbers (D-089). */
+    suspend fun normalizeQueue() = dao.normalizeQueue()
+
     /** The download journal (D-059): append one finished download; the newest entry per file. */
     suspend fun addJournal(entry: JournalEntity) = dao.addJournal(entry)
     val latestJournal: Flow<List<JournalEntity>> = dao.latestJournal()
