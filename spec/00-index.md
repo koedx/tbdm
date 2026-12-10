@@ -1,8 +1,8 @@
 # tbdm (TBxDM) — spec index
 
-Spec version: 0.3.7 · Revision date: 2026-12-09
+Spec version: 0.4.1 · Revision date: 2026-12-10
 
-The app tracks `APP_VERSION` (semantic) and `REVISION_DATE` (ISO date) as two separate constants and shows both together in the HUD, with the CI run number (D-072). The line above is the spec's own version, not the app's.
+The app tracks `APP_VERSION` (semantic) and `REVISION_DATE` (ISO date) as two separate constants and shows both together in the HUD, with the CI run number (D-078). The line above is the spec's own version, not the app's.
 
 Each topic file states the **current design only** and is edited in place. History lives in `decisions.md` (append-only). Anything not yet confirmed is marked UNVERIFIED where stated and listed in `status.md`.
 
@@ -26,6 +26,7 @@ TBxDM is the Android successor to tbx (fish function + Python Textual TUI). It b
 | `15-history.md` | History view: dashboard (period, totals, bytes per day) and the log with Year › Month › Week groups |
 | `16-saved.md` | Saved view: storage endpoints, saved vs visible, relink, Watched, Hide saved / Hide watched chips |
 | `17-auto-sorting.md` | Auto-sorting into Shows, Movies, Audiobooks and Other: setting, when a torrent's category is decided, rules |
+| `18-sessions.md` | Sessions: hosting, pairing, attaching from another TBxDM, Sessions drawer, remote views |
 | `14-ui-conventions.md` | Standard icon, placement and feedback patterns used on every screen |
 | `decisions.md` | Append-only dated decision log |
 | `status.md` | UNVERIFIED claims and open questions |
@@ -39,3 +40,4 @@ TBxDM is the Android successor to tbx (fish function + Python Textual TUI). It b
 - v0.4.1: direct SD card writes with All files access on API 30+ (D-040).
 - v0.4.2: fix for the 0.4.0/0.4.1 startup crash.
 - Next, in this order (version numbers are given when built): destination rules, picker, info panel fields, moving files; the Library | Queue dashboard, command bar, long press, swipe, drag, speed cap; add and delete torrents, accounts in Settings; then polish. The in-app updater (`12-updates.md`) comes first, as 0.4.3.
+- v0.6.0: sessions (D-074..D-077): host this session, pair and attach from another TBxDM, Sessions drawer, remote Transfers, Library and Diagnostics. Built before the multi-account work at the user's request.

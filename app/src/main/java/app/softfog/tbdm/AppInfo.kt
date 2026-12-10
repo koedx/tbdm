@@ -5,7 +5,7 @@ import app.softfog.core.AppVersion
 /**
  * Version constants, kept separate and shown together in the HUD. Set in app/build.gradle.kts.
  * The HUD text comes from SoftFog Core (`AppVersion.hud`, core D-012), so every SoftFog app shows
- * the same "v0.5.12 (66) · 2026-12-09", "(local)" for a local build (D-072).
+ * the same "v0.6.1 (70) · 2026-12-10", "(local)" for a local build (D-078).
  */
 object AppInfo {
     const val APP_VERSION: String = BuildConfig.APP_VERSION

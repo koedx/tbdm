@@ -101,7 +101,7 @@ fun DiagnosticsScreen(onBack: () -> Unit) {
 }
 
 /** Replaces the stored UTC time with the device's local time for display (D-045). */
-private fun display(line: String): String {
+internal fun display(line: String): String {
     val end = line.indexOf(' ')
     if (end <= 0 || line.startsWith(" ")) return line
     val ms = runCatching { Instant.parse(line.substring(0, end)).toEpochMilli() }.getOrNull() ?: return line

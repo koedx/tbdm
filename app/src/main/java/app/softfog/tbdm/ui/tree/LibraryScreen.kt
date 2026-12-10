@@ -119,6 +119,7 @@ fun LibraryScreen(
         topBar = {
             Column {
                 TopAppBar(
+                    navigationIcon = { app.softfog.tbdm.ui.remote.DrawerButton() },
                     title = {
                         Column {
                             Text("TBxDM")
@@ -265,7 +266,7 @@ fun LibraryScreen(
                     HorizontalDivider()
                     val list = torrents.orEmpty()
                     // One footer line: library totals, cache age and the HUD (version, build run, revision date).
-                    // The HUD is never cut: the totals and cache age are shortened instead (D-072).
+                    // The HUD is never cut: the totals and cache age are shortened instead (D-078).
                     Row(
                         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,

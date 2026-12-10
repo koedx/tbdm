@@ -1,0 +1,168 @@
+package app.softfog.tbdm.remote
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+
+/**
+ * The session protocol (spec 18-sessions.md, Connection; D-076): one JSON object per line,
+ * its type in "t". Version [PROTOCOL]; unknown fields are ignored so either side can add some.
+ */
+const val PROTOCOL = 1
+const val DEFAULT_PORT = 47811
+
+@Serializable
+sealed interface Frame
+
+/** A job, as the host's Transfers shows it. [state] is a JobState name. */
+@Serializable
+data class JobKey(val torrent: Long, val file: Long)
+
+@Serializable
+data class RemoteJob(
+    val torrent: Long,
+    val file: Long,
+    val position: Int,
+    val path: String,
+    val size: Long,
+    val state: String,
+    val reason: String? = null,
+    val bytes: Long = 0,
+    val changedAt: String? = null,
+) {
+    val key get() = JobKey(torrent, file)
+    val name get() = path.substringAfterLast('/')
+}
+
+/** The host's download run (RunState, without the per-file list). */
+@Serializable
+data class RemoteRun(
+    val running: Boolean = false,
+    val paused: Boolean = false,
+    val index: Int = 0,
+    val count: Int = 0,
+    val current: JobKey? = null,
+    val currentPath: String? = null,
+    val done: Long = 0,
+    val total: Long = 0,
+    val bytesPerSecond: Long = 0,
+    val etaSeconds: Long? = null,
+    val message: String? = null,
+    val finished: Int = 0,
+    val problems: Int = 0,
+) {
+    val fraction: Float get() = if (total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else 0f
+}
+
+@Serializable
+data class AttachedDevice(val fp: String, val name: String, val ip: String, val since: String)
+
+@Serializable
+data class HostInfo(
+    val name: String,
+    val account: String? = null,
+    val destination: String? = null,
+    val speedCap: Long = 0,
+    val attached: List<AttachedDevice> = emptyList(),
+    val logLevel: String? = null,
+    val version: String? = null,
+)
+
+@Serializable
+data class TorrentRow(val id: Long, val name: String, val size: Long, val createdAt: Long? = null, val fileCount: Int = 0)
+
+@Serializable
+data class FileRow(val torrent: Long, val file: Long, val path: String, val size: Long, val queued: Boolean = false)
+
+// Attaching device → host
+
+@Serializable @SerialName("hello")
+data class Hello(val name: String, val version: String, val proto: Int = PROTOCOL, val probe: Boolean = false) : Frame
+
+@Serializable @SerialName("req")
+data class Req(
+    val id: Int,
+    val op: String,
+    val keys: List<JobKey>? = null,
+    val torrent: Long? = null,
+    val files: List<Long>? = null,
+    val position: Int? = null,
+    val value: Long? = null,
+    val text: String? = null,
+    /** Set when the user confirmed a question the host asked in a reply ([Reply.ask]). */
+    val confirm: Boolean = false,
+) : Frame
+
+@Serializable @SerialName("ping")
+data object Ping : Frame
+
+// Host → attaching device
+
+@Serializable @SerialName("welcome")
+data class Welcome(val name: String, val status: String, val version: String? = null) : Frame {
+    companion object {
+        const val OK = "ok"
+        const val PAIRING = "pairing"
+        const val PROBE = "probe"
+    }
+}
+
+@Serializable @SerialName("queue")
+data class QueueFrame(val jobs: List<RemoteJob>) : Frame
+
+@Serializable @SerialName("run")
+data class RunFrame(val run: RemoteRun) : Frame
+
+@Serializable @SerialName("info")
+data class InfoFrame(val info: HostInfo) : Frame
+
+@Serializable @SerialName("reply")
+data class Reply(
+    val id: Int,
+    val ok: Boolean,
+    val message: String? = null,
+    /** A question to confirm; the device sends the same request again with confirm = true. */
+    val ask: String? = null,
+    val torrents: List<TorrentRow>? = null,
+    val files: List<FileRow>? = null,
+    val log: String? = null,
+) : Frame
+
+@Serializable @SerialName("notice")
+data class Notice(val text: String) : Frame
+
+@Serializable @SerialName("pong")
+data object Pong : Frame
+
+@Serializable @SerialName("bye")
+data class Bye(val reason: String) : Frame
+
+/** Request operations ([Req.op]). */
+object Op {
+    const val START = "start"
+    const val PAUSE = "pause"
+    const val SKIP = "skip"
+    const val UNSKIP = "unskip"
+    const val REMOVE = "remove"
+    const val MOVE = "move"
+    const val CLEAR_COMPLETED = "clearCompleted"
+    const val SPEED_CAP = "speedCap"
+    const val LIBRARY = "library"
+    const val FILES = "files"
+    const val ADD = "add"
+    const val REFRESH = "refresh"
+    const val LOG = "log"
+    const val LOG_LEVEL = "logLevel"
+}
+
+object Wire {
+    val json = Json {
+        classDiscriminator = "t"
+        ignoreUnknownKeys = true
+        encodeDefaults = false
+        explicitNulls = false
+    }
+
+    fun encode(f: Frame): String = json.encodeToString(Frame.serializer(), f)
+    fun decode(line: String): Frame = json.decodeFromString(Frame.serializer(), line)
+}

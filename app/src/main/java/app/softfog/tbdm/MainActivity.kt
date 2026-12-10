@@ -27,6 +27,7 @@ import app.softfog.tbdm.ui.tree.LibraryScreen
 import app.softfog.tbdm.ui.tree.LibraryViewModel
 import app.softfog.tbdm.ui.tree.QueueScreen
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -77,27 +78,59 @@ class MainActivity : ComponentActivity() {
                         val nav: (Dest) -> Unit = { dest = it }
                         // Back from any other view returns to Library (Material's top-level navigation).
                         if (dest != Dest.Library) androidx.activity.compose.BackHandler { dest = Dest.Library }
-                        when {
-                            showStorage -> {
-                                StorageScreen(destination, onBack = { showStorage = false }, onChangeDefault = vm::chooseDefaultDestination)
-                                // Asked here too, when the default changes from this screen (D-069).
-                                app.softfog.tbdm.ui.tree.RelocateDialog(vm)
+                        // Sessions drawer (spec 18-sessions.md, D-077): this device or an attached host.
+                        val drawer = androidx.compose.material3.rememberDrawerState(androidx.compose.material3.DrawerValue.Closed)
+                        val drawerScope = androidx.compose.runtime.rememberCoroutineScope()
+                        val remote by graph.sessions.current.collectAsStateWithLifecycle()
+                        val remoteId by graph.sessions.currentId.collectAsStateWithLifecycle()
+                        val attached by graph.host.attached.collectAsStateWithLifecycle()
+                        var showRemoteAccess by rememberSaveable { mutableStateOf(false) }
+                        var addSession by rememberSaveable { mutableStateOf(false) }
+                        val closeDrawer: () -> Unit = { drawerScope.launch { drawer.close() } }
+                        androidx.compose.material3.ModalNavigationDrawer(
+                            drawerState = drawer,
+                            // Swipe only closes it: a swipe to open would clash with swiping jobs.
+                            gesturesEnabled = drawer.isOpen,
+                            drawerContent = {
+                                app.softfog.tbdm.ui.remote.SessionsDrawerSheet(
+                                    graph, remoteId,
+                                    onLocal = { graph.sessions.openLocal(); showRemoteAccess = false; closeDrawer() },
+                                    onOpen = { graph.sessions.open(it); showRemoteAccess = false; closeDrawer() },
+                                    onAdd = { addSession = true; closeDrawer() },
+                                    onRemoteAccess = { showRemoteAccess = true; closeDrawer() },
+                                )
+                            },
+                        ) {
+                            app.softfog.tbdm.ui.remote.ProvideDrawer(open = { drawerScope.launch { drawer.open() } }, attached = attached.size) {
+                                when {
+                                    showRemoteAccess -> app.softfog.tbdm.ui.remote.RemoteAccessScreen(graph, onBack = { showRemoteAccess = false })
+                                    remote != null -> app.softfog.tbdm.ui.remote.RemoteSessionScreen(remote!!, onDisconnect = { graph.sessions.openLocal() })
+                                    showStorage -> {
+                                        StorageScreen(destination, onBack = { showStorage = false }, onChangeDefault = vm::chooseDefaultDestination)
+                                        // Asked here too, when the default changes from this screen (D-069).
+                                        app.softfog.tbdm.ui.tree.RelocateDialog(vm)
+                                    }
+                                    showLog -> DiagnosticsScreen(onBack = { showLog = false })
+                                    about == AboutPage.About -> AboutScreen(onBack = { about = AboutPage.None }, onLicenses = { about = AboutPage.Licenses })
+                                    about == AboutPage.Licenses -> LicensesScreen(onBack = { about = AboutPage.About })
+                                    dest == Dest.Transfers -> QueueScreen(vm, onBack = { dest = Dest.Library }, onNavigate = nav, onOpenLog = { showLog = true })
+                                    dest == Dest.History -> app.softfog.tbdm.ui.history.HistoryScreen(vm, onNavigate = nav, onOpenLog = { showLog = true })
+                                    dest == Dest.Saved -> app.softfog.tbdm.ui.saved.SavedScreen(vm, destination, onNavigate = nav, onOpenLog = { showLog = true })
+                                    else -> LibraryScreen(
+                                        vm, p, destination,
+                                        onOpenQueue = { dest = Dest.Transfers },
+                                        onOpenStorage = { showStorage = true },
+                                        onOpenAbout = { about = AboutPage.About },
+                                        onOpenLog = { showLog = true },
+                                        onNavigate = nav,
+                                    )
+                                }
+
                             }
-                            showLog -> DiagnosticsScreen(onBack = { showLog = false })
-                            about == AboutPage.About -> AboutScreen(onBack = { about = AboutPage.None }, onLicenses = { about = AboutPage.Licenses })
-                            about == AboutPage.Licenses -> LicensesScreen(onBack = { about = AboutPage.About })
-                            dest == Dest.Transfers -> QueueScreen(vm, onBack = { dest = Dest.Library }, onNavigate = nav, onOpenLog = { showLog = true })
-                            dest == Dest.History -> app.softfog.tbdm.ui.history.HistoryScreen(vm, onNavigate = nav, onOpenLog = { showLog = true })
-                            dest == Dest.Saved -> app.softfog.tbdm.ui.saved.SavedScreen(vm, destination, onNavigate = nav, onOpenLog = { showLog = true })
-                            else -> LibraryScreen(
-                                vm, p, destination,
-                                onOpenQueue = { dest = Dest.Transfers },
-                                onOpenStorage = { showStorage = true },
-                                onOpenAbout = { about = AboutPage.About },
-                                onOpenLog = { showLog = true },
-                                onNavigate = nav,
-                            )
                         }
+                        if (addSession) app.softfog.tbdm.ui.remote.AddSessionDialog(graph, onDismiss = { addSession = false }, onAdded = { addSession = false; showRemoteAccess = false })
+                        // A device asking to pair shows over any screen (D-075).
+                        app.softfog.tbdm.ui.remote.PairRequestDialog(graph)
                     }
                 }
             }

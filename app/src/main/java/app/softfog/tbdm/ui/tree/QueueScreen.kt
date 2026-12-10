@@ -120,6 +120,7 @@ fun QueueScreen(vm: LibraryViewModel, onBack: () -> Unit, onNavigate: (Dest) -> 
         topBar = {
             Column {
                 TopAppBar(
+                    navigationIcon = { app.softfog.tbdm.ui.remote.DrawerButton() },
                     title = {
                         Column {
                             Text("Transfers")
@@ -147,7 +148,7 @@ fun QueueScreen(vm: LibraryViewModel, onBack: () -> Unit, onNavigate: (Dest) -> 
                     // Tap to change the default folder (D-069).
                     var changeDefault by remember { mutableStateOf(false) }
                     if (changeDefault) app.softfog.tbdm.ui.common.DefaultLocationDialog(destination, onChoose = vm::chooseDefaultDestination, onDismiss = { changeDefault = false })
-                    // The HUD is never cut: the folder is shortened instead (D-072).
+                    // The HUD is never cut: the folder is shortened instead (D-078).
                     Row(
                         Modifier.fillMaxWidth().clickable { changeDefault = true }.padding(horizontal = 16.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
