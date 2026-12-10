@@ -1,17 +1,15 @@
 package app.softfog.tbdm
 
+import app.softfog.core.AppVersion
+
 /**
  * Version constants, kept separate and shown together in the HUD. Set in app/build.gradle.kts.
- * The HUD also names the CI run ("v0.5.12 (66) · 2026-12-09"), or "local" for a local build, so
- * the main screens tell two dev builds of one version apart without opening About (D-072).
+ * The HUD text comes from SoftFog Core (`AppVersion.hud`, core D-012), so every SoftFog app shows
+ * the same "v0.5.12 (66) · 2026-12-09", "(local)" for a local build (D-072).
  */
 object AppInfo {
     const val APP_VERSION: String = BuildConfig.APP_VERSION
     const val REVISION_DATE: String = BuildConfig.REVISION_DATE
-    const val BUILD_RUN: Int = BuildConfig.BUILD_RUN
-    val HUD: String = hud(APP_VERSION, BUILD_RUN, REVISION_DATE)
-
-    /** "v<version> (<run>) · <date>"; run 0 (a local build) reads "local". */
-    fun hud(version: String, run: Int, revisionDate: String): String =
-        "v$version (${if (run > 0) run.toString() else "local"}) · $revisionDate"
+    val VERSION = AppVersion(APP_VERSION, REVISION_DATE, run = BuildConfig.BUILD_RUN, commit = BuildConfig.COMMIT)
+    val HUD: String get() = VERSION.hud
 }
