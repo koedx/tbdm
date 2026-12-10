@@ -1,6 +1,6 @@
 # tbdm (TBxDM) — spec index
 
-Spec version: 0.4.0 · Revision date: 2026-12-10
+Spec version: 0.4.1 · Revision date: 2026-12-10
 
 The app tracks `APP_VERSION` (semantic) and `REVISION_DATE` (ISO date) as two separate constants and shows both together in the HUD. The line above is the spec's own version, not the app's.
 
@@ -27,6 +27,7 @@ TBxDM is the Android successor to tbx (fish function + Python Textual TUI). It b
 | `16-saved.md` | Saved view: storage endpoints, saved vs visible, relink, Watched, Hide saved / Hide watched chips |
 | `17-auto-sorting.md` | Auto-sorting into Shows, Movies, Audiobooks and Other: setting, when a torrent's category is decided, rules |
 | `18-sessions.md` | Sessions: hosting, pairing, attaching from another TBxDM, Sessions drawer, remote views |
+| `19-private-jobs.md` | Private jobs: link mode and lent keys, encrypted blobs, unpacking, the bundle key (decided, not built) |
 | `14-ui-conventions.md` | Standard icon, placement and feedback patterns used on every screen |
 | `decisions.md` | Append-only dated decision log |
 | `status.md` | UNVERIFIED claims and open questions |
@@ -41,3 +42,4 @@ TBxDM is the Android successor to tbx (fish function + Python Textual TUI). It b
 - v0.4.2: fix for the 0.4.0/0.4.1 startup crash.
 - Next, in this order (version numbers are given when built): destination rules, picker, info panel fields, moving files; the Library | Queue dashboard, command bar, long press, swipe, drag, speed cap; add and delete torrents, accounts in Settings; then polish. The in-app updater (`12-updates.md`) comes first, as 0.4.3.
 - v0.6.0: sessions (D-074..D-077): host this session, pair and attach from another TBxDM, Sessions drawer, remote Transfers, Library and Diagnostics. Built before the multi-account work at the user's request.
+- Next, in this order (D-082): one queue for all accounts with the account switcher and markers (`03-accounts-onboarding.md`); then Guest and Viewer roles with private jobs (`19-private-jobs.md`); then polish (outbox for adds made while detached, pulling private blobs over the session, remote History and Saved).

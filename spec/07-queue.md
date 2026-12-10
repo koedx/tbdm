@@ -12,5 +12,5 @@ Starting, pausing and resuming downloads is also possible from the library view 
 - Reorder by dragging a row's grip (`sh.calvin.reorderable`), or "Move to position…" (numeric dialog) and "Move to top". Swipe right pauses or resumes an item; swipe left removes it at once with an Undo snackbar, except a partly downloaded job (or the one downloading now), which asks first (D-057).
 - Positions are numbered 1..N; moving an item reflows the ones below.
 - Out-of-range or invalid input warns and moves the item to the nearest legal position (1..N).
-- Each profile has its own queue (`03-accounts-onboarding.md`).
+- One queue holds the jobs of every profile; each job records its profile and shows its account marker when the queue mixes accounts (D-078, `03-accounts-onboarding.md`; not built yet).
 - Queue items whose file has disappeared from TorBox are flagged and kept until removed (`04-library-cache.md`).
