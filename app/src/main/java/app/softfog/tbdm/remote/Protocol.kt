@@ -8,7 +8,9 @@ import kotlinx.serialization.json.Json
  * The session protocol (spec 18-sessions.md, Connection; D-076): one JSON object per line,
  * its type in "t". Version [PROTOCOL]; unknown fields are ignored so either side can add some.
  */
-const val PROTOCOL = 1
+const val PROTOCOL = 2
+/** Pairing needs protocol 2 (commitment step, D-085); paired devices on protocol 1 still attach. */
+const val PAIRING_PROTOCOL = 2
 const val DEFAULT_PORT = 47811
 
 @Serializable
@@ -96,10 +98,18 @@ data class Req(
 @Serializable @SerialName("ping")
 data object Ping : Frame
 
+/** Pairing (D-085): the attaching device's nonce, sent after the host's commitment. */
+@Serializable @SerialName("pairNonce")
+data class PairNonce(val nonce: String) : Frame
+
+/** Pairing (D-085): the host reveals the nonce it committed to. */
+@Serializable @SerialName("pairReveal")
+data class PairReveal(val nonce: String) : Frame
+
 // Host → attaching device
 
 @Serializable @SerialName("welcome")
-data class Welcome(val name: String, val status: String, val version: String? = null) : Frame {
+data class Welcome(val name: String, val status: String, val version: String? = null, val commit: String? = null) : Frame {
     companion object {
         const val OK = "ok"
         const val PAIRING = "pairing"

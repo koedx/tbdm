@@ -377,6 +377,36 @@ What: A Material 3 modal navigation drawer (☰ at the top left of the main view
 Why: User request (2026-12-09) for a Termux-style sessions drawer; ☰ because the back gesture takes the screen edge. A strip naming the host keeps it clear whose queue is being changed (never silent). A separate screen keeps the remote views to what the protocol carries in this build.
 Supersedes: nothing.
 
+## D-080 · 2026-12-10
+What: One queue for all TorBox accounts: each job records its profile, order is one global list, downloads stay one at a time. The account field at Library's top left becomes the account switcher (tap for a menu, no long press); switching changes the library, the account Add torrent and Delete use, and the header's account stats, while Transfers, History and Saved show every account, and is allowed during a download. Each account has a monogram avatar (letter and colour, changeable) shown on Transfers and History rows, with account filter chips, only while the queue mixes accounts.
+Why: User request (2026-12-09) for a unified queue across accounts with the account visible on each item, and approval of the design doc's recommendations (2026-12-10, "all dd recs lgtm"). A tap menu is Material's account-switcher pattern (Gmail, Drive); long press is hidden on Android. Avatars mark the exception, as destination badges do (D-070).
+Supersedes: each profile having its own queue (03, 07); the profile dropdown in the top app bar; blocking profile switches while a download runs.
+
+## D-081 · 2026-12-10
+What: Paired devices have one of three roles, chosen by the host: Owner (everything), Guest (adds from its own accounts, controls its own jobs, sees others' jobs only as size, progress and who added them, never the host's accounts or library) and Viewer (read only). Job details show to the device that added them and to Owners, except private jobs.
+Why: Approval of the design doc (2026-12-10, "all dd recs lgtm"); a roommate attaching to the phone must not browse the owner's TorBox library.
+Supersedes: D-075's "every paired device is an Owner" (still true until roles are built).
+
+## D-082 · 2026-12-10
+What: Private jobs (`19-private-jobs.md`): a Guest or Owner can queue from its own account onto the host as an opaque job. By default it sends only download links it resolves itself (the key never leaves the device; a job without a fresh link waits for that device and the run moves on); optionally it lends its key for a batch, kept Keystore-protected on the host, never in its accounts, wiped when the batch ends. The host writes each file as a chunked, resumable age-encrypted blob named `Private/<name>/<name>-<UTC date>-<random>.tbx`; the adding device's TBxDM finds and unpacks blobs into its own TBxDM root, sorted.
+Why: User request (2026-12-09) for privacy between people sharing an SD card, with transient credentials; approval of the design doc's recommendations (2026-12-10). A TorBox key gives full account control, so not sending it at all is the safe default; age is a small audited standard the user can also open with Termux's `age`.
+Supersedes: nothing.
+
+## D-083 · 2026-12-10
+What: The private-bundle key is per person, Keystore-wrapped, and exportable as a passphrase-protected age identity for import on the person's other devices.
+Why: Approval of the design doc (2026-12-10): a key locked to one device would make every blob unreadable if that device were lost or reset.
+Supersedes: nothing.
+
+## D-084 · 2026-12-10
+What: Build order after sessions: the unified queue with the account switcher and markers; then Guest and Viewer roles with private jobs; then polish (outbox for adds made while detached, pulling private blobs over the session, remote History and Saved).
+Why: Approval of the design doc's order (2026-12-10); accounts work is useful on its own and private jobs depend on per-job accounts and roles.
+Supersedes: nothing.
+
+## D-085 · 2026-12-10
+What: Pairing adds a commitment step: the host commits to a fresh random nonce (sends its hash), the attaching device sends its own fresh nonce, the host reveals; the 6-digit code covers both fingerprints and both nonces. Protocol 2; a 0.6.0 device can't pair until updated (paired ones still attach).
+Why: User choice (2026-12-10, "Fix it now"). In 0.6.0 the code depended only on the two fixed fingerprints, so an attacker who knew both could generate keys offline (about a million tries, seconds on a laptop) until the two screens' codes matched. Committing before seeing the other side's nonce removes that search, as in Bluetooth's numeric comparison and ZRTP.
+Supersedes: D-075's code derived from the fingerprints alone.
+
 ## D-086 · 2026-12-10
 What: Every in-app file move goes through one routine (`LibraryViewModel.moveFiles`) that moves the file, a partial file's sidecar and a finished file's saved record together; the record follows even when the move is cancelled right after the copy. The inference scan also repairs records left behind: when a file is complete at the place TBxDM resolves for it, no record points there and one of its records is missing, that record moves there. Pure helpers `SavedPaths.recordAt`, `followMove` and `stale` are covered by `SavedTest`.
 Why: User report (2026-12-10): moving completed files into the sorting folders from Transfers left the Library showing the missing warning. Moves updated the file and the destination rules but not the saved record, which is keyed by place, so the Library saw the old place empty. The user expects every view to stay consistent with what the app itself did. The repair heals records already left behind on the user's devices without asking, since the app knows where it put the file.
