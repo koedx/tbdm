@@ -2,7 +2,7 @@
 
 A **session** is one TBxDM's queue, downloads, storage and log, running on that device. Any TBxDM can **host** its session on the local network; another TBxDM **attaches** to it and controls it, like `tmux attach`: the work keeps running on the host, and detaching (or the network dropping) changes nothing there (D-074). Several devices can attach at once. The goal is managing the phone's queue and reading its Diagnostics from the tablet.
 
-Built in 0.6.0: hosting, pairing, the Owner role, the Sessions drawer and the remote Transfers, Library and Diagnostics. Decided but not built yet (D-079, D-082): the Guest and Viewer roles, private jobs (`19-private-jobs.md`), History and Saved of a remote session, an outbox that sends adds made while detached, and pulling one's private blobs over the session.
+Built in 0.6.0: hosting, pairing, the Owner role, the Sessions drawer and the remote Transfers, Library and Diagnostics. Decided but not built yet (D-081, D-084): the Guest and Viewer roles, private jobs (`19-private-jobs.md`), History and Saved of a remote session, an outbox that sends adds made while detached, and pulling one's private blobs over the session.
 
 ## Device identity and pairing (D-075)
 - Each install makes one **device key** on first use: an EC P-256 key in Android Keystore (alias `tbdm_remote_identity`, non-exportable), with a self-signed certificate (CN=TBxDM). The device's id is the SHA-256 fingerprint of that certificate, shown in groups of four hex digits.
@@ -10,7 +10,7 @@ Built in 0.6.0: hosting, pairing, the Owner role, the Sessions drawer and the re
 - **Device name:** what this device advertises (Remote access → This device's name). Defaults to the model (`Build.MODEL`). Each side can give a paired device a **nickname** and a **note**; the nickname overrides the advertised name on that side only. Shown: nickname if set, else the advertised name; the advertised name follows as secondary text when they differ, and updates on every connection.
 - **Pairing** happens on the first connection between two devices. Both screens show the same 6-digit code, derived from both certificates: SHA-256 of `tbdm-pair-v1`, the lower fingerprint and the higher one, first four bytes as an unsigned number mod 1,000,000, zero-padded. The host asks "Pair with <name> (<ip>)?" with the code, in the app and as a notification; the user compares the codes and taps **Accept** or **Deny**. A request waits 2 minutes, then is refused. A man in the middle would show different codes.
 - After pairing every connection is mutual TLS (1.2 or 1.3): each side presents its device certificate; the host lets in only paired fingerprints, and the attaching device accepts only the fingerprint it paired with. A host whose fingerprint changed is refused with "Phone's identity changed: forget it and pair again".
-- **Roles** (D-079), chosen by the host at pairing and changeable in Remote access:
+- **Roles** (D-081), chosen by the host at pairing and changeable in Remote access:
   - **Owner:** everything the host's own screens can do (meant for your own devices). The only role in 0.6.0.
   - **Guest:** sees the queue and progress, adds jobs from its **own** accounts only, and controls only its own jobs. Other devices' jobs show only size, progress and who added them. Never sees the host's accounts or library.
   - **Viewer:** read only, like `tmux attach -r`.
