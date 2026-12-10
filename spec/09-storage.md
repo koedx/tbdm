@@ -16,6 +16,7 @@
   - SAF (`DocumentsContract`, a `"rw"` `ParcelFileDescriptor` and its `FileChannel`) for folders under a granted SD tree. Seek and append work as on plain files (UNVERIFIED on the tablet).
 - The back end is chosen per path: with All files access (API 30+) every path is written directly; otherwise primary shared storage is written directly and any other volume goes through the closest granted folder that contains the path, else directly (which fails on an SD card with a message pointing to Settings → Storage volumes).
 - Through SAF a sidecar replace is delete + rename (the provider won't overwrite), so a reader that finds no sidecar uses a complete `.tbdm.tmp` beside it.
+- Small files (queue backup, sidecars) are written atomically: temp file, fsync, rename. Plain renames use `Files.move` (atomic, replacing), so a refusal carries its reason. When the storage refuses the rename (seen on the Android 11 phone's internal storage, cause UNVERIFIED), the file is written in place instead and the temp file removed; the refusal is logged (D-072).
 
 ## Settings → Storage volumes
 - Starts with the Default download folder card (path, free space, Change…; see Destination below).

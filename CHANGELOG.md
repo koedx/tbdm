@@ -8,6 +8,7 @@ starts with its highlights; changes land in Unreleased with the commit that make
 ## [Unreleased]
 
 ### Highlights
+- Fixed: on some phones the queue backup couldn't be saved and the error repeated; it's now saved anyway, and the error shows once with where to look (D-072)
 - Change the default download folder any time: ⋮ → Download location… offers each storage's Download/torbox (internal or SD card) or any folder, and can take every active job (and, if you like, completed files) along, after checking space and write access
 - Transfers: select jobs and Move to… another folder or back to the default; jobs not saving to the default folder show where they go
 - Auto-sorting: new downloads go into Shows, Movies, Audiobooks or Other folders, detected from the file names; change a torrent's folder in its info pane, or turn sorting off in ⋮. Files you already have stay where they are

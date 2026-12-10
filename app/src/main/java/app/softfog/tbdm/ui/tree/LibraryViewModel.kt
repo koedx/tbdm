@@ -1109,6 +1109,9 @@ class LibraryViewModel(
         }
     }
 
+    /** Backup errors already shown this session (D-072). */
+    private val reportedBackupErrors = HashSet<String>()
+
     private fun backupFile(dest: String = destination.value) = File(dest, QueueBackup.fileName(repo.accountId))
 
     /** Where the backup is written: internal storage's Download/torbox, and the default folder when it is elsewhere (D-071). */
@@ -1237,13 +1240,19 @@ class LibraryViewModel(
                     runCatching {
                         val backend = storage.backendFor(file)
                         file.parentFile?.let(backend::mkdirs)
-                        backend.writeAtomically(file, backup.encode())
+                        backend.writeAtomically(file, backup.encode())?.let { why ->
+                            AppLog.i("Backup") { "Wrote ${file.path} in place: the rename was refused ($why)" }
+                        }
                     }.exceptionOrNull()?.let { e ->
                         AppLog.e("Backup", e) { "Couldn't write the queue backup ${file.path}" }
                         file to e
                     }
                 }
-                if (failed.size == files.size) failed.firstOrNull()?.let { (file, e) -> _messages.send("Couldn't write the queue backup ${file.name}: ${e.message}") }
+                // Said once per session and reason, not after every queue change (D-072); each failure is in the log.
+                if (failed.size == files.size) failed.firstOrNull()?.let { (file, e) ->
+                    val text = "Couldn't write the queue backup ${file.path}: ${e.message}. Details: ⋮ → Diagnostics, filter Backup."
+                    if (reportedBackupErrors.add(e.message ?: "")) _messages.send(text)
+                }
                 // No copy left behind at an old default (no cruft).
                 (written - files.toSet()).filter { it.isFile }.forEach { old ->
                     runCatching { storage.backendFor(old).delete(old) }
