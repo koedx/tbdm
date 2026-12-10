@@ -120,6 +120,7 @@ fun QueueScreen(vm: LibraryViewModel, onBack: () -> Unit, onNavigate: (Dest) -> 
         topBar = {
             Column {
                 TopAppBar(
+                    navigationIcon = { app.softfog.tbdm.ui.remote.DrawerButton() },
                     title = {
                         Column {
                             Text("Transfers")

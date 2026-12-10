@@ -105,6 +105,7 @@ fun SavedScreen(vm: LibraryViewModel, destination: String, onNavigate: (Dest) ->
     Scaffold(
         topBar = {
             TopAppBar(
+                navigationIcon = { app.softfog.tbdm.ui.remote.DrawerButton() },
                 title = {
                     Column {
                         Text("Saved")

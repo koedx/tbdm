@@ -119,6 +119,7 @@ fun LibraryScreen(
         topBar = {
             Column {
                 TopAppBar(
+                    navigationIcon = { app.softfog.tbdm.ui.remote.DrawerButton() },
                     title = {
                         Column {
                             Text("TBxDM")

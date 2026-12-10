@@ -1,0 +1,212 @@
+package app.softfog.tbdm.remote
+
+import app.softfog.tbdm.AppInfo
+import app.softfog.tbdm.log.AppLog
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import java.security.cert.CertificateException
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
+import javax.net.ssl.SSLSocket
+
+/** Where an attached session's connection stands, for the session strip (spec 18-sessions.md). */
+sealed interface ConnState {
+    data object Connecting : ConnState
+    data class Pairing(val code: String) : ConnState
+    data object Connected : ConnState
+    data class Reconnecting(val why: String, val inSeconds: Int) : ConnState
+    /** Won't retry by itself: refused, removed, identity changed. */
+    data class Failed(val why: String) : ConnState
+}
+
+private class IdentityChanged : CertificateException("identity changed")
+private class Refused(message: String) : Exception(message)
+
+/**
+ * The attaching side of a session (spec 18-sessions.md): one connection to [peer], reconnecting
+ * by itself while open, keeping the host's last queue, run and info so the screen shows them
+ * even while the connection is down.
+ */
+class RemoteClient(initial: Peer, private val store: PeerStore, private val discovery: Discovery) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var loop: Job? = null
+    @Volatile private var link: Link? = null
+    private val nextId = AtomicInteger(1)
+    private val pending = ConcurrentHashMap<Int, CompletableDeferred<Reply>>()
+
+    private val _peer = MutableStateFlow(initial)
+    val peer: StateFlow<Peer> = _peer.asStateFlow()
+    private val _state = MutableStateFlow<ConnState>(ConnState.Connecting)
+    val state: StateFlow<ConnState> = _state.asStateFlow()
+    private val _queue = MutableStateFlow<List<RemoteJob>?>(null)
+    val queue: StateFlow<List<RemoteJob>?> = _queue.asStateFlow()
+    private val _run = MutableStateFlow(RemoteRun())
+    val run: StateFlow<RemoteRun> = _run.asStateFlow()
+    private val _info = MutableStateFlow<HostInfo?>(null)
+    val info: StateFlow<HostInfo?> = _info.asStateFlow()
+    /** When the last frame arrived (epoch ms), for "last seen". */
+    private val _receivedAt = MutableStateFlow<Long?>(null)
+    val receivedAt: StateFlow<Long?> = _receivedAt.asStateFlow()
+    private val _notices = MutableSharedFlow<String>(extraBufferCapacity = 16, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    val notices: SharedFlow<String> = _notices.asSharedFlow()
+
+    fun start() {
+        if (loop?.isActive == true) return
+        loop = scope.launch { connectLoop() }
+    }
+
+    /** Reconnect now (Refresh, or after a failure the user wants to retry). */
+    fun reconnect() {
+        loop?.cancel()
+        link?.close()
+        _state.value = ConnState.Connecting
+        loop = scope.launch { connectLoop() }
+    }
+
+    fun close() {
+        link?.close()
+        scope.cancel()
+        pending.values.forEach { it.cancel() }
+    }
+
+    private suspend fun connectLoop() {
+        var backoff = 2
+        while (scope.isActive) {
+            try {
+                session { backoff = 2 }
+                _state.value = ConnState.Reconnecting("Connection closed", backoff)
+            } catch (e: Exception) {
+                val root = generateSequence<Throwable>(e) { it.cause }.toList()
+                when {
+                    root.any { it is IdentityChanged } -> { fail("${_peer.value.display}'s identity changed: forget it and pair again"); return }
+                    e is Refused -> { fail(e.message ?: "Refused"); return }
+                    else -> {
+                        AppLog.d("Remote") { "Connection to ${_peer.value.address}: ${e.message}" }
+                        _state.value = ConnState.Reconnecting(e.message ?: e.toString(), backoff)
+                    }
+                }
+            } finally {
+                link?.close()
+                link = null
+                pending.values.forEach { it.complete(Reply(-1, false, "Connection lost")) }
+                pending.clear()
+            }
+            delay(backoff * 1000L)
+            backoff = (backoff * 2).coerceAtMost(30)
+            _state.value = ConnState.Connecting
+        }
+    }
+
+    private fun fail(why: String) {
+        AppLog.i("Remote") { "Session ${_peer.value.display}: $why" }
+        _state.value = ConnState.Failed(why)
+    }
+
+    /** One connection, from connect to close. [onConnected] resets the backoff. */
+    private suspend fun session(onConnected: () -> Unit) = withContext(Dispatchers.IO) {
+        val p = _peer.value
+        _state.value = ConnState.Connecting
+        val plain = discovery.connect(p.address, p.port, 8_000)
+        val ctx = DeviceIdentity.tlsContext { fp -> if (p.fp.isNotEmpty() && fp != p.fp) throw IdentityChanged() }
+        val sock = ctx.socketFactory.createSocket(plain, p.address, p.port, true) as SSLSocket
+        val l = Link(sock)
+        link = l
+        sock.soTimeout = 60_000
+        sock.startHandshake()
+        val hostFp = DeviceIdentity.peerFingerprint(sock)
+        l.send(Hello(store.deviceName.value, AppInfo.APP_VERSION))
+        val first = l.receive() ?: throw Exception("Closed before welcome")
+        if (first is Bye) throw Refused(first.reason)
+        var w: Frame = first
+        if (first is Welcome && first.status == Welcome.PAIRING) {
+            val code = Pairing.code(DeviceIdentity.fingerprint, hostFp)
+            _state.value = ConnState.Pairing(code)
+            val hostName = first.name
+            AppLog.i("Remote") { "Pairing with $hostName at ${p.address}, code $code" }
+            sock.soTimeout = 150_000
+            val next = l.receive() ?: throw Refused("${p.display} closed the connection while pairing")
+            if (next is Bye) throw Refused(next.reason)
+            w = next
+            sock.soTimeout = 60_000
+        }
+        val welcome = w as? Welcome
+        if (welcome == null || welcome.status != Welcome.OK) throw Exception("Unexpected answer from ${p.address}")
+        val now = PeerStore.now()
+        val updated = _peer.value.copy(fp = hostFp, advertised = welcome.name, lastSeen = now, lastIp = p.address, pairedAt = _peer.value.pairedAt ?: now)
+        _peer.value = updated
+        store.upsert(updated)
+        _state.value = ConnState.Connected
+        onConnected()
+        AppLog.i("Remote") { "Attached to ${updated.display} at ${p.address}:${p.port}" }
+        val pinger = scope.launch { while (true) { delay(20_000); if (!l.trySend(Ping)) break } }
+        try {
+            while (true) {
+                val f = l.receive() ?: break
+                _receivedAt.value = System.currentTimeMillis()
+                when (f) {
+                    is QueueFrame -> _queue.value = f.jobs
+                    is RunFrame -> _run.value = f.run
+                    is InfoFrame -> _info.value = f.info
+                    is Reply -> pending.remove(f.id)?.complete(f)
+                    is Notice -> _notices.tryEmit(f.text)
+                    is Bye -> {
+                        if ("removed" in f.reason || "refused" in f.reason) throw Refused(f.reason)
+                        _notices.tryEmit(f.reason)
+                        break
+                    }
+                    else -> Unit
+                }
+            }
+        } finally {
+            pinger.cancel()
+            store.upsert(_peer.value.copy(lastSeen = PeerStore.now()))
+        }
+    }
+
+    /** Sends a request and waits for its reply; a reply with ok=false says why. */
+    suspend fun request(r: (id: Int) -> Req, timeoutMs: Long = 30_000): Reply {
+        val l = link
+        if (l == null || _state.value != ConnState.Connected) return Reply(-1, false, "Not connected to ${_peer.value.display}")
+        val id = nextId.getAndIncrement()
+        val d = CompletableDeferred<Reply>()
+        pending[id] = d
+        val sent = withContext(Dispatchers.IO) { l.trySend(r(id)) }
+        if (!sent) { pending.remove(id); return Reply(id, false, "Not connected to ${_peer.value.display}") }
+        return withTimeoutOrNull(timeoutMs) { d.await() } ?: Reply(id, false, "${_peer.value.display} didn't answer").also { pending.remove(id) }
+    }
+
+    suspend fun op(op: String, keys: List<JobKey>? = null, position: Int? = null, value: Long? = null, text: String? = null, torrent: Long? = null, files: List<Long>? = null, confirm: Boolean = false, timeoutMs: Long = 30_000) =
+        request({ Req(it, op, keys, torrent, files, position, value, text, confirm) }, timeoutMs)
+
+    companion object {
+        /** Asks [address]:[port] for its name without pairing (the network scan). Null if it isn't a TBxDM. */
+        suspend fun probe(store: PeerStore, discovery: Discovery, address: String, port: Int): String? = withContext(Dispatchers.IO) {
+            runCatching {
+                val plain = discovery.connect(address, port, 2_000)
+                val sock = DeviceIdentity.tlsContext { }.socketFactory.createSocket(plain, address, port, true) as SSLSocket
+                Link(sock).use { l ->
+                    sock.soTimeout = 4_000
+                    sock.startHandshake()
+                    l.send(Hello(store.deviceName.value, AppInfo.APP_VERSION, probe = true))
+                    (l.receive() as? Welcome)?.name
+                }
+            }.getOrNull()
+        }
+    }
+}

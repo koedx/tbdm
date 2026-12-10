@@ -18,6 +18,10 @@ import app.softfog.core.update.BusyHook
 import app.softfog.core.update.Readiness
 import app.softfog.core.update.UpdateChannel
 import app.softfog.tbdm.download.DownloadService
+import app.softfog.tbdm.remote.HostServer
+import app.softfog.tbdm.remote.HostingService
+import app.softfog.tbdm.remote.PeerStore
+import app.softfog.tbdm.remote.Sessions
 import android.app.NotificationManager
 import android.content.Context
 import kotlinx.coroutines.flow.first
@@ -60,6 +64,8 @@ class TbdmApp : Application() {
             ),
         )
         retireOldUpdater()
+        // Hosting restarts with the app if it was on (spec 18-sessions.md, Hosting).
+        if (graph.peers.hosting.value) HostingService.start(this)
     }
 
     /**
@@ -160,4 +166,9 @@ class AppGraph(app: Application) {
     val speedCap = SpeedCap(context)
 
     val downloads = DownloadRunner(FileDownloader(http, storage) { speedCap.limit.value })
+
+    /** Sessions (spec 18-sessions.md): known devices and hosting settings, the host side, and the open remote session. */
+    val peers = PeerStore(context)
+    val host by lazy { HostServer(context, this, peers) }
+    val sessions = Sessions(context, peers)
 }
