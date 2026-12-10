@@ -19,7 +19,7 @@ Not in this build: the Guest and Viewer roles, private (incognito) jobs, the uni
 - Pings every 20 s; either side closes after 60 s without a frame. The attaching side reconnects by itself (after 2, 4, 8 … up to 30 s) while the session is open in the app, showing "Reconnecting…" in the session strip.
 - **Finding a host, without mDNS**, in Add session:
   - **Remembered hosts** in the Sessions drawer.
-  - **Tethering host:** the default gateway of each non-VPN network (on Bluetooth tethering, the phone sharing its connection; commonly `192.168.44.1`, UNVERIFIED), one tap each.
+  - **Tethering host:** the default gateway of each non-VPN network (on Bluetooth tethering, the phone sharing its connection; `192.168.44.1` on the user's phone, confirmed 2026-12-10), one tap each.
   - **Address and port** typed in.
   - **Scan this network:** every address of each non-VPN network's /24 is tried on the port (32 at a time, 400 ms each); those that answer a probe `hello` are listed with their names. A probe never pairs.
 - Sockets to a host go through the non-VPN network that holds its address (`Network.socketFactory`), so a VPN such as SocksDroid on the attaching device doesn't swallow LAN traffic where the VPN allows bypass; otherwise the default route is used (UNVERIFIED with SocksDroid).
