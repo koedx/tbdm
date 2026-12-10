@@ -269,6 +269,22 @@ class LibraryRepository(
     suspend fun forgetSaved(rows: List<SavedFileEntity>) = rows.forEach { dao.deleteSaved(it.endpointId, it.relPath) }
     suspend fun moveSaved(old: SavedFileEntity, new: SavedFileEntity) = dao.moveSaved(old, new)
 
+    /**
+     * A file TBxDM moved from [from] to [to] (D-086): its saved record moves with it, so the
+     * Library, Transfers and Saved keep seeing it. Returns false when there was no record to move
+     * or [to] isn't on a storage volume TBxDM knows.
+     */
+    suspend fun followMove(from: java.io.File, to: java.io.File): Boolean {
+        val root = app.softfog.tbdm.storage.SafBackend.primaryRoot.path
+        val loc = SavedPaths.locate(to.path, root) ?: return false
+        val records = dao.savedNow()
+        if (SavedPaths.recordAt(records, from.path, root) == null) return false
+        val (endpoint, _) = ensureVolumeEndpoint(loc.volumeId)
+        val (old, new) = SavedPaths.followMove(records, from.path, endpoint.id, loc.relPath, root) ?: return false
+        dao.moveSaved(old, new)
+        return true
+    }
+
     suspend fun addWatched(rows: List<WatchedEntity>) = dao.addWatched(rows)
     suspend fun clearWatched(keys: List<Pair<String, String>>) = dao.clearWatched(keys)
 

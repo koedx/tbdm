@@ -26,6 +26,11 @@ The Saved view (navigation bar, D-055) answers "where are my offline copies?". A
 - A file's best copy counts: here before away before missing. A completed job whose record isn't written yet counts as saved.
 - Visibility is checked on IO for every record: when records or endpoints change, when the Saved view opens, and from its refresh icon. Mounted volumes come from `StorageManager.storageVolumes`.
 
+## Moves keep records linked
+- Every file move TBxDM makes (Transfers → Move to…, a default-folder change, a destination or sorting-folder change in the info pane) goes through one routine that moves the file, the sidecar of a partial one and the saved record of a finished one together (D-086). The record keeps its torrent key, size, finish time and source; only its endpoint and path change. A move to a card makes that card an endpoint as usual.
+- A move the app makes never leaves a `!` behind in the Library, Transfers or Saved. Any new code that moves or renames a file must use that routine, never `FileMover` directly.
+- Self-repair: the inference scan (after a refresh, the reconcile scan, a move or a run) also checks files that already have records. When a file sits complete, with no sidecar, at the place TBxDM resolves for it, no record points there, and one of its records is missing, that record moves there. This heals records left behind by moves before 0.6.4 or by a move cut short. It never touches files and never creates a second record.
+
 ## Relink
 - The `!` opens a bottom sheet: **Moved to…** lists the endpoints mounted here; **Find it…** opens Android's folder picker; **Download again** queues the file and drops the stale record; **Forget** drops the record (never a file).
 - Moved to… looks in the recorded folder on that volume, then the whole volume; Find it… looks in the chosen folder and below. Both match by name and size, skip hidden folders and the volume's `Android` folder, go at most 8 levels deep and stop after 50,000 entries.

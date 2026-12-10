@@ -377,6 +377,11 @@ What: A Material 3 modal navigation drawer (☰ at the top left of the main view
 Why: User request (2026-12-09) for a Termux-style sessions drawer; ☰ because the back gesture takes the screen edge. A strip naming the host keeps it clear whose queue is being changed (never silent). A separate screen keeps the remote views to what the protocol carries in this build.
 Supersedes: nothing.
 
+## D-086 · 2026-12-10
+What: Every in-app file move goes through one routine (`LibraryViewModel.moveFiles`) that moves the file, a partial file's sidecar and a finished file's saved record together; the record follows even when the move is cancelled right after the copy. The inference scan also repairs records left behind: when a file is complete at the place TBxDM resolves for it, no record points there and one of its records is missing, that record moves there. Pure helpers `SavedPaths.recordAt`, `followMove` and `stale` are covered by `SavedTest`.
+Why: User report (2026-12-10): moving completed files into the sorting folders from Transfers left the Library showing the missing warning. Moves updated the file and the destination rules but not the saved record, which is keyed by place, so the Library saw the old place empty. The user expects every view to stay consistent with what the app itself did. The repair heals records already left behind on the user's devices without asking, since the app knows where it put the file.
+Supersedes: nothing; completes D-063 and D-070, whose moves didn't carry saved records.
+
 ## D-087 · 2026-12-10
 What: Library row line 3 says what TBxDM is doing with an item in words ("queued: 3 files · 1.1 GiB left · 42%", "saved: 5 files · 1.9 GiB (2 away)", "missing: 1 file"; a file "queued", "paused · 42%", "saved on 32 GB SD card"), each piece wrapping whole.
 Why: User request (2026-12-10): glyphs (↓ ✓ !) can confuse, and with two supporting lines labels fit without truncation.

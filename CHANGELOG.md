@@ -12,6 +12,7 @@ starts with its highlights; changes land in Unreleased with the commit that make
 - Queue numbers now belong to files still to download: when #3 finishes, #4 and #5 become #3 and #4, and the next file you add is #5
 - Library rows say "queued:", "saved:" and "missing:" in words instead of ↓ ✓ !, and each state has exactly one icon everywhere
 - The library refreshes once when the app starts and when you ask, and does it quietly in the footer instead of with a bar and a message
+- Fixed: moving finished files from Transfers (Move to…, a sorting folder, a new default folder) no longer makes the Library show them as missing; files moved by earlier versions are relinked on their own (D-086)
 - Sessions: manage another device's TBxDM from this one, like tmux. Turn on Remote access → Host this session on the phone, then on the tablet open ☰ → Add session, compare the 6-digit code and accept. You get the phone's Transfers (start, pause, reorder, skip, remove), its library to queue from, and its Diagnostics log. Several devices can attach at once, and each change is announced
 - Change the default download folder any time: ⋮ → Download location… offers each storage's Download/torbox (internal or SD card) or any folder, and can take every active job (and, if you like, completed files) along, after checking space and write access
 - Transfers: select jobs and Move to… another folder or back to the default; jobs not saving to the default folder show where they go
@@ -89,6 +90,9 @@ starts with its highlights; changes land in Unreleased with the commit that make
 
 ### Removed
 - tbdm's own updater code; its saved state and notification channels are cleaned up on the first start.
+
+### Fixed
+- Files moved by TBxDM keep their saved record: the record follows the file, so the Library, Transfers and Saved never show a `!` for a move the app made itself. Records left behind by earlier moves are repaired by the background scan (D-086)
 
 ## [0.5.0] - 2026-12-07
 
