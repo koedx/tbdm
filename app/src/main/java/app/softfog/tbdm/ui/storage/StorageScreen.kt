@@ -215,7 +215,7 @@ fun StorageScreen(defaultDestination: String, onBack: () -> Unit, onChangeDefaul
                         if (running == v.root.path) LinearProgressIndicator(Modifier.fillMaxWidth())
                         results[v.root.path]?.forEach { s ->
                             Text(
-                                "${if (s.passed) "✓" else "✗"} ${s.name}: ${s.detail}",
+                                "${if (s.passed) "pass" else "fail"} · ${s.name}: ${s.detail}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = if (s.passed) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error,
                             )

@@ -192,7 +192,7 @@ object TreeBuilder {
                 val isSaved = isSaved(s, j)
                 Count(
                     if (node.key in marked) 1 else 0, 1, j?.size ?: 0, j?.let { it.bytes.coerceIn(0, it.size) } ?: 0,
-                    queuedFiles = if (j != null && !done) 1 else 0, firstPosition = j?.position ?: 0,
+                    queuedFiles = if (j != null && !done) 1 else 0, firstPosition = if (j != null && j.state.pending) j.position else 0,
                     savedFiles = if (isSaved) 1 else 0, savedBytes = if (isSaved) node.size else 0,
                     awayFiles = if (isSaved && s == app.softfog.tbdm.data.SavedState.Away) 1 else 0,
                     missingFiles = if (!isSaved && s == app.softfog.tbdm.data.SavedState.Missing) 1 else 0,
