@@ -294,7 +294,7 @@ interface LibraryDao {
         insertQueue(queueOrder(ordered).mapIndexed { i, q -> q.copy(position = i + 1) })
     }
 
-    /** Renumbers a queue stored by 0.6.4 or earlier, where finished jobs kept their places. */
+    /** Renumbers a queue stored by 0.6.6 or earlier, where finished jobs kept their places. */
     @Transaction
     suspend fun normalizeQueue() {
         val current = queueNow()
