@@ -401,3 +401,8 @@ Supersedes: nothing.
 What: Build order after sessions: the unified queue with the account switcher and markers; then Guest and Viewer roles with private jobs; then polish (outbox for adds made while detached, pulling private blobs over the session, remote History and Saved).
 Why: Approval of the design doc's order (2026-12-10); accounts work is useful on its own and private jobs depend on per-job accounts and roles.
 Supersedes: nothing.
+
+## D-085 · 2026-12-10
+What: Pairing adds a commitment step: the host commits to a fresh random nonce (sends its hash), the attaching device sends its own fresh nonce, the host reveals; the 6-digit code covers both fingerprints and both nonces. Protocol 2; a 0.6.0 device can't pair until updated (paired ones still attach).
+Why: User choice (2026-12-10, "Fix it now"). In 0.6.0 the code depended only on the two fixed fingerprints, so an attacker who knew both could generate keys offline (about a million tries, seconds on a laptop) until the two screens' codes matched. Committing before seeing the other side's nonce removes that search, as in Bluetooth's numeric comparison and ZRTP.
+Supersedes: D-075's code derived from the fingerprints alone.
