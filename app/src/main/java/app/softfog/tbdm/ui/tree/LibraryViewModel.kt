@@ -61,6 +61,7 @@ import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 
 /**
  * Result of the free-space check before a run, per storage volume (D-034). When a volume is
@@ -145,6 +146,13 @@ data class RemoveAsk(val keys: Set<Pair<Long, Long>>, val partial: Int, val comp
 sealed interface RefreshState {
     data object Idle : RefreshState
     data class Running(val pages: Int, val torrents: Int) : RefreshState
+}
+
+/** Which profiles have had their launch refresh in this process (D-092). */
+internal object LaunchRefresh {
+    private val done = HashSet<String>()
+    @Synchronized fun claim(profileId: String): Boolean = done.add(profileId)
+    @Synchronized fun release(profileId: String) { done.remove(profileId) }
 }
 
 /** Library screen state: cache first, then a background refresh (spec 04-library-cache.md, D-010). */
@@ -1001,33 +1009,62 @@ class LibraryViewModel(
 
     private var job: Job? = null
 
-    init { refresh(bypassCache = false) }
+    /** True after the last refresh failed for lack of network: the footer says "offline". */
+    private val _offline = MutableStateFlow(false)
+    val offline: StateFlow<Boolean> = _offline.asStateFlow()
 
-    /** Starts a refresh unless one is running. [bypassCache] forces TorBox to rebuild its list. */
-    fun refresh(bypassCache: Boolean) {
+    /** "+3 new, 1 removed" for a few seconds after a refresh that changed something. */
+    private val _refreshNote = MutableStateFlow<String?>(null)
+    val refreshNote: StateFlow<String?> = _refreshNote.asStateFlow()
+
+    /** After adding or deleting a torrent through TBxDM. */
+    fun refreshAfterChange() = refresh(bypassCache = true)
+
+    /**
+     * Starts a refresh unless one is running. [bypassCache] forces TorBox to rebuild its list.
+     * Quiet (D-092): progress and the outcome show in the footer; only failures that need the user
+     * (a rejected key, an error other than being offline) are announced.
+     */
+    fun refresh(bypassCache: Boolean, launch: Boolean = false) {
         if (job?.isActive == true) return
         job = viewModelScope.launch {
             _refresh.value = RefreshState.Running(0, 0)
-            val message = try {
+            val message: String? = try {
                 val result = repo.refresh(bypassCache) { pages, count -> _refresh.value = RefreshState.Running(pages, count) }
                 _keyRejected.value = false
+                _offline.value = false
+                AppLog.i("Library") { "Refreshed: ${result.total} torrents, +${result.added}, -${result.removed}" }
                 // New library files may already be on disk (D-063); in the background, after the refresh.
                 if (!run.value.running) viewModelScope.launch { runCatching { saved.infer(destination.value) } }
-                result.summary
+                result.change?.let { note ->
+                    _refreshNote.value = note
+                    viewModelScope.launch { delay(5_000); if (_refreshNote.value == note) _refreshNote.value = null }
+                }
+                null
             } catch (e: TorBoxException.Unauthorized) {
                 _keyRejected.value = true
                 "TorBox rejected the API key"
             } catch (e: TorBoxException.Network) {
-                val at = refreshedAt.value
-                if (at != null) "Offline, showing cache from ${LocalTime.dateTimeIso(at)}" else "Offline, no cached library yet"
+                _offline.value = true
+                if (launch) LaunchRefresh.release(repo.profileId)
+                null
             } catch (e: TorBoxException) {
+                if (launch) LaunchRefresh.release(repo.profileId)
                 "Refresh failed: ${e.message}"
             } finally {
                 _refresh.value = RefreshState.Idle
             }
-            _messages.send(message)
+            message?.let { _messages.send(it) }
         }
     }
+
+    /**
+     * The library only changes through the user (D-092): it refreshes once per app start (process),
+     * after an add or delete made here ([refreshAfterChange]) and when asked. A screen created again
+     * in the same process shows the cache. A launch refresh that failed is tried again next time.
+     * After the fields above: the refresh may touch them before its first suspension.
+     */
+    init { if (LaunchRefresh.claim(repo.profileId)) refresh(bypassCache = false, launch = true) }
 
     /**
      * Interrupted downloads (spec 08-downloads.md, Interrupted-download scan): `*.tbdm`

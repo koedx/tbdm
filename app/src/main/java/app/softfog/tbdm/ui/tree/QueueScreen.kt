@@ -291,6 +291,7 @@ private fun CompletedTab(
                 CompletedLine(
                     item, journal[item.torrentId to item.fileId], gone = (item.torrentId to item.fileId) !in present, away = away[item.torrentId to item.fileId],
                     checked = "f${item.torrentId}:${item.fileId}" in selectedKeys, onLongPress = { vm.toggleJob(item) }, onClick = { onTap(item) },
+                    saved = marks["f${item.torrentId}:${item.fileId}"]?.state,
                     // Not where it was saved (D-064): ! opens Relink.
                     onRelink = marks["f${item.torrentId}:${item.fileId}"]?.takeIf { it.state == app.softfog.tbdm.data.SavedState.Missing }?.record?.let { r -> { vm.saved.openRelink(r) } },
                 )
@@ -304,7 +305,7 @@ private fun CompletedTab(
 @OptIn(ExperimentalFoundationApi::class)
 private fun CompletedLine(
     item: QueueItemEntity, entry: JournalEntity?, gone: Boolean, away: String?, checked: Boolean, onLongPress: () -> Unit, onClick: () -> Unit,
-    onRelink: (() -> Unit)? = null,
+    onRelink: (() -> Unit)? = null, saved: app.softfog.tbdm.data.SavedState? = null,
 ) {
     Row(
         Modifier.fillMaxWidth()
@@ -329,11 +330,19 @@ private fun CompletedLine(
                 )
             }
             // The file isn't where it was saved: never downloaded again on its own (D-064).
-            item.reason?.let { Text("! $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+            item.reason?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
         }
-        onRelink?.let {
-            IconButton(onClick = it) {
+        // The same glyphs as the Library for the same states (D-088): ! missing, offline_pin saved.
+        when {
+            onRelink != null -> IconButton(onClick = onRelink) {
                 Icon(painterResource(R.drawable.ic_error), contentDescription = "Missing: relink, mark where it is, or download again", tint = MaterialTheme.colorScheme.error)
+            }
+            saved == app.softfog.tbdm.data.SavedState.Here || saved == app.softfog.tbdm.data.SavedState.Away -> Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                Icon(painterResource(R.drawable.ic_offline_pin), contentDescription = if (saved == app.softfog.tbdm.data.SavedState.Away) "Saved, not on this device now" else "Saved", tint = MaterialTheme.colorScheme.tertiary)
+                if (saved == app.softfog.tbdm.data.SavedState.Away) Icon(
+                    painterResource(R.drawable.ic_cloud_off), contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(12.dp).align(Alignment.BottomEnd),
+                )
             }
         }
     }
@@ -341,13 +350,13 @@ private fun CompletedLine(
 }
 
 /**
- * "✓ Dec 7, 3:12 AM · 4 min · avg 2.1 MiB/s · peak 3.4 MiB/s". A resumed file's speeds cover the
+ * "finished: Dec 7, 3:12 AM · 4 min · avg 2.1 MiB/s · peak 3.4 MiB/s". A resumed file's speeds cover the
  * last session only and say so; a file found already complete has no journal entry.
  */
 internal fun completedStats(item: QueueItemEntity, entry: JournalEntity?): String {
-    if (entry == null) return "✓ " + (item.changedAt?.let { LocalTime.shortDateTimeIso(it) + " · " } ?: "") + "found complete on disk"
+    if (entry == null) return "finished: " + (item.changedAt?.let { LocalTime.shortDateTimeIso(it) + " · " } ?: "") + "found complete on disk"
     return buildString {
-        append("✓ ").append(LocalTime.shortDateTimeIso(entry.finishedAt))
+        append("finished: ").append(LocalTime.shortDateTimeIso(entry.finishedAt))
         append(" · ").append(formatDuration(entry.seconds))
         append(" · avg ").append(formatBytes(entry.avgBytesPerSecond)).append("/s")
         append(" · peak ").append(formatBytes(entry.peakBytesPerSecond)).append("/s")

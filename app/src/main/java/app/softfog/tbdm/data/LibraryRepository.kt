@@ -13,8 +13,14 @@ import okhttp3.OkHttpClient
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 
-/** What a refresh changed, for the snackbar ("3 new torrents, 1 removed"). */
+/** What a refresh changed, for the footer ("+3 new, 1 removed", D-092). */
 data class RefreshResult(val total: Int, val added: Int, val removed: Int) {
+    /** A short note when torrents came or went; null when nothing changed. */
+    val change: String? get() = if (added == 0 && removed == 0) null else listOfNotNull(
+        added.takeIf { it > 0 }?.let { "+$it new" },
+        removed.takeIf { it > 0 }?.let { "$it removed" },
+    ).joinToString(", ")
+
     val summary: String get() = when {
         added == 0 && removed == 0 -> "Library up to date ($total torrents)"
         else -> listOfNotNull(
@@ -33,6 +39,9 @@ class LibraryRepository(
 ) {
     private val db = LibraryDb.open(context, profile.id)
     private val dao = db.dao()
+
+    /** The profile this cache belongs to. */
+    val profileId: String get() = profile.id
 
     val torrents: Flow<List<TorrentEntity>> = dao.torrents()
     val files: Flow<List<FileEntity>> = dao.files()
