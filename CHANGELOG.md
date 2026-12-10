@@ -8,6 +8,8 @@ starts with its highlights; changes land in Unreleased with the commit that make
 ## [Unreleased]
 
 ### Highlights
+- Add torrents from TBxDM: + Add torrent takes magnet links, info hashes (several at once) or a .torrent file, and tapping a magnet link or opening a .torrent anywhere opens it too
+- Remove torrents from TorBox, keeping a copy in the new Archive tab: its files, info hash and dates, so you can restore it later in one tap. TBxDM remembers when you first added each torrent, even after a restore
 - Fixed: moving finished files from Transfers (Move to…, a sorting folder, a new default folder) no longer makes the Library show them as missing; files moved by earlier versions are relinked on their own (D-086)
 - Sessions: manage another device's TBxDM from this one, like tmux. Turn on Remote access → Host this session on the phone, then on the tablet open ☰ → Add session, compare the 6-digit code and accept. You get the phone's Transfers (start, pause, reorder, skip, remove), its library to queue from, and its Diagnostics log. Several devices can attach at once, and each change is announced
 - Change the default download folder any time: ⋮ → Download location… offers each storage's Download/torbox (internal or SD card) or any folder, and can take every active job (and, if you like, completed files) along, after checking space and write access
@@ -29,6 +31,11 @@ starts with its highlights; changes land in Unreleased with the commit that make
 - Folders show whether they are open or closed with standard › and ⌄ arrows
 
 ### Added
+- + Add torrent sheet: magnets and info hashes (hex or base32) one per line, Paste, .torrent file picker, optional name, seeding Auto/Yes/No, i/N progress and a result per item; failed items stay for a retry (D-097)
+- Magnet links, .torrent files and shares from other apps open the Add sheet (D-097)
+- Remove from TorBox… (info panel, or the selection bar for whole torrents) with Keep a copy in Archive ticked by default; unticked it removes permanently and says so (D-097)
+- Library → Archive tab: removed torrents with files, sizes, first added and archived dates; sort, filter, Restore, Copy magnet, Delete from Archive (D-100)
+- tbdm-archive-<account>.json in Download/torbox keeps the Archive across reinstalls, offered for import when the Archive is empty (D-099)
 - ☰ Sessions drawer: This device, remembered hosts, Add session (tethering host, address, or a network scan) and Remote access (D-077)
 - Remote access: host this session on port 47811, device name, who is attached (Disconnect), paired devices with nickname, note and Remove (D-075, D-076)
 - Download location… in the Library ⋮ menu and a Default download folder card in Storage volumes, with free space for each storage (D-069)
@@ -53,6 +60,7 @@ starts with its highlights; changes land in Unreleased with the commit that make
 - Delta savings on the update card ("full APK 9.4 MiB · this update ≈ 1.3 MiB (86% less)"), during the download and in the "updated" notification.
 
 ### Changed
+- A torrent's "added" date is when you first added it, kept across removal, restore and re-adding; the info panel also shows TorBox's date for the current copy (D-098)
 - A new default download folder applies from the next file of a running download, not only from the next run
 - Database schema 6 (torrents' sorting folders; automatic migration). The queue backup file keeps them too (version 4).
 - Torrents with files already downloaded, partly downloaded, saved or in History before auto-sorting stay unsorted, so nothing moves or downloads again.

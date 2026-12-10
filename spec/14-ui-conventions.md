@@ -10,5 +10,6 @@ Standard Material 3 patterns ("bspp": best practice, standard patterns) for icon
 - Long press on a list row starts selection; while selecting, a tap toggles a row. Every long-press action is also reachable without a long press, except the Start button's tools menu (`13-diagnostics.md`).
 - Verbs that change data (Add to queue, Remove from queue) are labelled buttons, not icons alone.
 - Search and filter fields: search icon at the start; clear (×) and help (ⓘ) at the end.
-- Short help and option lists open in a bottom sheet; questions that need an answer open a dialog.
+- Short help, option lists and forms (Add torrent) open in a bottom sheet; questions that need an answer open a dialog. A screen's main creating action is an extended floating action button at the bottom right (Library: + Add torrent).
+- One glyph, one meaning (D-100): a glyph used for one action or state is never reused for another (⊕ is Add to queue, so Restore uses `unarchive`), and one state never shows two different glyphs.
 - Times shown are in the device's time zone and locale (D-045).

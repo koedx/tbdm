@@ -1,6 +1,6 @@
 # tbdm (TBxDM) — spec index
 
-Spec version: 0.4.2 · Revision date: 2026-12-10
+Spec version: 0.4.3 · Revision date: 2026-12-10
 
 The app tracks `APP_VERSION` (semantic) and `REVISION_DATE` (ISO date) as two separate constants and shows both together in the HUD. The line above is the spec's own version, not the app's.
 
@@ -19,7 +19,7 @@ TBxDM is the Android successor to tbx (fish function + Python Textual TUI). It b
 | `07-queue.md` | Queue order, reordering, queue screen |
 | `08-downloads.md` | Engine, resume, sidecars, interrupted-download scan, preflight |
 | `09-storage.md` | Storage access, SD card through SAF, volumes check, destination folder |
-| `10-torrent-management.md` | Adding and deleting torrents |
+| `10-torrent-management.md` | Adding torrents, removing them, the Archive and restore, first-added dates |
 | `11-build-signing.md` | Toolchain, CI, signing, permissions, versioning |
 | `12-updates.md` | In-app updater, About and changelog from softfog core: what tbdm configures |
 | `13-diagnostics.md` | The app's own log, verbosity, Diagnostics screen, Start button tools |

@@ -56,6 +56,12 @@ fun SelectionBar(vm: LibraryViewModel, filtering: Boolean) {
                         DropdownMenuItem(text = { Text("Mark watched") }, onClick = { more = false; vm.saved.markWatched(files); vm.clearSelection() })
                         DropdownMenuItem(text = { Text("Clear watched") }, onClick = { more = false; vm.saved.clearWatched(files); vm.clearSelection() })
                         DropdownMenuItem(text = { Text("Saved on… (copies made elsewhere)") }, onClick = { more = false; vm.saved.askMarkSaved(files); vm.clearSelection() })
+                        // Whole torrents only (D-097): every file of each one selected.
+                        val whole = files.groupBy { it.torrentId }.filter { (id, f) -> vm.torrents.value.orEmpty().firstOrNull { it.id == id }?.fileCount == f.size }.keys
+                        if (whole.isNotEmpty()) DropdownMenuItem(
+                            text = { Text("Remove ${if (whole.size == 1) "torrent" else "${whole.size} torrents"} from TorBox…") },
+                            onClick = { more = false; vm.askRemoveTorrents(whole) },
+                        )
                         DropdownMenuItem(text = { Text("Clear selection") }, onClick = { more = false; vm.clearSelection() })
                     }
                 }

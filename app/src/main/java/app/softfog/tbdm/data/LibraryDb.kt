@@ -424,6 +424,29 @@ interface LibraryDao {
         deleteTorrentRow(id)
     }
 
+    // ---- torrent records and the Archive (D-097, schema 7) ----
+
+    @Query("SELECT * FROM torrent")
+    suspend fun torrentsNow(): List<TorrentEntity>
+
+    @Query("SELECT * FROM torrent_record WHERE archivedAt IS NOT NULL")
+    fun archived(): Flow<List<TorrentRecordEntity>>
+
+    @Query("SELECT * FROM torrent_record")
+    fun records(): Flow<List<TorrentRecordEntity>>
+
+    @Query("SELECT * FROM torrent_record")
+    suspend fun recordsNow(): List<TorrentRecordEntity>
+
+    @Query("SELECT * FROM torrent_record WHERE torrentKey = :key")
+    suspend fun record(key: String): TorrentRecordEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun putRecords(rows: List<TorrentRecordEntity>)
+
+    @Query("DELETE FROM torrent_record WHERE torrentKey = :key")
+    suspend fun deleteRecord(key: String)
+
     companion object {
         const val META_REFRESHED_AT = "refreshed_at"
         /** Auto-sorting on ("1", the default when absent) or off ("0") (D-066). */
@@ -435,11 +458,11 @@ interface LibraryDao {
 
 @Database(
     entities = [TorrentEntity::class, FileEntity::class, MetaEntity::class, QueueItemEntity::class, DestinationRuleEntity::class, JournalEntity::class,
-        EndpointEntity::class, SavedFileEntity::class, WatchedEntity::class, TorrentCategoryEntity::class],
-    version = 6,
+        EndpointEntity::class, SavedFileEntity::class, WatchedEntity::class, TorrentCategoryEntity::class, TorrentRecordEntity::class],
+    version = 7,
     exportSchema = true,
     // Schema JSON lives in app/schemas/ (committed; CI warns when one isn't); each new version adds an automatic migration here.
-    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5), AutoMigration(from = 5, to = 6)],
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5), AutoMigration(from = 5, to = 6), AutoMigration(from = 6, to = 7)],
 )
 abstract class LibraryDb : RoomDatabase() {
     abstract fun dao(): LibraryDao

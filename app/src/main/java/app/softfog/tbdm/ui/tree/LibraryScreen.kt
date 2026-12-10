@@ -106,6 +106,21 @@ fun LibraryScreen(
     val hideWatched by vm.hideWatched.collectAsStateWithLifecycle()
     val watchedKeys by vm.saved.watchedKeys.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
+    // Library tabs (D-100): TorBox (the account's library) and Archive (removed, kept to add back).
+    var tab by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0) }
+    val archivedCount by vm.manage.archivedCount.collectAsStateWithLifecycle()
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    // A magnet or .torrent from another app (D-097): open the Add sheet with it.
+    val incoming by app.softfog.tbdm.ui.addtorrent.Incoming.pending.collectAsStateWithLifecycle()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(incoming) {
+        val inc = app.softfog.tbdm.ui.addtorrent.Incoming.take() ?: return@LaunchedEffect
+        tab = 0
+        val file = inc.uri?.let { u ->
+            app.softfog.tbdm.ui.addtorrent.readTorrentFile(context, u).onFailure { e -> vm.say(e.message ?: "Can't read that file") }.getOrNull()
+        }
+        vm.manage.openFromIntent(inc.text, file)
+    }
     val startDownloads = rememberDownloadStarter(vm, snackbar)
     LaunchedEffect(vm) { vm.messages.collect { snackbar.showSnackbar(it) } }
     // Batch actions offer Undo in their message (D-052).
@@ -175,6 +190,10 @@ fun LibraryScreen(
                         }
                     },
                 )
+                androidx.compose.material3.PrimaryTabRow(selectedTabIndex = tab) {
+                    androidx.compose.material3.Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("TorBox") })
+                    androidx.compose.material3.Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text(if (archivedCount > 0) "Archive ($archivedCount)" else "Archive") })
+                }
                 // The filter: search icon, then clear and the syntax help (ⓘ) at the end (spec 06-filter.md).
                 var help by remember { mutableStateOf(false) }
                 OutlinedTextField(
@@ -279,8 +298,17 @@ fun LibraryScreen(
             }
         },
         snackbarHost = { SnackbarHost(snackbar) },
+        // + Add torrent (D-097): extended at the top of the list, a round + once it scrolls.
+        floatingActionButton = {
+            if (tab == 0 && !selecting) app.softfog.tbdm.ui.addtorrent.AddTorrentFab(
+                expanded = listState.firstVisibleItemIndex == 0,
+                onClick = { vm.manage.openAdd() },
+            )
+        },
     ) { padding ->
-        PullToRefreshBox(
+        if (tab == 1) {
+            app.softfog.tbdm.ui.addtorrent.ArchiveTab(vm.manage, query, Modifier.fillMaxSize().padding(padding))
+        } else PullToRefreshBox(
             isRefreshing = false,
             onRefresh = { vm.refresh(bypassCache = true) },
             modifier = Modifier.fillMaxSize().padding(padding),
@@ -298,7 +326,7 @@ fun LibraryScreen(
                         style = MaterialTheme.typography.bodyLarge,
                     )
                 }
-                else -> LazyColumn(Modifier.fillMaxSize()) {
+                else -> LazyColumn(Modifier.fillMaxSize(), state = listState) {
                     items(list, key = { it.node.key }) { row ->
                         TreeLine(
                             row,
@@ -316,6 +344,8 @@ fun LibraryScreen(
         }
     }
     RemoveJobsDialog(vm)
+    app.softfog.tbdm.ui.addtorrent.AddTorrentSheet(vm.manage)
+    app.softfog.tbdm.ui.addtorrent.RemoveTorrentDialog(vm.manage)
     app.softfog.tbdm.ui.saved.SavedDialogs(vm.saved, destination, onDownloadAgain = vm::downloadAgain)
     DestinationAskDialog(vm)
     RelocateDialog(vm)
@@ -502,7 +532,8 @@ private fun InfoPane(node: Node, vm: LibraryViewModel, defaultDestination: Strin
     var pickingCategory by remember(node.key) { mutableStateOf(false) }
     Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(node.path, style = MaterialTheme.typography.bodySmall)
-        Text(infoLine(node), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        val torboxAdded by vm.manage.torboxAddedAt.collectAsStateWithLifecycle()
+        Text(infoLine(node, torboxAdded[node.owningTorrentId]), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         // The destination field: tap to choose where this item (and everything below it) is saved.
         Text(
             "Saves to: ${resolved.copy(category = category).destination} · ${destinationSource(resolved.from.takeUnless { resolved.followsDefault }, own != null)} ›",
@@ -538,6 +569,12 @@ private fun InfoPane(node: Node, vm: LibraryViewModel, defaultDestination: Strin
                 AssistChip(onClick = { vm.expandAllBelow(node) }, label = { Text("Expand all below") })
                 AssistChip(onClick = { vm.collapseAllBelow(node) }, label = { Text("Collapse all below") })
             }
+            // Remove from TorBox (D-097): asks first, with Keep a copy in Archive ticked.
+            if (node is Node.Torrent) AssistChip(
+                onClick = { vm.askRemoveTorrents(listOf(node.id)) },
+                label = { Text("Remove from TorBox…") },
+                leadingIcon = { Icon(painterResource(R.drawable.ic_delete), contentDescription = null, modifier = Modifier.size(18.dp)) },
+            )
         }
     }
 }
@@ -583,8 +620,13 @@ private fun destinationSource(from: String?, here: Boolean): String = when {
     else -> "set on ${from.substringAfterLast('/')}"
 }
 
-private fun infoLine(node: Node): String = when (node) {
-    is Node.Torrent -> "${node.fileCount} files · ${formatBytes(node.size)} · added ${node.createdAt?.let(::formatDate) ?: "unknown"}" +
+/**
+ * The torrent's dates in the info panel (D-098): first added by the user, TorBox's date for this
+ * copy when it was added again later, and when TorBox first cached it.
+ */
+private fun infoLine(node: Node, torboxAdded: Long?): String = when (node) {
+    is Node.Torrent -> "${node.fileCount} files · ${formatBytes(node.size)} · first added ${node.createdAt?.let(::formatDate) ?: "unknown"}" +
+        (torboxAdded?.takeIf { a -> node.createdAt != null && formatDate(a) != formatDate(node.createdAt) }?.let { " · added again ${formatDate(it)}" } ?: "") +
         (node.cachedAt?.let { " · first cached by TorBox ${formatDate(it)}" } ?: "")
     else -> statsLine(node)
 }

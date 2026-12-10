@@ -101,6 +101,21 @@ class TorBoxApiTest {
         }
     }
 
+    @Test fun `createtorrent sends seed and returns TorBox's detail`() = runBlocking {
+        val fake = Fake { 200 to """{"success": true, "detail": "Found Cached Torrent. Using Cached Torrent.", "data": {"torrent_id": 9, "name": "N", "hash": "abc"}}""" }
+        val r = api(fake).addMagnet("magnet:?xt=urn:btih:abc", seed = 3)
+        assertEquals(9L, r.created.torrentId)
+        assertTrue(r.cached)
+        val body = okio.Buffer().also { fake.requests.single().body!!.writeTo(it) }.readUtf8()
+        assertTrue(body.contains("name=\"seed\""))
+    }
+
+    @Test fun `exportdata returns the magnet`() = runBlocking {
+        val fake = Fake { 200 to """{"success": true, "data": "magnet:?xt=urn:btih:abc&tr=x"}""" }
+        assertEquals("magnet:?xt=urn:btih:abc&tr=x", api(fake).exportMagnet(9))
+        assertEquals("magnet", fake.requests.single().url.queryParameter("type"))
+    }
+
     @Test fun `delete accepts null data`() = runBlocking {
         val fake = Fake { 200 to """{"success": true, "detail": "deleted", "data": null}""" }
         api(fake).deleteTorrent(7)

@@ -205,6 +205,25 @@ class LibraryViewModel(
     /** Saved copies, storage endpoints and Watched (D-063): the Library rows and the Saved view. */
     val saved = app.softfog.tbdm.ui.saved.SavedController(repo, viewModelScope, volumes, ::say) { u -> viewModelScope.launch { _undoable.send(u) } }
 
+    /**
+     * Adding torrents, removing them from TorBox and the Archive (D-097..D-100). Lazy: it reads the
+     * queue and the undo channel, which are declared further down.
+     */
+    val manage: app.softfog.tbdm.ui.addtorrent.TorrentsController by lazy {
+        app.softfog.tbdm.ui.addtorrent.TorrentsController(
+            repo, viewModelScope, queue, run, ::say,
+            offerUndo = { u -> viewModelScope.launch { _undoable.send(u) } },
+            // After a running refresh, if any: TorBox's list changed since it started.
+            refreshLibrary = { viewModelScope.launch { job?.join(); refresh(bypassCache = true) } },
+        )
+    }
+
+    /** Remove from TorBox… for one torrent (the info panel) or the selected torrents. */
+    fun askRemoveTorrents(ids: Collection<Long>) {
+        val list = torrents.value.orEmpty().filter { it.id in ids }
+        manage.askRemove(list, list.sumOf { it.fileCount })
+    }
+
     /** The Library's filter chips (D-063): Hide saved, Hide watched. */
     private val _hideSaved = MutableStateFlow(false)
     val hideSaved: StateFlow<Boolean> = _hideSaved.asStateFlow()
