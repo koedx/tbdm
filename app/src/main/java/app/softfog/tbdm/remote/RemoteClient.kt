@@ -131,20 +131,24 @@ class RemoteClient(initial: Peer, private val store: PeerStore, private val disc
         sock.startHandshake()
         val hostFp = DeviceIdentity.peerFingerprint(sock)
         l.send(Hello(store.deviceName.value, AppInfo.APP_VERSION))
-        var w = l.receive() ?: throw Exception("Closed before welcome")
-        if (w is Bye) throw Refused(w.reason)
-        if (w is Welcome && w.status == Welcome.PAIRING) {
+        val first = l.receive() ?: throw Exception("Closed before welcome")
+        if (first is Bye) throw Refused(first.reason)
+        var w: Frame = first
+        if (first is Welcome && first.status == Welcome.PAIRING) {
             val code = Pairing.code(DeviceIdentity.fingerprint, hostFp)
             _state.value = ConnState.Pairing(code)
-            AppLog.i("Remote") { "Pairing with ${w.name} at ${p.address}, code $code" }
+            val hostName = first.name
+            AppLog.i("Remote") { "Pairing with $hostName at ${p.address}, code $code" }
             sock.soTimeout = 150_000
-            w = l.receive() ?: throw Refused("${p.display} closed the connection while pairing")
-            if (w is Bye) throw Refused(w.reason)
+            val next = l.receive() ?: throw Refused("${p.display} closed the connection while pairing")
+            if (next is Bye) throw Refused(next.reason)
+            w = next
             sock.soTimeout = 60_000
         }
-        if (w !is Welcome || w.status != Welcome.OK) throw Exception("Unexpected answer from ${p.address}")
+        val welcome = w as? Welcome
+        if (welcome == null || welcome.status != Welcome.OK) throw Exception("Unexpected answer from ${p.address}")
         val now = PeerStore.now()
-        val updated = _peer.value.copy(fp = hostFp, advertised = w.name, lastSeen = now, lastIp = p.address, pairedAt = _peer.value.pairedAt ?: now)
+        val updated = _peer.value.copy(fp = hostFp, advertised = welcome.name, lastSeen = now, lastIp = p.address, pairedAt = _peer.value.pairedAt ?: now)
         _peer.value = updated
         store.upsert(updated)
         _state.value = ConnState.Connected

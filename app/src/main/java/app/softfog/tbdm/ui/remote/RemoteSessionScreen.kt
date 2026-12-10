@@ -89,6 +89,7 @@ private enum class RTab(val label: String, val icon: Int) {
  * An attached session (spec 18-sessions.md, Remote session screen; D-077): the host's Transfers,
  * Library and Diagnostics, under a strip that always names the host and the connection state.
  */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun RemoteSessionScreen(client: RemoteClient, onDisconnect: () -> Unit) {
     val peer by client.peer.collectAsStateWithLifecycle()
