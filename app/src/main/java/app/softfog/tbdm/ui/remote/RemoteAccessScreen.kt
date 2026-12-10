@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+
 package app.softfog.tbdm.ui.remote
 
 import android.annotation.SuppressLint
@@ -52,7 +54,6 @@ import app.softfog.tbdm.ui.common.BackAction
  * Remote access (spec 18-sessions.md, Hosting): host this session, this device's name and port,
  * who is attached (Disconnect) and paired devices (nickname, note, Remove).
  */
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun RemoteAccessScreen(graph: AppGraph, onBack: () -> Unit) {
     BackHandler(onBack = onBack)
