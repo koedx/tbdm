@@ -377,6 +377,11 @@ What: A Material 3 modal navigation drawer (☰ at the top left of the main view
 Why: User request (2026-12-09) for a Termux-style sessions drawer; ☰ because the back gesture takes the screen edge. A strip naming the host keeps it clear whose queue is being changed (never silent). A separate screen keeps the remote views to what the protocol carries in this build.
 Supersedes: nothing.
 
+## D-086 · 2026-12-10
+What: Every in-app file move goes through one routine (`LibraryViewModel.moveFiles`) that moves the file, a partial file's sidecar and a finished file's saved record together; the record follows even when the move is cancelled right after the copy. The inference scan also repairs records left behind: when a file is complete at the place TBxDM resolves for it, no record points there and one of its records is missing, that record moves there. Pure helpers `SavedPaths.recordAt`, `followMove` and `stale` are covered by `SavedTest`.
+Why: User report (2026-12-10): moving completed files into the sorting folders from Transfers left the Library showing the missing warning. Moves updated the file and the destination rules but not the saved record, which is keyed by place, so the Library saw the old place empty. The user expects every view to stay consistent with what the app itself did. The repair heals records already left behind on the user's devices without asking, since the app knows where it put the file.
+Supersedes: nothing; completes D-063 and D-070, whose moves didn't carry saved records.
+
 ## D-093 · 2026-12-10
 What: The downloader collects network reads in a 1 MiB buffer and writes it when full, at the end of the file and on every way out (pause, lost connection, error), instead of writing each read (about 8 KiB) as it arrives. A test switch in Diagnostics → Power turns it off for comparison.
 Why: User report (2026-12-10): downloads on the Android 11 phone drained the battery much faster than the same downloads in Chrome, with hosting off. Over 1,000 writes a second at 10 MB/s, each a system call and on Android 11+ a trip through FUSE, is the most likely cost found in the code. Flushing on every exit keeps resume exact.
