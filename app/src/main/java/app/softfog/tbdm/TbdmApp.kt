@@ -167,7 +167,7 @@ class AppGraph(app: Application) {
     /** The download speed cap (D-054). */
     val speedCap = SpeedCap(context)
 
-    /** Battery use: saver mode, test switches, screen state and per-run power records (spec 19-power.md). */
+    /** Battery use: saver mode, test switches, screen state and per-run power records (spec 20-power.md). */
     val power = Power(context)
     val powerMonitor = PowerMonitor(context, power)
 

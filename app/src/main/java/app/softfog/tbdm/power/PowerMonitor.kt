@@ -21,7 +21,7 @@ import java.time.temporal.ChronoUnit
 data class BatteryReading(val percent: Int?, val chargeUah: Long?, val plugged: Boolean, val tempTenthsC: Int?)
 
 /**
- * One download run's power record (spec 19-power.md): what it cost in battery and CPU, with the
+ * One download run's power record (spec 20-power.md): what it cost in battery and CPU, with the
  * mode and test switches it ran with, so runs can be compared (A/B).
  */
 @Serializable

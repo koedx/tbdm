@@ -11,7 +11,7 @@ The app keeps its own log so a problem can be found without adb (D-049).
 - What is logged: app start; Start/Resume taps and every check they pass or fail; the preflight numbers; the download service's start, end and errors; each file's source, target and result; update checks and installs; moves; reconcile changes (Debug).
 
 ## Diagnostics screen (⋮ → Diagnostics)
-- **Power** at the top right opens battery saver, the test switches and the per-run power records (`19-power.md`).
+- **Power** at the top right opens battery saver, the test switches and the per-run power records (`20-power.md`).
 - Another TBxDM attached to this session reads this log in its remote Diagnostics view (`18-sessions.md`).
 - Level chips, a text filter, Refresh, Copy, Share (the newest 100,000 characters as text) and Clear. Shows how many lines and how many bytes the log has.
 

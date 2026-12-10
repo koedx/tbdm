@@ -162,6 +162,7 @@ class HostServer(private val context: Context, private val graph: AppGraph, priv
             val hostName = store.deviceName.value
             if (hello.probe) { link.trySend(Welcome(hostName, Welcome.PROBE, AppInfo.APP_VERSION)); return }
             if (store.client(fp) == null) {
+                if (hello.proto < PAIRING_PROTOCOL) { link.trySend(Bye("Update TBxDM on $name to pair with $hostName")); return }
                 if (!pair(link, fp, name)) return
             }
             store.update { all -> all.map { if (it.kind == Peer.Kind.Client && it.fp == fp) it.copy(advertised = name, lastSeen = PeerStore.now(), lastIp = link.ip) else it } }
@@ -200,8 +201,13 @@ class HostServer(private val context: Context, private val graph: AppGraph, priv
 
     /** Asks the user here; true when accepted (D-075). */
     private suspend fun pair(link: Link, fp: String, name: String): Boolean {
-        val code = Pairing.code(DeviceIdentity.fingerprint, fp)
-        link.send(Welcome(store.deviceName.value, Welcome.PAIRING, AppInfo.APP_VERSION))
+        // Commit, receive theirs, reveal (D-085): neither side can pick its nonce after seeing the other's.
+        val mine = Pairing.nonce()
+        link.send(Welcome(store.deviceName.value, Welcome.PAIRING, AppInfo.APP_VERSION, commit = Pairing.commit(mine)))
+        val theirs = (link.receive() as? PairNonce)?.nonce
+        if (!Pairing.validNonce(theirs)) { link.trySend(Bye("Pairing failed: no valid nonce")); return false }
+        link.send(PairReveal(mine))
+        val code = Pairing.code(DeviceIdentity.fingerprint, fp, mine, theirs!!)
         val req = PairRequest(fp, name, link.ip, code, CompletableDeferred())
         _pairRequest.value?.answer?.complete(false)
         _pairRequest.value = req

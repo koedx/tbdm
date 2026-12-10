@@ -12,7 +12,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * Battery use while downloading (spec 19-power.md, D-093..D-096): the battery saver switch, the
+ * Battery use while downloading (spec 20-power.md, D-093..D-096): the battery saver switch, the
  * test switches for A/B runs, whether the screen is on, and the counters a run's power record
  * reports. Everything here is cheap to read on every network read.
  */

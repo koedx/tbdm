@@ -68,7 +68,7 @@ fun SaverAction(say: (String) -> Unit) {
 }
 
 /**
- * Diagnostics → Power (spec 19-power.md, D-095): battery saver, the test switches, the battery now
+ * Diagnostics → Power (spec 20-power.md, D-095): battery saver, the test switches, the battery now
  * and each run's power record, so runs in different modes can be compared.
  */
 @OptIn(ExperimentalMaterial3Api::class)
