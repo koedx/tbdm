@@ -8,6 +8,10 @@ starts with its highlights; changes land in Unreleased with the commit that make
 ## [Unreleased]
 
 ### Highlights
+- Completed has Sort (finished or name, either way round), a Folders view that shows finished files under their torrents and folders, and a Categories view with Shows, Movies, Audiobooks and Other sections you can fold away. The Library has a Categories chip too
+- Queue numbers now belong to files still to download: when #3 finishes, #4 and #5 become #3 and #4, and the next file you add is #5
+- Library rows say "queued:", "saved:" and "missing:" in words instead of ↓ ✓ !, and each state has exactly one icon everywhere
+- The library refreshes once when the app starts and when you ask, and does it quietly in the footer instead of with a bar and a message
 - Sessions: manage another device's TBxDM from this one, like tmux. Turn on Remote access → Host this session on the phone, then on the tablet open ☰ → Add session, compare the 6-digit code and accept. You get the phone's Transfers (start, pause, reorder, skip, remove), its library to queue from, and its Diagnostics log. Several devices can attach at once, and each change is announced
 - Change the default download folder any time: ⋮ → Download location… offers each storage's Download/torbox (internal or SD card) or any folder, and can take every active job (and, if you like, completed files) along, after checking space and write access
 - Transfers: select jobs and Move to… another folder or back to the default; jobs not saving to the default folder show where they go
@@ -28,6 +32,10 @@ starts with its highlights; changes land in Unreleased with the commit that make
 - Folders show whether they are open or closed with standard › and ⌄ arrows
 
 ### Added
+- Completed: Sort menu (Finished, Name; tap again to reverse), Folders and Categories chips; your choice is kept (D-090)
+- Library: Categories chip with Shows, Movies, Audiobooks and Other sections, each with torrent, file and size counts; tap a header to fold it (D-091)
+- Completed rows show the offline badge when the file is saved, like the Library
+- A unit test keeps text glyphs (✓ ↓ ✗) out of the UI, so a state never gets a second symbol (D-088)
 - ☰ Sessions drawer: This device, remembered hosts, Add session (tethering host, address, or a network scan) and Remote access (D-077)
 - Remote access: host this session on port 47811, device name, who is attached (Disconnect), paired devices with nickname, note and Remove (D-075, D-076)
 - Download location… in the Library ⋮ menu and a Default download folder card in Storage volumes, with free space for each storage (D-069)
@@ -52,6 +60,11 @@ starts with its highlights; changes land in Unreleased with the commit that make
 - Delta savings on the update card ("full APK 9.4 MiB · this update ≈ 1.3 MiB (86% less)"), during the download and in the "updated" notification.
 
 ### Changed
+- Library row stats use words: "queued: 3 files · 1.1 GiB left · 42%", "saved: 5 files · 1.9 GiB", "missing: 1 file"; a file reads "queued", "paused · 42%", "saved on 32 GB SD card" (D-087)
+- Completed reads "finished: Dec 7, 3:12 AM" instead of "✓ Dec 7"; the Storage volumes check says pass or fail; the folder chooser marks the current folder "(current)" (D-088)
+- Only jobs still to download are numbered; a finished or skipped job gives up its number and the ones below move up. Download again or unskip puts a job at the end; Undo of a skip puts it back in its place. Queues from earlier builds are renumbered once (D-089)
+- The library refreshes once per app start, after adding or deleting a torrent in TBxDM, and when you ask; reopening the app soon after uses the cache (D-092)
+- Refreshing shows a small spinner and the page in the footer, then "+3 new, 1 removed" for a few seconds; no progress bar, no "Library up to date" message, and being offline only says "offline" in the footer (D-092)
 - A new default download folder applies from the next file of a running download, not only from the next run
 - Database schema 6 (torrents' sorting folders; automatic migration). The queue backup file keeps them too (version 4).
 - Torrents with files already downloaded, partly downloaded, saved or in History before auto-sorting stay unsorted, so nothing moves or downloads again.
