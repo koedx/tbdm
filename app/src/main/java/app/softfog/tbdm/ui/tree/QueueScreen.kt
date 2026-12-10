@@ -31,6 +31,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxSize
@@ -128,6 +129,8 @@ fun QueueScreen(vm: LibraryViewModel, onBack: () -> Unit, onNavigate: (Dest) -> 
                         }
                     },
                     actions = {
+                        // Completed's Sort (D-090): the Library's pattern, before Select all.
+                        if (tab == 1 && completed.isNotEmpty()) CompletedSortAction(vm)
                         if (tabJobs.isNotEmpty()) IconAction(R.drawable.ic_select_all, "Select all in this tab", onClick = { vm.toggleAllJobs(tabJobs) })
                     },
                 )
@@ -256,11 +259,37 @@ fun QueueScreen(vm: LibraryViewModel, onBack: () -> Unit, onNavigate: (Dest) -> 
     app.softfog.tbdm.ui.saved.SavedDialogs(vm.saved, destination, onDownloadAgain = vm::downloadAgain)
 }
 
+/** The Sort icon and menu for Completed (D-090): Finished or Name; tapping the active one reverses it. */
+@Composable
+private fun CompletedSortAction(vm: LibraryViewModel) {
+    val view by vm.completedView.collectAsStateWithLifecycle()
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconAction(R.drawable.ic_sort, "Sort", onClick = { open = true })
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            CompletedSortField.entries.forEach { f ->
+                DropdownMenuItem(
+                    text = { Text(f.label) },
+                    trailingIcon = {
+                        if (view.sort.field == f) Icon(
+                            painterResource(if (view.sort.descending) R.drawable.ic_arrow_down else R.drawable.ic_arrow_up),
+                            contentDescription = if (view.sort.descending) "Descending" else "Ascending",
+                        )
+                    },
+                    onClick = { vm.setCompletedView(view.copy(sort = view.sort.tapped(f))) },
+                )
+            }
+        }
+    }
+}
+
 /**
- * The Completed tab (D-059): finished jobs, newest first, each with when it finished, how long it
- * took, average and peak speed, and where it went. Clear completed removes them from Transfers
- * only (with Undo); files stay on disk and the journal (History) keeps them.
+ * The Completed tab (D-059, D-090): finished jobs, each with when it finished, how long it took,
+ * average and peak speed, and where it went. Folders and Categories chips group them; the Sort
+ * menu orders them (newest finished first by default). Clear completed removes them from
+ * Transfers only (with Undo); files stay on disk and the journal (History) keeps them.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun CompletedTab(
     vm: LibraryViewModel, completed: List<QueueItemEntity>, journal: Map<Pair<Long, Long>, JournalEntity>,
@@ -275,8 +304,25 @@ private fun CompletedTab(
     val selecting = selectedKeys.isNotEmpty()
     val marks by vm.saved.marks.collectAsStateWithLifecycle()
     val away by vm.awayFromDefault.collectAsStateWithLifecycle()
+    val view by vm.completedView.collectAsStateWithLifecycle()
+    val torrents by vm.torrents.collectAsStateWithLifecycle()
+    val categories by vm.torrentCategories.collectAsStateWithLifecycle()
+    var closedSections by remember { mutableStateOf(setOf<app.softfog.tbdm.data.Category>()) }
+    var closedFolders by remember { mutableStateOf(setOf<String>()) }
+    val names = remember(torrents) { torrents.orEmpty().associate { it.id to it.name } }
+    val lines = remember(completed, journal, names, categories, view, closedSections, closedFolders) {
+        val jobs = completed.map { q ->
+            CompletedJob(q, journal[q.torrentId to q.fileId]?.finishedAt ?: q.changedAt ?: "", names[q.torrentId], Sections.of(categories[q.torrentId]))
+        }
+        CompletedModel.lines(jobs, view, closedSections, closedFolders)
+    }
     LazyColumn(modifier) {
         item(key = "summary") {
+            // Filter chips (D-090): their state reads in words.
+            Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                app.softfog.tbdm.ui.common.ToggleChip("Folders", view.folders) { vm.setCompletedView(view.copy(folders = it)) }
+                app.softfog.tbdm.ui.common.ToggleChip("Categories", view.categories) { vm.setCompletedView(view.copy(categories = it)) }
+            }
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     "${completed.size} file(s) · ${formatBytes(completed.sumOf { it.size })}",
@@ -286,32 +332,72 @@ private fun CompletedTab(
             }
             HorizontalDivider()
         }
-        itemsIndexed(completed, key = { _, q -> "c" + jobKey(q) }) { _, item ->
-            SwipeJob(item, vm, enabled = !selecting, completed = true) {
-                CompletedLine(
-                    item, journal[item.torrentId to item.fileId], gone = (item.torrentId to item.fileId) !in present, away = away[item.torrentId to item.fileId],
-                    checked = "f${item.torrentId}:${item.fileId}" in selectedKeys, onLongPress = { vm.toggleJob(item) }, onClick = { onTap(item) },
-                    saved = marks["f${item.torrentId}:${item.fileId}"]?.state,
-                    // Not where it was saved (D-064): ! opens Relink.
-                    onRelink = marks["f${item.torrentId}:${item.fileId}"]?.takeIf { it.state == app.softfog.tbdm.data.SavedState.Missing }?.record?.let { r -> { vm.saved.openRelink(r) } },
-                )
+        lines.forEach { line ->
+            when (line) {
+                is CompletedLine.Header -> stickyHeader(key = line.key) {
+                    val c = line.info.category
+                    app.softfog.tbdm.ui.common.SectionHeaderRow(line.info, line.collapsed) {
+                        closedSections = if (line.collapsed) closedSections - c else closedSections + c
+                    }
+                }
+                is CompletedLine.Folder -> item(key = line.key) {
+                    CompletedFolderLine(line) { closedFolders = if (line.expanded) closedFolders + line.key else closedFolders - line.key }
+                }
+                is CompletedLine.File -> item(key = line.key) {
+                    val item = line.job.item
+                    SwipeJob(item, vm, enabled = !selecting, completed = true) {
+                        CompletedJobLine(
+                            item, journal[item.torrentId to item.fileId], gone = (item.torrentId to item.fileId) !in present, away = away[item.torrentId to item.fileId],
+                            checked = "f${item.torrentId}:${item.fileId}" in selectedKeys, onLongPress = { vm.toggleJob(item) }, onClick = { onTap(item) },
+                            saved = marks["f${item.torrentId}:${item.fileId}"]?.state,
+                            // Not where it was saved (D-064): ! opens Relink.
+                            onRelink = marks["f${item.torrentId}:${item.fileId}"]?.takeIf { it.state == app.softfog.tbdm.data.SavedState.Missing }?.record?.let { r -> { vm.saved.openRelink(r) } },
+                            depth = line.depth,
+                        )
+                    }
+                }
             }
         }
     }
 }
 
+/** A torrent or folder in Completed's Folders view: arrow, name, "4 files · 9.1 GiB · finished: Dec 7". */
+@Composable
+private fun CompletedFolderLine(line: CompletedLine.Folder, onToggle: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClick = onToggle).padding(start = (line.depth * 16 + 12).dp, end = 16.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Icon(
+            painterResource(if (line.expanded) R.drawable.ic_expand_more else R.drawable.ic_chevron_right),
+            contentDescription = if (line.expanded) "Collapse" else "Expand",
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(end = 8.dp, top = 2.dp),
+        )
+        Column(Modifier.weight(1f)) {
+            Text(line.name, style = if (line.depth == 0) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyMedium)
+            Text(
+                "${line.files} file(s) · ${formatBytes(line.size)}" + (if (line.newest.isNotEmpty()) " · finished: ${LocalTime.shortDateTimeIso(line.newest)}" else ""),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+    HorizontalDivider()
+}
+
 /** A finished job: name; when, how long, average and peak speed; where it was saved. */
 @Composable
 @OptIn(ExperimentalFoundationApi::class)
-private fun CompletedLine(
+private fun CompletedJobLine(
     item: QueueItemEntity, entry: JournalEntity?, gone: Boolean, away: String?, checked: Boolean, onLongPress: () -> Unit, onClick: () -> Unit,
-    onRelink: (() -> Unit)? = null, saved: app.softfog.tbdm.data.SavedState? = null,
+    onRelink: (() -> Unit)? = null, saved: app.softfog.tbdm.data.SavedState? = null, depth: Int = 0,
 ) {
     Row(
         Modifier.fillMaxWidth()
             .background(if (checked) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface)
             .combinedClickable(onClick = onClick, onLongClick = onLongPress)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            // Under its folders in the Folders view (D-090), indented like the Library.
+            .padding(start = (16 + depth * 16).dp, end = 16.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.Top,
     ) {
         Column(Modifier.weight(1f)) {

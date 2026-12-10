@@ -10,6 +10,8 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.ui.res.painterResource
 import app.softfog.tbdm.R
 import app.softfog.tbdm.ui.common.IconAction
+import app.softfog.tbdm.ui.common.ToggleChip
+import app.softfog.tbdm.ui.common.SectionHeaderRow
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -70,7 +72,7 @@ import app.softfog.tbdm.download.formatBytes
  * The library tree (spec 05-tree-ui.md): drawn from the cache at once and refreshed in the
  * background (D-010). Marking and the queue arrive in v0.2.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun LibraryScreen(
     vm: LibraryViewModel,
@@ -103,6 +105,9 @@ fun LibraryScreen(
     val autoSort by vm.autoSort.collectAsStateWithLifecycle()
     val hideSaved by vm.hideSaved.collectAsStateWithLifecycle()
     val hideWatched by vm.hideWatched.collectAsStateWithLifecycle()
+    val byCategory by vm.libraryCategories.collectAsStateWithLifecycle()
+    val categoriesById by vm.torrentCategories.collectAsStateWithLifecycle()
+    var closedSections by remember { mutableStateOf(setOf<Category>()) }
     val watchedKeys by vm.saved.watchedKeys.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     val startDownloads = rememberDownloadStarter(vm, snackbar)
@@ -198,6 +203,8 @@ fun LibraryScreen(
                 Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ToggleChip("Hide saved", hideSaved, vm::setHideSaved)
                     ToggleChip("Hide watched", hideWatched, vm::setHideWatched)
+                    // Sections Shows, Movies, Audiobooks, Other (D-091).
+                    ToggleChip("Categories", byCategory, vm::setLibraryCategories)
                 }
                 if (help) FilterHelpSheet(onTry = { vm.setQuery(it); help = false }, onDismiss = { help = false })
                 // A newer build exists: softfog's banner, installed from About (softfog D-005).
@@ -302,7 +309,7 @@ fun LibraryScreen(
                     )
                 }
                 else -> LazyColumn(Modifier.fillMaxSize()) {
-                    items(list, key = { it.node.key }) { row ->
+                    val line: @Composable (TreeRow) -> Unit = { row ->
                         TreeLine(
                             row,
                             focused = row.node.key == focused?.key,
@@ -313,6 +320,18 @@ fun LibraryScreen(
                             onChip = { chipFor = row },
                             onRelink = { row.saved?.record?.let(vm.saved::openRelink) },
                         )
+                    }
+                    if (!byCategory) {
+                        items(list, key = { it.node.key }) { row -> line(row) }
+                    } else {
+                        // Category sections (D-091): a pinned header with counts; tapping it closes the section.
+                        Sections.library(list) { categoriesById[it] }.forEach { (info, sectionRows) ->
+                            val closed = info.category in closedSections
+                            stickyHeader(key = "h" + info.category.name) {
+                                SectionHeaderRow(info, closed) { closedSections = if (closed) closedSections - info.category else closedSections + info.category }
+                            }
+                            if (!closed) items(sectionRows, key = { it.node.key }) { row -> line(row) }
+                        }
                     }
                 }
             }
@@ -615,16 +634,3 @@ private fun infoLine(node: Node): String = when (node) {
 
 
 private fun formatDate(epochMillis: Long): String = LocalTime.date(epochMillis)
-
-/** A Material filter chip with a check while on (D-063: Hide saved, Hide watched). */
-@Composable
-private fun ToggleChip(label: String, on: Boolean, onChange: (Boolean) -> Unit) {
-    androidx.compose.material3.FilterChip(
-        selected = on,
-        onClick = { onChange(!on) },
-        label = { Text(label) },
-        leadingIcon = if (on) {
-            { Icon(painterResource(R.drawable.ic_check), contentDescription = null, modifier = Modifier.size(androidx.compose.material3.FilterChipDefaults.IconSize)) }
-        } else null,
-    )
-}

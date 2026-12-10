@@ -4,6 +4,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.softfog.tbdm.api.TorBoxException
 import app.softfog.tbdm.data.LibraryRepository
+import app.softfog.tbdm.data.LibraryDao
+import app.softfog.tbdm.data.Category
+import app.softfog.tbdm.data.Categorizer
 import app.softfog.tbdm.download.DownloadRunner
 import app.softfog.tbdm.download.ItemOutcome
 import app.softfog.tbdm.download.RunState
@@ -212,6 +215,30 @@ class LibraryViewModel(
 
     /** Saved copies, storage endpoints and Watched (D-063): the Library rows and the Saved view. */
     val saved = app.softfog.tbdm.ui.saved.SavedController(repo, viewModelScope, volumes, ::say) { u -> viewModelScope.launch { _undoable.send(u) } }
+
+    /**
+     * Each torrent's category for the sections (D-090, D-091): its stored sorting folder, else what
+     * the rules detect from its files as TorBox lists them. Rebuilt off the main thread.
+     */
+    val torrentCategories: StateFlow<Map<Long, Category>> =
+        combine(repo.torrents, repo.files, repo.categories) { t, f, stored ->
+            val byKey = stored.associate { it.torrentKey to Category.of(it.category) }
+            val files = f.groupBy { it.torrentId }
+            t.associate { tor ->
+                tor.id to (byKey[app.softfog.tbdm.data.SavedPaths.torrentKey(tor.hash, tor.id)]
+                    ?: Categorizer.classify(files[tor.id].orEmpty().map { Categorizer.Entry(it.path, it.size) }))
+            }
+        }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
+    /** The Library's Categories chip (D-091), kept per profile. */
+    val libraryCategories: StateFlow<Boolean> =
+        repo.viewPref(LibraryDao.META_LIBRARY_CATEGORIES).map { it == "1" }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+    fun setLibraryCategories(on: Boolean) { viewModelScope.launch { repo.setViewPref(LibraryDao.META_LIBRARY_CATEGORIES, if (on) "1" else "0") } }
+
+    /** The Completed tab's sort, Folders and Categories (D-090), kept per profile. */
+    val completedView: StateFlow<CompletedView> =
+        repo.viewPref(LibraryDao.META_COMPLETED_VIEW).map { CompletedView.decode(it) }.stateIn(viewModelScope, SharingStarted.Eagerly, CompletedView())
+    fun setCompletedView(v: CompletedView) { viewModelScope.launch { repo.setViewPref(LibraryDao.META_COMPLETED_VIEW, v.encode()) } }
 
     /** The Library's filter chips (D-063): Hide saved, Hide watched. */
     private val _hideSaved = MutableStateFlow(false)

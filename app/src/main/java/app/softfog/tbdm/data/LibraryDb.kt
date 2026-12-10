@@ -468,6 +468,10 @@ interface LibraryDao {
         const val META_AUTO_SORT = "auto_sort"
         /** Set once torrents with files from before auto-sorting were kept unsorted (D-066). */
         const val META_CATEGORIES_SEEDED = "categories_seeded"
+        /** The Completed tab's view options (D-090), CompletedView.encode(). */
+        const val META_COMPLETED_VIEW = "completed_view"
+        /** "1" while the Library shows category sections (D-091). */
+        const val META_LIBRARY_CATEGORIES = "library_categories"
     }
 }
 

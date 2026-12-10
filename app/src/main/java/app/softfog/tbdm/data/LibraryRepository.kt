@@ -105,6 +105,10 @@ class LibraryRepository(
     // ---- auto-sorting (D-066, spec 17-auto-sorting.md) ----
 
     val categories: Flow<List<TorrentCategoryEntity>> = dao.categories()
+    /** View options kept per profile in the meta table (D-090, D-091). */
+    fun viewPref(key: String): Flow<String?> = dao.meta(key)
+    suspend fun setViewPref(key: String, value: String) = dao.putMeta(MetaEntity(key, value))
+
     val autoSort: Flow<Boolean> = dao.meta(LibraryDao.META_AUTO_SORT).map { it != "0" }
 
     suspend fun autoSortNow(): Boolean = dao.metaNow(LibraryDao.META_AUTO_SORT) != "0"
