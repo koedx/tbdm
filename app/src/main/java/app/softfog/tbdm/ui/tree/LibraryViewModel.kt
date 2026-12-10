@@ -339,29 +339,37 @@ class LibraryViewModel(
         return shown.value?.roots.orEmpty().flatMap { TreeBuilder.filesUnder(it) }.filterNot { d.hiding && hidden(d, it, jobsNow[it.key]) }
     }
 
-    /**
-     * Each queued file's progress, by tree key: bytes on disk from the database, live bytes for
-     * the file downloading now. The live part is sampled once a second so the tree stays calm.
-     */
-    @OptIn(FlowPreview::class)
+    /** Each queued file's progress, by tree key: bytes on disk and state, from the database. */
     private val jobs: Flow<Map<String, JobProgress>> =
-        combine(queue, run.sample(1_000).onStart { emit(run.value) }) { q, r ->
-            val cur = r.current?.takeIf { r.running }
-            q.associate { item ->
-                val live = cur != null && cur.torrentId == item.torrentId && cur.fileId == item.fileId
-                "f${item.torrentId}:${item.fileId}" to JobProgress(if (live) r.done else item.bytesOnDisk, item.size, if (live) JobState.Downloading else item.job, item.position)
-            }
-        }
+        queue.map { q -> q.associate { "f${it.torrentId}:${it.fileId}" to JobProgress(it.bytesOnDisk, it.size, it.job, it.position) } }
 
-    /** Visible lines; null until the cache has loaded. Filtering shows everything expanded. */
-    val rows: StateFlow<List<TreeRow>?> =
+    /** The tree's lines without the live bytes of the file downloading now. */
+    private val baseRows: Flow<List<TreeRow>?> =
         combine(shown, expanded, _selected, jobs, decor) { s, e, m, j, d ->
             s?.let {
                 val roots = if (d.hiding) TreeBuilder.prune(it.roots) { f -> !hidden(d, f, j[f.key]) } else it.roots
                 TreeBuilder.flatten(roots, if (it.filtering) null else e, m, j, d.saved, d.watched)
             }
-        }
-            .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+        }.flowOn(Dispatchers.Default)
+
+    /** The file downloading now and the tree nodes above it, found once per file (D-094). */
+    private val liveKeys: Flow<Pair<String, Set<String>>?> =
+        combine(shown, run.map { r -> r.current?.takeIf { r.running }?.let { "f${it.torrentId}:${it.fileId}" } }.distinctUntilChanged()) { s, k ->
+            if (s == null || k == null) null else k to TreeBuilder.ancestorKeys(s.roots, k)
+        }.flowOn(Dispatchers.Default)
+
+    /**
+     * Visible lines; null until the cache has loaded. Filtering shows everything expanded. The live
+     * bytes, sampled once a second, touch only the downloading file's row and its folders (D-094).
+     */
+    @OptIn(FlowPreview::class)
+    val rows: StateFlow<List<TreeRow>?> =
+        combine(baseRows, liveKeys, run.sample(1_000).onStart { emit(run.value) }) { rows, lk, r ->
+            val cur = r.current?.takeIf { r.running }
+            if (rows == null || lk == null || cur == null || lk.first != "f${cur.torrentId}:${cur.fileId}") return@combine rows
+            val base = queue.value.firstOrNull { it.torrentId == cur.torrentId && it.fileId == cur.fileId }?.bytesOnDisk ?: return@combine rows
+            TreeBuilder.withLive(rows, lk.second, lk.first, base, r.done, cur.size)
+        }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /** "N matches" while filtering, else null. */
     val matchCount: StateFlow<Int?> =

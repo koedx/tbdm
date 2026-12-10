@@ -165,7 +165,14 @@ class AppGraph(app: Application) {
     /** The download speed cap (D-054). */
     val speedCap = SpeedCap(context)
 
-    val downloads = DownloadRunner(FileDownloader(http, storage) { speedCap.limit.value })
+    /** Battery use: saver mode, test switches, screen state and per-run power records (spec 19-power.md). */
+    val power = app.softfog.tbdm.power.Power(context)
+    val powerMonitor = app.softfog.tbdm.power.PowerMonitor(context, power)
+
+    val downloads = DownloadRunner(
+        FileDownloader(http, storage, speedLimit = { speedCap.limit.value }, writeChunk = power::writeChunk, counters = power.counters),
+        power,
+    )
 
     /** Sessions (spec 18-sessions.md): known devices and hosting settings, the host side, and the open remote session. */
     val peers = PeerStore(context)

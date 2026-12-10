@@ -98,9 +98,10 @@ class HostServer(private val context: Context, private val graph: AppGraph, priv
                 .collect { q -> lastQueue = q; broadcast(QueueFrame(q)) }
         }
         s.launch {
-            // At most once a second, always the latest (D-076): little traffic on Bluetooth.
+            // At most once a second, always the latest (D-076): little traffic on Bluetooth. In
+            // battery saver every 10 s (D-096); the latest state always gets through.
             graph.downloads.state.map { it.toRemote() }.distinctUntilChanged().conflate().collect { r ->
-                lastRun = r; broadcast(RunFrame(r)); delay(1000)
+                lastRun = r; broadcast(RunFrame(r)); delay(if (graph.power.saver.value) 10_000 else 1000)
             }
         }
         s.launch {

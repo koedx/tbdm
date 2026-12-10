@@ -1,6 +1,6 @@
 # tbdm (TBxDM) — spec index
 
-Spec version: 0.4.0 · Revision date: 2026-12-10
+Spec version: 0.4.6 · Revision date: 2026-12-10
 
 The app tracks `APP_VERSION` (semantic) and `REVISION_DATE` (ISO date) as two separate constants and shows both together in the HUD. The line above is the spec's own version, not the app's.
 
@@ -27,6 +27,7 @@ TBxDM is the Android successor to tbx (fish function + Python Textual TUI). It b
 | `16-saved.md` | Saved view: storage endpoints, saved vs visible, relink, Watched, Hide saved / Hide watched chips |
 | `17-auto-sorting.md` | Auto-sorting into Shows, Movies, Audiobooks and Other: setting, when a torrent's category is decided, rules |
 | `18-sessions.md` | Sessions: hosting, pairing, attaching from another TBxDM, Sessions drawer, remote views |
+| `19-power.md` | Battery use: 1 MiB writes, update pace by screen state, battery saver, per-run power records |
 | `14-ui-conventions.md` | Standard icon, placement and feedback patterns used on every screen |
 | `decisions.md` | Append-only dated decision log |
 | `status.md` | UNVERIFIED claims and open questions |

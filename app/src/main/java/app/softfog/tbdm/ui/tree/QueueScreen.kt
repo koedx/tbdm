@@ -128,6 +128,7 @@ fun QueueScreen(vm: LibraryViewModel, onBack: () -> Unit, onNavigate: (Dest) -> 
                         }
                     },
                     actions = {
+                        app.softfog.tbdm.ui.power.SaverAction(vm::say)
                         if (tabJobs.isNotEmpty()) IconAction(R.drawable.ic_select_all, "Select all in this tab", onClick = { vm.toggleAllJobs(tabJobs) })
                     },
                 )

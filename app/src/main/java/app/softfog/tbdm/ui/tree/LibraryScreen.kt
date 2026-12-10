@@ -126,8 +126,10 @@ fun LibraryScreen(
                             Text(profile.label, style = MaterialTheme.typography.labelMedium)
                         }
                     },
-                    // Standard order (spec 14-ui-conventions.md): sort, refresh, then the overflow menu last, at the top right.
+                    // Standard order (spec 14-ui-conventions.md): battery saver, sort, refresh, then the overflow menu last, at the top right.
                     actions = {
+                        // Battery saver (D-096): first, so its state is always in view.
+                        app.softfog.tbdm.ui.power.SaverAction(vm::say)
                         var sortMenu by remember { mutableStateOf(false) }
                         Box {
                             IconAction(R.drawable.ic_sort, "Sort", onClick = { sortMenu = true })

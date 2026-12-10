@@ -6,7 +6,12 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Response
+import okhttp3.ResponseBody.Companion.asResponseBody
 import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.Buffer
+import okio.ForwardingSource
+import okio.buffer
+import java.io.IOException
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -92,5 +97,40 @@ class FileDownloaderTest {
         val target = File(tmp.root, "T/f.bin").apply { parentFile!!.mkdirs(); writeBytes(ByteArray(5)) }
         assertEquals(FileResult.Conflict(5), dl(server()).download("https://x/f", target, sidecar(), noop))
         assertEquals(5L, target.length())
+    }
+
+    @Test fun `batched writes give the same file with far fewer writes`() = runBlocking {
+        val target = File(tmp.root, "T/f.bin")
+        val counters = app.softfog.tbdm.power.Power.Counters()
+        val d = FileDownloader(OkHttpClient.Builder().addInterceptor(server()).build(), writeChunk = { 128 * 1024 }, counters = counters)
+        val r = d.download("https://x/f", target, sidecar(), noop)
+        assertEquals(FileResult.Done(content.size.toLong(), 0), r)
+        assertArrayEquals(content, target.readBytes())
+        assertEquals(content.size.toLong(), counters.bytes.get())
+        // 300,000 bytes in 128 KiB chunks: two full chunks and the rest.
+        assertEquals(3L, counters.writes.get())
+    }
+
+    @Test fun `a lost connection keeps every byte that arrived, batched or not`() {
+        for (chunk in listOf(0, 1024 * 1024)) runBlocking {
+            val cut = 150_000
+            val dropping = Interceptor { chain ->
+                val src = object : ForwardingSource(Buffer().write(content, 0, cut)) {
+                    override fun read(sink: Buffer, byteCount: Long): Long {
+                        val n = super.read(sink, byteCount)
+                        if (n < 0) throw IOException("connection reset")
+                        return n
+                    }
+                }
+                Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).message("x").code(200)
+                    .body(src.buffer().asResponseBody("application/octet-stream".toMediaType(), content.size.toLong())).build()
+            }
+            val target = File(tmp.root, "T$chunk/f.bin")
+            val d = FileDownloader(OkHttpClient.Builder().addInterceptor(dropping).build(), writeChunk = { chunk })
+            val r = d.download("https://x/f", target, sidecar(), noop)
+            assertTrue(r is FileResult.Failed)
+            assertArrayEquals(content.copyOf(cut), target.readBytes())
+            assertTrue(Sidecar.fileFor(target).exists())
+        }
     }
 }

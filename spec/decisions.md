@@ -376,3 +376,23 @@ Supersedes: nothing.
 What: A Material 3 modal navigation drawer (☰ at the top left of the main views; no swipe to open, which would clash with swiping jobs; ☰ carries a badge with the number of devices attached here) lists This device and remembered hosts, with Add session and Remote access. A remote session opens in its own screen with Transfers, Library and Diagnostics and a tertiary strip naming the host and the connection state.
 Why: User request (2026-12-09) for a Termux-style sessions drawer; ☰ because the back gesture takes the screen edge. A strip naming the host keeps it clear whose queue is being changed (never silent). A separate screen keeps the remote views to what the protocol carries in this build.
 Supersedes: nothing.
+
+## D-093 · 2026-12-10
+What: The downloader collects network reads in a 1 MiB buffer and writes it when full, at the end of the file and on every way out (pause, lost connection, error), instead of writing each read (about 8 KiB) as it arrives. A test switch in Diagnostics → Power turns it off for comparison.
+Why: User report (2026-12-10): downloads on the Android 11 phone drained the battery much faster than the same downloads in Chrome, with hosting off. Over 1,000 writes a second at 10 MB/s, each a system call and on Android 11+ a trip through FUSE, is the most likely cost found in the code. Flushing on every exit keeps resume exact.
+Supersedes: writing each read directly (spec 08-downloads.md, Files on disk).
+
+## D-094 · 2026-12-10
+What: The in-app run state changes at most 4 times a second with the screen on and every 5 s with it off; the notification is redrawn once a second with the screen on and every 15 s with it off, at once when the screen comes on. The Library tree applies the live bytes only to the downloading file and its folders instead of rebuilding the whole tree every second.
+Why: Same report. Nobody sees progress with the screen off, and each notification redraw costs the system work; rebuilding the tree every second costs CPU while the Library is open.
+Supersedes: fixed 4/s in-app and 1/s notification updates, and the per-second tree rebuild (D-035 progress fill stays).
+
+## D-095 · 2026-12-10
+What: Each download run keeps a power record (battery %, charge counter, temperature, CPU time, screen-on time, bytes, writes, notification and progress updates, the mode) in files/power/runs.jsonl (newest 100), logged under "Power" every 10 minutes and at the end, and shown in Diagnostics → Power with Copy all.
+Why: The user asked for built-in tooling to find what drains the battery and to tell which fixes work (A/B), without adb. Charge counter and CPU time give per-GiB figures that compare runs in different modes.
+Supersedes: nothing.
+
+## D-096 · 2026-12-10
+What: Battery saver, a battery icon at the top of Library and Transfers (off by default): the notification updates every 5 s with the screen on and once a minute with it off and says so, the in-app progress every 30 s with the screen off, hosting sends run state every 10 s and holds its wake lock only while a device is attached. Downloads themselves are unchanged.
+Why: User request (2026-12-10) for a "set and forget" mode with an icon in the header for overnight runs; the user chose fixes, power records and the toggle together (decision card). Saying the mode in the notification keeps it never silent.
+Supersedes: nothing.

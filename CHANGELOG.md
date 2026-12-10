@@ -8,6 +8,9 @@ starts with its highlights; changes land in Unreleased with the commit that make
 ## [Unreleased]
 
 ### Highlights
+- Downloads use less battery: data is written to storage 1 MiB at a time, and with the screen off the notification and progress update far less often
+- Battery saver: tap the battery icon at the top of Library or Transfers for overnight, set-and-forget downloads; the notification then updates once a minute and says so
+- Diagnostics → Power: each download run records the battery and CPU it used, so runs can be compared
 - Sessions: manage another device's TBxDM from this one, like tmux. Turn on Remote access → Host this session on the phone, then on the tablet open ☰ → Add session, compare the 6-digit code and accept. You get the phone's Transfers (start, pause, reorder, skip, remove), its library to queue from, and its Diagnostics log. Several devices can attach at once, and each change is announced
 - Change the default download folder any time: ⋮ → Download location… offers each storage's Download/torbox (internal or SD card) or any folder, and can take every active job (and, if you like, completed files) along, after checking space and write access
 - Transfers: select jobs and Move to… another folder or back to the default; jobs not saving to the default folder show where they go
@@ -28,6 +31,8 @@ starts with its highlights; changes land in Unreleased with the commit that make
 - Folders show whether they are open or closed with standard › and ⌄ arrows
 
 ### Added
+- Battery saver icon in the Library and Transfers headers (D-096)
+- Diagnostics → Power: battery saver, test switches and a power record for each run (D-095)
 - ☰ Sessions drawer: This device, remembered hosts, Add session (tethering host, address, or a network scan) and Remote access (D-077)
 - Remote access: host this session on port 47811, device name, who is attached (Disconnect), paired devices with nickname, note and Remove (D-075, D-076)
 - Download location… in the Library ⋮ menu and a Default download folder card in Storage volumes, with free space for each storage (D-069)
@@ -52,6 +57,8 @@ starts with its highlights; changes land in Unreleased with the commit that make
 - Delta savings on the update card ("full APK 9.4 MiB · this update ≈ 1.3 MiB (86% less)"), during the download and in the "updated" notification.
 
 ### Changed
+- Downloads write 1 MiB at a time instead of every network read (D-093)
+- With the screen off, the download notification updates every 15 s and the Library updates only the row that is downloading (D-094)
 - A new default download folder applies from the next file of a running download, not only from the next run
 - Database schema 6 (torrents' sorting folders; automatic migration). The queue backup file keeps them too (version 4).
 - Torrents with files already downloaded, partly downloaded, saved or in History before auto-sorting stay unsorted, so nothing moves or downloads again.
