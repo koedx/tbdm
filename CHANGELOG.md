@@ -9,6 +9,7 @@ starts with its highlights; changes land in Unreleased with the commit that make
 
 ### Highlights
 - Safer pairing: the 6-digit code now includes fresh random numbers from both devices, exchanged commit-first, so nobody in between can make the codes match. Update both devices before pairing
+- Fixed: moving finished files from Transfers (Move to…, a sorting folder, a new default folder) no longer makes the Library show them as missing; files moved by earlier versions are relinked on their own (D-086)
 - Sessions: manage another device's TBxDM from this one, like tmux. Turn on Remote access → Host this session on the phone, then on the tablet open ☰ → Add session, compare the 6-digit code and accept. You get the phone's Transfers (start, pause, reorder, skip, remove), its library to queue from, and its Diagnostics log. Several devices can attach at once, and each change is announced
 - Change the default download folder any time: ⋮ → Download location… offers each storage's Download/torbox (internal or SD card) or any folder, and can take every active job (and, if you like, completed files) along, after checking space and write access
 - Transfers: select jobs and Move to… another folder or back to the default; jobs not saving to the default folder show where they go
@@ -77,6 +78,9 @@ starts with its highlights; changes land in Unreleased with the commit that make
 
 ### Removed
 - tbdm's own updater code; its saved state and notification channels are cleaned up on the first start.
+
+### Fixed
+- Files moved by TBxDM keep their saved record: the record follows the file, so the Library, Transfers and Saved never show a `!` for a move the app made itself. Records left behind by earlier moves are repaired by the background scan (D-086)
 
 ## [0.5.0] - 2026-12-07
 

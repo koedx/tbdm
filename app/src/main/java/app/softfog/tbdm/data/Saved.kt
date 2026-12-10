@@ -85,6 +85,38 @@ object SavedPaths {
         return out
     }
 
+    /** The saved record of the copy at [absolute], if any: same volume endpoint, same path below its root. */
+    fun recordAt(records: List<SavedFileEntity>, absolute: String, primaryRoot: String = "/storage/emulated/0"): SavedFileEntity? {
+        val loc = locate(absolute, primaryRoot) ?: return null
+        val id = volumeEndpointId(loc.volumeId)
+        return records.firstOrNull { it.endpointId == id && it.relPath == loc.relPath }
+    }
+
+    /**
+     * A file TBxDM moved (D-086): the record of the copy at [from] follows it to [to], which is on
+     * [toEndpointId] at [toRel]. Same file, so its torrent key, size, finish time and source stay.
+     * Null when no record is at [from].
+     */
+    fun followMove(records: List<SavedFileEntity>, from: String, toEndpointId: String, toRel: String, primaryRoot: String = "/storage/emulated/0"): Pair<SavedFileEntity, SavedFileEntity>? {
+        val old = recordAt(records, from, primaryRoot) ?: return null
+        if (old.endpointId == toEndpointId && old.relPath == toRel) return null
+        return old to old.copy(endpointId = toEndpointId, relPath = toRel)
+    }
+
+    /**
+     * Self-repair (D-086): a completed job's file sits complete at its resolved place [at], but the
+     * saved records of that file ([copies], all for the same torrent key and TorBox path) point
+     * elsewhere and one of them is missing. That record is the stale one, left behind by a move
+     * the records didn't follow (before 0.6.4) or interrupted mid-way; it is returned so it can
+     * move to [at]. Null when a record already points at [at], none is missing, or the size
+     * differs.
+     */
+    fun stale(copies: List<SavedFileEntity>, state: (SavedFileEntity) -> SavedState, at: VolumePath, length: Long): SavedFileEntity? {
+        val id = volumeEndpointId(at.volumeId)
+        if (copies.any { it.endpointId == id && it.relPath == at.relPath }) return null
+        return copies.firstOrNull { it.size == length && state(it) == SavedState.Missing }
+    }
+
     /** The key of a record in the visibility map. */
     fun recordKey(r: SavedFileEntity) = "${r.endpointId}|${r.relPath}"
 
