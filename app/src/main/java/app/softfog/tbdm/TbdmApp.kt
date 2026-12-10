@@ -9,6 +9,8 @@ import app.softfog.tbdm.data.ProfileStore
 import app.softfog.tbdm.download.DownloadRunner
 import app.softfog.tbdm.download.FileDownloader
 import app.softfog.tbdm.download.SpeedCap
+import app.softfog.tbdm.power.Power
+import app.softfog.tbdm.power.PowerMonitor
 import app.softfog.tbdm.storage.SafBackend
 import app.softfog.core.ApkVariant
 import app.softfog.core.AppVersion
@@ -166,8 +168,8 @@ class AppGraph(app: Application) {
     val speedCap = SpeedCap(context)
 
     /** Battery use: saver mode, test switches, screen state and per-run power records (spec 19-power.md). */
-    val power = app.softfog.tbdm.power.Power(context)
-    val powerMonitor = app.softfog.tbdm.power.PowerMonitor(context, power)
+    val power = Power(context)
+    val powerMonitor = PowerMonitor(context, power)
 
     val downloads = DownloadRunner(
         FileDownloader(http, storage, speedLimit = { speedCap.limit.value }, writeChunk = power::writeChunk, counters = power.counters),
