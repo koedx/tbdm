@@ -135,14 +135,21 @@ class SavedController(
      */
     suspend fun infer(defaultDestination: String) = withContext(Dispatchers.IO) {
         val keys = repo.torrentKeys()
-        val have = repo.savedNow().mapTo(HashSet()) { SavedPaths.fileKey(it.torrentKey, it.path) }
+        val records = repo.savedNow().groupBy { SavedPaths.fileKey(it.torrentKey, it.path) }
         val resolve = repo.resolver(defaultDestination)
         val decided = repo.categoriesNow().mapTo(HashSet()) { it.torrentKey }
+        val eps = repo.endpointsNow().associateBy { it.id }
+        val roots = runCatching(volumes).getOrElse { emptyList() }.associate { it.volumeId to it.root }
         val keep = HashSet<String>()
         var found = 0
+        var repaired = 0
         for (f in repo.filesNow()) {
             val tk = keys[f.torrentId] ?: continue
-            if (SavedPaths.fileKey(tk, f.path) in have) continue
+            val copies = records[SavedPaths.fileKey(tk, f.path)]
+            if (copies != null) {
+                if (repair(copies, File(resolve(QueueItemEntity(f.torrentId, f.fileId, 0, f.path, f.size)).destination, f.path), f.size, eps, roots)) repaired++
+                continue
+            }
             val r = resolve(QueueItemEntity(f.torrentId, f.fileId, 0, f.path, f.size))
             var target = File(r.destination, f.path)
             // A torrent not sorted yet whose file is already in the unsorted place (D-066): it stays there.
@@ -156,6 +163,23 @@ class SavedController(
         }
         repo.keepUnsorted(keep)
         if (found > 0) AppLog.i("Saved") { "Found $found saved file(s) at their destinations" }
+        if (repaired > 0) AppLog.i("Saved") { "Repaired $repaired saved record(s) left behind by a move" }
+    }
+
+    /**
+     * Self-repair (D-086): the file sits complete at [target], where TBxDM puts it, while its saved
+     * records point elsewhere and one of them is missing there. That record was left behind by a
+     * move the records didn't follow (before 0.6.4, or interrupted), so it moves to [target].
+     */
+    private suspend fun repair(copies: List<SavedFileEntity>, target: File, size: Long, eps: Map<String, EndpointEntity>, roots: Map<String, File>): Boolean {
+        if (!target.isFile || target.length() != size) return false
+        if (Sidecar.fileFor(target).exists() || Sidecar.tmpFor(target).exists()) return false
+        val at = SavedPaths.locate(target.path, app.softfog.tbdm.storage.SafBackend.primaryRoot.path) ?: return false
+        val stale = SavedPaths.stale(copies, { r -> SavedPaths.state(r, eps[r.endpointId], roots) { f -> if (f.isFile) f.length() else null } }, at, size) ?: return false
+        val (e, _) = repo.ensureVolumeEndpoint(at.volumeId)
+        repo.moveSaved(stale, stale.copy(endpointId = e.id, relPath = at.relPath))
+        AppLog.i("Saved") { "Record of ${stale.path} repaired: ${stale.endpointId}/${stale.relPath} -> ${e.id}/${at.relPath}" }
+        return true
     }
 
     // ---- endpoints

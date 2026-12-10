@@ -71,4 +71,45 @@ class SavedTest {
         assertNull(SavedPaths.find(root, "E1.mkv", 7))
         assertNull(SavedPaths.find(root, "E1.mkv", 3, maxDepth = 2))
     }
+
+    // ---- moves keep records linked (D-086)
+
+    private val prim = "/storage/emulated/0"
+
+    @Test fun `a moved file's record follows it to the new place`() {
+        val r = rec("vol:primary", "Download/torbox/T/f.mkv")
+        val other = rec("vol:1A2B-3C4D", "Download/torbox/T/f.mkv")
+        val (old, new) = SavedPaths.followMove(listOf(other, r), "$prim/Download/torbox/T/f.mkv", "vol:primary", "Download/torbox/Movies/T/f.mkv", prim)!!
+        assertEquals(r, old)
+        assertEquals(r.copy(relPath = "Download/torbox/Movies/T/f.mkv"), new)
+        // Same file: key, size, finish time and source stay.
+        assertEquals(listOf(r.torrentKey, r.size, r.finishedAt, r.source), listOf(new.torrentKey, new.size, new.finishedAt, new.source))
+    }
+
+    @Test fun `a move to a card changes the endpoint`() {
+        val r = rec("vol:primary", "Download/torbox/T/f.mkv")
+        val (_, new) = SavedPaths.followMove(listOf(r), "/sdcard/Download/torbox/T/f.mkv", "vol:1A2B-3C4D", "Download/torbox/T/f.mkv", prim)!!
+        assertEquals("vol:1A2B-3C4D", new.endpointId)
+    }
+
+    @Test fun `nothing follows when no record is at the old place`() {
+        val r = rec("vol:primary", "Download/torbox/T/f.mkv")
+        assertNull(SavedPaths.followMove(listOf(r), "$prim/Other/T/f.mkv", "vol:primary", "Download/torbox/Movies/T/f.mkv", prim))
+        assertNull(SavedPaths.followMove(listOf(r), "/data/x/f.mkv", "vol:primary", "x", prim))
+    }
+
+    @Test fun `a stale missing record is repaired to where the file is`() {
+        val stale = rec("vol:primary", "Download/torbox/T/f.mkv")
+        val at = VolumePath("primary", "Download/torbox/Movies/T/f.mkv")
+        assertEquals(stale, SavedPaths.stale(listOf(stale), { SavedState.Missing }, at, 5))
+    }
+
+    @Test fun `no repair when a record already points at the file, none is missing, or the size differs`() {
+        val stale = rec("vol:primary", "Download/torbox/T/f.mkv")
+        val good = rec("vol:primary", "Download/torbox/Movies/T/f.mkv")
+        val at = VolumePath("primary", "Download/torbox/Movies/T/f.mkv")
+        assertNull(SavedPaths.stale(listOf(stale, good), { SavedState.Missing }, at, 5))
+        assertNull(SavedPaths.stale(listOf(stale), { SavedState.Away }, at, 5))
+        assertNull(SavedPaths.stale(listOf(stale), { SavedState.Missing }, at, 6))
+    }
 }
