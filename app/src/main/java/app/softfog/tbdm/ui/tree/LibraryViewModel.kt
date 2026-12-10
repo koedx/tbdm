@@ -850,17 +850,7 @@ class LibraryViewModel(
                 plan.rules.forEach { repo.setRule(it.torrentId, it.relPath, it.destination) }
                 // A folder on a volume TBxDM hasn't seen yet becomes an endpoint (D-063).
                 app.softfog.tbdm.data.SavedPaths.locate(folder.path, app.softfog.tbdm.storage.SafBackend.primaryRoot.path)?.let { repo.ensureVolumeEndpoint(it.volumeId) }
-                val failures = ArrayList<String>()
-                var moved = 0
-                moves.forEachIndexed { i, m ->
-                    val name = m.job.item.path.substringAfterLast('/')
-                    _moveState.value = MoveState(i + 1, moves.size, name, 0, m.from.length())
-                    AppLog.i("Move") { "Move ${m.from.path} -> ${m.to.path} (${m.from.length()} bytes)" }
-                    when (val r = mover.move(m.from, m.to) { done, total -> _moveState.update { it?.copy(done = done, total = total) } }) {
-                        is MoveResult.Failed -> { failures += "$name: ${r.message}"; AppLog.e("Move") { "Move failed: ${r.message}" } }
-                        else -> moved++
-                    }
-                }
+                val (moved, failures) = moveFiles(moves.map { PlannedMove(it.job.item, it.from, it.to) })
                 _moveState.value = null
                 reconcileJobs(File(destination.value))
                 val where = if (ask.target == app.softfog.tbdm.data.FOLLOW_DEFAULT) "the default folder" else ask.target
@@ -888,6 +878,33 @@ class LibraryViewModel(
                 _moveState.value = null
             }
         }
+    }
+
+    /**
+     * Every file move TBxDM makes goes through here (D-086): the file, the sidecar of a partial
+     * one, and the saved record of a finished one move together, so no view is left pointing at
+     * the old place. Shows progress in [moveState]. Returns how many moved and the failures.
+     */
+    private suspend fun moveFiles(moves: List<PlannedMove>): Pair<Int, List<String>> {
+        val failures = ArrayList<String>()
+        var moved = 0
+        moves.forEachIndexed { i, m ->
+            val name = m.item.path.substringAfterLast('/')
+            _moveState.value = MoveState(i + 1, moves.size, name, 0, m.from.length())
+            AppLog.i("Move") { "Move ${m.from.path} -> ${m.to.path} (${m.from.length()} bytes)" }
+            when (val r = mover.move(m.from, m.to) { done, total -> _moveState.update { it?.copy(done = done, total = total) } }) {
+                is MoveResult.Failed -> { failures += "$name: ${r.message}"; AppLog.e("Move") { "Move failed: ${r.message}" } }
+                is MoveResult.Moved -> {
+                    moved++
+                    // NonCancellable: the file is already at its new place; its record must follow even if the move is cancelled now.
+                    val followed = withContext(kotlinx.coroutines.NonCancellable) { runCatching { repo.followMove(m.from, m.to) } }
+                    followed.exceptionOrNull()?.let { e -> AppLog.e("Move") { "Saved record didn't follow ${m.to.path}: ${e.message}" } }
+                    if (followed.getOrNull() == true) AppLog.i("Move") { "Saved record follows to ${m.to.path}" }
+                }
+                MoveResult.NothingToMove -> moved++
+            }
+        }
+        return moved to failures
     }
 
     private fun inside(node: Node, treePath: String) = when (node) {
@@ -927,19 +944,7 @@ class LibraryViewModel(
                 }
                 // A destination on a volume TBxDM hasn't seen yet: it becomes an endpoint, and its name is asked once (D-063).
                 ask.newDestination?.let { d -> app.softfog.tbdm.data.SavedPaths.locate(d, app.softfog.tbdm.storage.SafBackend.primaryRoot.path)?.let { repo.ensureVolumeEndpoint(it.volumeId) } }
-                val failures = ArrayList<String>()
-                var moved = 0
-                if (move) {
-                    ask.moves.forEachIndexed { i, m ->
-                        val file = m.item.path.substringAfterLast('/')
-                        _moveState.value = MoveState(i + 1, ask.moves.size, file, 0, m.from.length())
-                        AppLog.i("Move") { "Move ${m.from.path} -> ${m.to.path} (${m.from.length()} bytes)" }
-                        when (val r = mover.move(m.from, m.to) { done, total -> _moveState.update { it?.copy(done = done, total = total) } }) {
-                            is MoveResult.Failed -> { failures += "$file: ${r.message}"; AppLog.e("Move") { "Move failed: ${r.message}" } }
-                            else -> moved++
-                        }
-                    }
-                }
+                val (moved, failures) = if (move) moveFiles(ask.moves) else 0 to emptyList<String>()
                 _moveState.value = null
                 reconcileJobs(File(destination.value))
                 _messages.send(
