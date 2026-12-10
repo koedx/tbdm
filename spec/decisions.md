@@ -412,6 +412,36 @@ What: Every in-app file move goes through one routine (`LibraryViewModel.moveFil
 Why: User report (2026-12-10): moving completed files into the sorting folders from Transfers left the Library showing the missing warning. Moves updated the file and the destination rules but not the saved record, which is keyed by place, so the Library saw the old place empty. The user expects every view to stay consistent with what the app itself did. The repair heals records already left behind on the user's devices without asking, since the app knows where it put the file.
 Supersedes: nothing; completes D-063 and D-070, whose moves didn't carry saved records.
 
+## D-087 · 2026-12-10
+What: Library row line 3 says what TBxDM is doing with an item in words ("queued: 3 files · 1.1 GiB left · 42%", "saved: 5 files · 1.9 GiB (2 away)", "missing: 1 file"; a file "queued", "paused · 42%", "saved on 32 GB SD card"), each piece wrapping whole.
+Why: User request (2026-12-10): glyphs (↓ ✓ !) can confuse, and with two supporting lines labels fit without truncation.
+Supersedes: the ↓ / ✓ / ! text of line 3 in D-055 and D-063.
+
+## D-088 · 2026-12-10
+What: One glyph per state, one state per glyph, listed in `14-ui-conventions.md` (Glyphs). Completed reads "finished: …" and shows the offline badge; text lines say "missing" instead of "!"; the volumes check says pass/fail; the folder chooser says "(current)". A unit test fails the build if ✓, ↓ or ✗ appears in a UI string.
+Why: User report (2026-12-10): ✓ meant "saved" and "finished" beside the offline badge for saved, which is confusing; the user asked for a guard against it recurring.
+Supersedes: ✓ in Completed (D-059) and in the Library's line 3.
+
+## D-089 · 2026-12-10
+What: Only jobs still to download carry a queue number (1..N, no gaps). Stored order keeps them first; a job that finishes or is skipped gives up its number and the ones below move up; a new job is numbered after the last one still to download; Download again or unskip appends; Undo of a skip restores the number. Older queues are renumbered once.
+Why: User report (2026-12-10): a finished transfer kept its position, so numbers had gaps and new items landed at N+1 of a list that included finished ones.
+Supersedes: "Positions are numbered 1..N" over all jobs (07-queue.md).
+
+## D-090 · 2026-12-10
+What: Completed gets a Sort menu (Finished, Name; reversible) and Folders and Categories filter chips (flat or under torrent and folders; sections Shows, Movies, Audiobooks, Other with sticky, foldable headers and torrent/file/size counts). Default: flat, newest finished first. Choices are kept per profile in the meta table.
+Why: User request (2026-12-10). Filter chips show their on/off state in words (Material 3), unlike a menu; "Folders" says what the view does more plainly than "tree" or "grouped". Sort follows the Library's Google Drive pattern (D-055).
+Supersedes: "newest first" as Completed's only order (D-059).
+
+## D-091 · 2026-12-10
+What: The Library gets a Categories chip with the same sections over torrents. A torrent's category is its stored sorting folder, else detection; "No sorting folder" goes under Other.
+Why: User request (2026-12-10) for the same clustering in the Library. Reusing auto-sorting's categories (D-066) keeps one notion of category across the app.
+Supersedes: nothing.
+
+## D-092 · 2026-12-10
+What: The library refreshes automatically once per app start (process) and after an add or delete made in TBxDM, otherwise only on request. Refresh is shown in the footer (spinner, page, then "+3 new, 1 removed" for 5 s; "offline" when unreachable); the progress bar, its text and the "Library up to date"/offline snackbars go. A rejected key and other failures are still announced.
+Why: User request (2026-12-10): TorBox's library changes only by the user's action, and the bar plus snackbar were too loud for a routine step. Showing it in the footer keeps it visible (never silent) without interrupting.
+Supersedes: the refresh progress bar and snackbar of D-010 and 04-library-cache.md; refresh on every screen creation.
+
 ## D-079 · 2026-12-10
 What: Atomic writes of small files (queue backup, sidecars) fall back to writing the file in place, then removing the temp file, when the storage refuses the rename; the refusal is logged. Plain renames use `Files.move` with ATOMIC_MOVE and REPLACE_EXISTING, whose exception carries the reason that `File.renameTo` hides. The queue backup's error snackbar shows once per session and reason, with the path and a pointer to Diagnostics.
 Why: On the user's Android 11 phone (All files access on, SD writes working), every backup write failed at renaming `.tbdm-queue-<id>.json.tmp` in internal `Download/torbox`, and the snackbar repeated after each queue change (user report, 2026-12-09). The cause is not known yet (UNVERIFIED); the fallback keeps the backup current meanwhile, and the logged reason will show the cause. Writing in place gives up atomicity only in that case, and the backup has two copies (D-071).

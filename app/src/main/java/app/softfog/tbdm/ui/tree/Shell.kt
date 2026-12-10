@@ -53,19 +53,20 @@ fun AppNavBar(current: Dest, transfers: Int, onSelect: (Dest) -> Unit) {
  */
 @Composable
 fun ReorderDialog(vm: LibraryViewModel, item: QueueItemEntity, onDismiss: () -> Unit, onRemove: (() -> Unit)? = null) {
-    val queue by vm.queue.collectAsStateWithLifecycle()
+    // Only jobs still to download are numbered (D-089).
+    val pendingCount = vm.queue.collectAsStateWithLifecycle().value.count { it.job.pending }
     var input by remember(item) { mutableStateOf(item.position.toString()) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("#${item.position} of ${queue.size}") },
+        title = { Text("#${item.position} of ${pendingCount}") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(item.path.substringAfterLast('/'), style = MaterialTheme.typography.bodySmall)
                 TextButton(onClick = { vm.moveJobTo(item, 1); onDismiss() }) { Text("Move to top") }
-                TextButton(onClick = { vm.moveJobTo(item, queue.size); onDismiss() }) { Text("Move to bottom") }
+                TextButton(onClick = { vm.moveJobTo(item, pendingCount); onDismiss() }) { Text("Move to bottom") }
                 OutlinedTextField(
                     value = input, onValueChange = { input = it }, singleLine = true,
-                    label = { Text("Position (1–${queue.size})") },
+                    label = { Text("Position (1–${pendingCount})") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 )
                 onRemove?.let { TextButton(onClick = { it(); onDismiss() }) { Text("Remove from queue…") } }

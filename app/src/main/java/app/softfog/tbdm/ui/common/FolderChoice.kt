@@ -109,7 +109,7 @@ fun VolumeChoices(volumes: List<MountedVolume>, chooser: FolderChooser, current:
         val here = current != null && File(current).path == target
         TextButton(onClick = { chooser.pickVolume(v) }) {
             Text(
-                "${if (here) "✓ " else ""}${v.description} › $TBXDM_ROOT" + (free?.let { " · ${formatBytes(it)} free" } ?: ""),
+                "${v.description} › $TBXDM_ROOT" + (free?.let { " · ${formatBytes(it)} free" } ?: "") + (if (here) " (current)" else ""),
                 maxLines = 1,
             )
         }
