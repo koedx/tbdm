@@ -82,6 +82,7 @@ class MainActivity : ComponentActivity() {
                         val drawer = androidx.compose.material3.rememberDrawerState(androidx.compose.material3.DrawerValue.Closed)
                         val drawerScope = androidx.compose.runtime.rememberCoroutineScope()
                         val remote by graph.sessions.current.collectAsStateWithLifecycle()
+                        val remoteId by graph.sessions.currentId.collectAsStateWithLifecycle()
                         val attached by graph.host.attached.collectAsStateWithLifecycle()
                         var showRemoteAccess by rememberSaveable { mutableStateOf(false) }
                         var addSession by rememberSaveable { mutableStateOf(false) }
@@ -92,7 +93,7 @@ class MainActivity : ComponentActivity() {
                             gesturesEnabled = drawer.isOpen,
                             drawerContent = {
                                 app.softfog.tbdm.ui.remote.SessionsDrawerSheet(
-                                    graph, remote?.peer?.value?.id,
+                                    graph, remoteId,
                                     onLocal = { graph.sessions.openLocal(); showRemoteAccess = false; closeDrawer() },
                                     onOpen = { graph.sessions.open(it); showRemoteAccess = false; closeDrawer() },
                                     onAdd = { addSession = true; closeDrawer() },

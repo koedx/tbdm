@@ -13,18 +13,23 @@ class Sessions(context: Context, private val store: PeerStore) {
     val discovery = Discovery(context.applicationContext)
     private val _current = MutableStateFlow<RemoteClient?>(null)
     val current: StateFlow<RemoteClient?> = _current.asStateFlow()
+    /** The open remote session's peer id (the drawer's highlight), null for this device. */
+    private val _currentId = MutableStateFlow<String?>(null)
+    val currentId: StateFlow<String?> = _currentId.asStateFlow()
 
     fun open(peer: Peer) {
         val now = _current.value
         if (now != null && now.peer.value.id == peer.id) { now.reconnect(); return }
         now?.close()
         _current.value = RemoteClient(peer, store, discovery).also { it.start() }
+        _currentId.value = peer.id
     }
 
     /** Back to this device's own session. */
     fun openLocal() {
         _current.value?.close()
         _current.value = null
+        _currentId.value = null
     }
 
     /** Remembers a host by address and opens it (pairing happens on the first connection). */

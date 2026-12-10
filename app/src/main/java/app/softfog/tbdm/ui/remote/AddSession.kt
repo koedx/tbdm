@@ -24,6 +24,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.softfog.tbdm.AppGraph
 import app.softfog.tbdm.remote.DEFAULT_PORT
 import app.softfog.tbdm.remote.RemoteClient
@@ -43,7 +44,7 @@ fun AddSessionDialog(graph: AppGraph, onDismiss: () -> Unit, onAdded: () -> Unit
     var scanning by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var scanned by remember { mutableStateOf(false) }
     val found = remember { mutableStateListOf<Pair<String, String>>() }
-    val port = graph.peers.port.value
+    val port by graph.peers.port.collectAsStateWithLifecycle()
 
     fun add(address: String, p: Int, name: String? = null) {
         graph.sessions.add(address, p, name)
