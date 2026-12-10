@@ -37,6 +37,13 @@ Spec version 0.3.6 · Revision date 2026-12-09. v0.5.8 (2026-12-08) adds the Sav
 
 - On Android 10, the folder picker opened at an SD card's `Download` (`EXTRA_INITIAL_URI`) starts there and lets the user create and choose `torbox` inside it, so a card can become the default download folder in one step (D-069).
 
+- Android Keystore EC keys work as TLS keys in the platform's `SSLServerSocket` and `SSLSocket` (mutual TLS) on Android 10 and 11 (D-075).
+- On Bluetooth tethering, the phone sharing its connection is the tablet's default gateway, commonly `192.168.44.1`.
+- A socket made through the Bluetooth network's `Network.socketFactory` reaches the phone while SocksDroid's VPN is on; else SocksDroid needs the private ranges bypassed.
+- A `connectedDevice` foreground service with a partial wake lock keeps the phone answering with its screen off (Doze); the battery cost is acceptable.
+- Starting the download service from a request handled while only the hosting service runs is allowed (no restriction on Android 10 and 11; Android 12+ background-start limits UNVERIFIED).
+- The Library refresh, run from the hosting service, behaves as it does from the Library screen.
+
 ## Open questions
 - Real fzf's ranking for the fixture list (`tools/fzf-compare.fish`) not yet captured.
 - Not yet checked on the tablet: downloads (resume after Stop, after killing the app, and after a reboot), the notification and its Stop action, the interrupted-download banner.
