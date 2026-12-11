@@ -8,6 +8,9 @@ starts with its highlights; changes land in Unreleased with the commit that make
 ## [Unreleased]
 
 ### Highlights
+- Downloads use less battery: data is written to storage 1 MiB at a time, and with the screen off the notification and progress update far less often
+- Battery saver: tap the battery icon at the top of Library or Transfers for overnight, set-and-forget downloads; the notification then updates once a minute and says so
+- Diagnostics → Power: each download run records the battery and CPU it used, so runs can be compared
 - The Library and Transfers footers show the build number beside the version, e.g. v0.6.9 (70) · 2026-12-11, so you can tell which install you're on without opening About
 - SoftFog Core 0.7.0 (from 0.5.0): after allowing installs in Android's setting, one tap continues an update; leftover update files are cleaned up at startup
 - Completed has Sort (finished or name, either way round), a Folders view that shows finished files under their torrents and folders, and a Categories view with Shows, Movies, Audiobooks and Other sections you can fold away. The Library has a Categories chip too
@@ -37,6 +40,8 @@ starts with its highlights; changes land in Unreleased with the commit that make
 - Folders show whether they are open or closed with standard › and ⌄ arrows
 
 ### Added
+- Battery saver icon in the Library and Transfers headers (D-096)
+- Diagnostics → Power: battery saver, test switches and a power record for each run (D-095)
 - Completed: Sort menu (Finished, Name; tap again to reverse), Folders and Categories chips; your choice is kept (D-090)
 - Library: Categories chip with Shows, Movies, Audiobooks and Other sections, each with torrent, file and size counts; tap a header to fold it (D-091)
 - Completed rows show the offline badge when the file is saved, like the Library
@@ -65,6 +70,8 @@ starts with its highlights; changes land in Unreleased with the commit that make
 - Delta savings on the update card ("full APK 9.4 MiB · this update ≈ 1.3 MiB (86% less)"), during the download and in the "updated" notification.
 
 ### Changed
+- Downloads write 1 MiB at a time instead of every network read (D-093)
+- With the screen off, the download notification updates every 15 s and the Library updates only the row that is downloading (D-094)
 - Library row stats use words: "queued: 3 files · 1.1 GiB left · 42%", "saved: 5 files · 1.9 GiB", "missing: 1 file"; a file reads "queued", "paused · 42%", "saved on 32 GB SD card" (D-087)
 - Completed reads "finished: Dec 7, 3:12 AM" instead of "✓ Dec 7"; the Storage volumes check says pass or fail; the folder chooser marks the current folder "(current)" (D-088)
 - Only jobs still to download are numbered; a finished or skipped job gives up its number and the ones below move up. Download again or unskip puts a job at the end; Undo of a skip puts it back in its place. Queues from earlier builds are renumbered once (D-089)

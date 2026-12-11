@@ -50,7 +50,11 @@ data class RunState(
  * Completed, files that fail are marked "needs attention" with the reason and are listed at
  * the end; the next run tries them again.
  */
-class DownloadRunner(private val downloader: FileDownloader) {
+class DownloadRunner(
+    private val downloader: FileDownloader,
+    /** Paces the in-app progress by screen state and battery saver (D-094); null = 4 times a second. */
+    private val power: app.softfog.tbdm.power.Power? = null,
+) {
 
     private val _state = MutableStateFlow(RunState())
     val state: StateFlow<RunState> = _state.asStateFlow()
@@ -155,10 +159,12 @@ class DownloadRunner(private val downloader: FileDownloader) {
         return downloader.download(url, target, sidecar, { done, total ->
             session.done = done
             val speed = meter.sample(done)
-            // The UI and notification need a calm 4 updates a second at most, not one per read.
+            // The UI and notification need a calm 4 updates a second at most, not one per read;
+            // fewer with the screen off or in battery saver, where nobody watches (D-094).
             val t = System.nanoTime()
-            if (done >= total || t - lastUi >= UI_INTERVAL_NS) {
+            if (done >= total || t - lastUi >= (power?.uiIntervalNs() ?: UI_INTERVAL_NS)) {
                 lastUi = t
+                power?.counters?.uiUpdates?.incrementAndGet()
                 _state.update {
                     it.copy(
                         done = done, total = total, bytesPerSecond = speed,

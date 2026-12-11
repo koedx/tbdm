@@ -64,6 +64,10 @@ class FileDownloader(
     private val storage: StorageRouter = StorageRouter.plain,
     /** Speed cap in bytes per second, read on every chunk; 0 = none (D-054). */
     private val speedLimit: () -> Long = { 0L },
+    /** Bytes collected in memory per disk write; 0 = write each network read as it comes (D-093). */
+    private val writeChunk: () -> Int = { 0 },
+    /** Counts bytes and disk writes for the run's power record (D-095). */
+    private val counters: app.softfog.tbdm.power.Power.Counters? = null,
 ) {
 
     /**
@@ -132,23 +136,45 @@ class FileDownloader(
                 }
                 backend.open(target).use { out ->
                     out.seek(have)
-                    val buffer = ByteArray(BUFFER)
+                    // Network reads come in pieces of about 8 KiB. Writing each one costs a system
+                    // call, and on Android 11+ a trip through FUSE; collecting 1 MiB first cuts that
+                    // roughly 100 times (D-093). Bytes still in memory are written on every way out
+                    // (pause, lost connection), so the partial file keeps all it received.
+                    val chunkSize = writeChunk()
+                    val batching = chunkSize > 0
+                    val chunk = ByteArray(maxOf(chunkSize, BUFFER))
+                    var filled = 0
+                    fun flush() {
+                        if (filled == 0) return
+                        out.write(chunk, 0, filled)
+                        filled = 0
+                        counters?.writes?.incrementAndGet()
+                    }
                     val input = response.body.byteStream()
                     val limiter = RateLimiter()
                     progress.onProgress(have, expected)
-                    while (true) {
-                        coroutineContext.ensureActive()
-                        val n = input.read(buffer)
-                        if (n < 0) break
-                        if (have + n > expected) return@withContext FileResult.Failed("Server sent more than ${formatBytes(expected)}; stopped")
-                        out.write(buffer, 0, n)
-                        have += n
-                        progress.onProgress(have, expected)
-                        val wait = limiter.waitNanos(n, speedLimit())
-                        if (wait > 0) kotlinx.coroutines.delay(wait / 1_000_000)
+                    try {
+                        while (true) {
+                            coroutineContext.ensureActive()
+                            val n = input.read(chunk, filled, minOf(BUFFER, chunk.size - filled))
+                            if (n < 0) break
+                            if (have + n > expected) return@withContext FileResult.Failed("Server sent more than ${formatBytes(expected)}; stopped")
+                            filled += n
+                            have += n
+                            counters?.bytes?.addAndGet(n.toLong())
+                            if (!batching || filled == chunk.size) flush()
+                            progress.onProgress(have, expected)
+                            val wait = limiter.waitNanos(n, speedLimit())
+                            if (wait > 0) kotlinx.coroutines.delay(wait / 1_000_000)
+                        }
+                        flush()
+                        // Data reaches the disk before the sidecar says the file is complete.
+                        out.sync()
+                    } finally {
+                        // A pause or a lost connection: keep what arrived. A failing write (disk
+                        // full) fails again here and is ignored; the file length says what's on disk.
+                        runCatching { flush() }
                     }
-                    // Data reaches the disk before the sidecar says the file is complete.
-                    out.sync()
                 }
             }
         } catch (e: IOException) {

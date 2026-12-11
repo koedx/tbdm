@@ -23,6 +23,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 /**
@@ -33,6 +34,7 @@ import kotlinx.coroutines.launch
 class HostingService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var wake: PowerManager.WakeLock? = null
+    private var wakeWatch: kotlinx.coroutines.Job? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -50,7 +52,16 @@ class HostingService : Service() {
         if (wake == null) {
             wake = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "tbdm:hosting").apply {
                 setReferenceCounted(false)
-                acquire()
+            }
+        }
+        // Hosting keeps the CPU awake so the phone answers with its screen off. In battery saver it
+        // does so only while a device is attached; an idle host lets the CPU sleep and relies on an
+        // incoming connection waking it (D-096, UNVERIFIED).
+        if (wakeWatch == null) wakeWatch = scope.launch {
+            combine(graph.host.attached, graph.power.saver) { a, saver -> !saver || a.isNotEmpty() }.distinctUntilChanged().collect { hold ->
+                val w = wake ?: return@collect
+                if (hold && !w.isHeld) w.acquire() else if (!hold && w.isHeld) w.release()
+                AppLog.i("Remote") { if (hold) "Hosting holds the CPU awake" else "Battery saver: idle hosting lets the CPU sleep" }
             }
         }
         val host = graph.host

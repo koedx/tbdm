@@ -52,6 +52,12 @@ import java.time.Instant
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DiagnosticsScreen(onBack: () -> Unit) {
+    // Diagnostics → Power (D-095): battery saver, test switches and per-run power records.
+    var showPower by remember { mutableStateOf(false) }
+    if (showPower) {
+        app.softfog.tbdm.ui.power.PowerScreen(onBack = { showPower = false })
+        return
+    }
     BackHandler(onBack = onBack)
     val context = LocalContext.current
     var level by remember { mutableStateOf(AppLog.level) }
@@ -74,7 +80,11 @@ fun DiagnosticsScreen(onBack: () -> Unit) {
     LaunchedEffect(shown.size) { if (shown.isNotEmpty()) listState.scrollToItem(shown.size - 1) }
 
     Scaffold(topBar = {
-        TopAppBar(title = { Text("Diagnostics") }, navigationIcon = { BackAction(onBack) })
+        TopAppBar(
+            title = { Text("Diagnostics") },
+            navigationIcon = { BackAction(onBack) },
+            actions = { androidx.compose.material3.TextButton(onClick = { showPower = true }) { Text("Power") } },
+        )
     }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Log detail (applies at once, kept across restarts)", style = MaterialTheme.typography.labelMedium)

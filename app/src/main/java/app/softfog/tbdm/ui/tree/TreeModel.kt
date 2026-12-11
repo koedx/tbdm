@@ -250,6 +250,36 @@ object TreeBuilder {
         return roots.mapNotNull { walk(it) as Node.Torrent? }
     }
 
+    /** Keys of the nodes from a root down to the file [fileKey], the file's own included; empty if it isn't in [roots]. */
+    fun ancestorKeys(roots: List<Node>, fileKey: String): Set<String> {
+        val path = ArrayList<String>()
+        fun walk(n: Node): Boolean {
+            path += n.key
+            if (n.key == fileKey) return true
+            if (n !is Node.File && n.children.any(::walk)) return true
+            path.removeAt(path.size - 1)
+            return false
+        }
+        return if (roots.any(::walk)) path.toSet() else emptySet()
+    }
+
+    /**
+     * The live bytes of the file downloading now, applied to the rows that show it: the file and
+     * the folders above it (D-094). The rest of the tree isn't rebuilt every second.
+     * [keys] = [ancestorKeys] of the file; [base] = its bytes the rows were built with.
+     */
+    fun withLive(rows: List<TreeRow>, keys: Set<String>, fileKey: String, base: Long, live: Long, size: Long): List<TreeRow> {
+        val delta = live.coerceIn(0, size) - base.coerceIn(0, size)
+        if (delta == 0L || keys.isEmpty()) return rows
+        return rows.map { r ->
+            when {
+                r.node.key !in keys -> r
+                r.node.key == fileKey -> r.copy(queuedDone = r.queuedDone + delta, job = r.job?.copy(bytes = live))
+                else -> r.copy(queuedDone = r.queuedDone + delta)
+            }
+        }
+    }
+
     /** Files below [node] in displayed order: what a folder mark appends to the queue. */
     fun filesUnder(node: Node): List<Node.File> {
         val out = ArrayList<Node.File>()
