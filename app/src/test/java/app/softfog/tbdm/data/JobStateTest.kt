@@ -51,7 +51,7 @@ class JobStateTest {
     }
 
     @Test fun `pending excludes completed and skipped`() {
-        assertEquals(listOf(JobState.Queued, JobState.Downloading, JobState.Paused, JobState.NeedsAttention), JobState.entries.filter { it.pending })
+        assertEquals(listOf(JobState.Queued, JobState.Downloading, JobState.Paused, JobState.Retrying, JobState.NeedsAttention), JobState.entries.filter { it.pending })
         assertEquals(JobState.Queued, JobState.of("nonsense"))
         assertEquals(JobState.NeedsAttention, JobState.of("NeedsAttention"))
     }
