@@ -12,7 +12,6 @@ import app.softfog.tbdm.download.ItemOutcome
 import app.softfog.tbdm.download.RunState
 import app.softfog.tbdm.download.Sidecar
 import app.softfog.tbdm.AppInfo
-import app.softfog.tbdm.BuildConfig
 import app.softfog.tbdm.download.StorageAccess
 import app.softfog.tbdm.download.formatBytes
 import app.softfog.tbdm.log.AppLog
@@ -1405,7 +1404,7 @@ class LibraryViewModel(
         val r = run.value
         val p = runCatching { preflight() }.getOrNull()
         val text = buildString {
-            appendLine("App ${AppInfo.HUD}, build ${BuildConfig.BUILD_RUN}")
+            appendLine("App ${AppInfo.HUD}")
             appendLine("Default destination: ${destination.value}")
             appendLine("Storage access: ${if (StorageAccess.granted(context)) "granted" else "OFF"}")
             appendLine("Run: running=${r.running}, paused=${r.paused}, message=${r.message ?: "-"}")

@@ -281,9 +281,10 @@ fun LibraryScreen(
                     focused?.let { InfoPane(it, vm, destination, rules, watchedKeys) }
                     HorizontalDivider()
                     val list = torrents.orEmpty()
-                    // One footer line: library totals, cache age and the HUD (version + revision date). A refresh
+                    // One footer line: library totals, cache age and the HUD (version, build run, revision date). A refresh
                     // shows here, quietly (D-092): a small spinner and its page while it runs, then for a few
-                    // seconds what changed; "offline" when TorBox couldn't be reached.
+                    // seconds what changed; "offline" when TorBox couldn't be reached. The HUD is never cut:
+                    // the text before it is shortened instead (D-078).
                     val offline by vm.offline.collectAsStateWithLifecycle()
                     val note by vm.refreshNote.collectAsStateWithLifecycle()
                     val running = refresh as? RefreshState.Running
@@ -292,15 +293,25 @@ fun LibraryScreen(
                         note != null -> note!!
                         else -> (if (offline) "offline · " else "") + (refreshedAt?.let { "cache ${LocalTime.dateTimeIso(it)}" } ?: "no cache yet")
                     }
-                    Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            "${list.size} torrents · ${formatBytes(list.sumOf { it.size })}  │  ",
-                            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
-                        )
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         if (running != null) CircularProgressIndicator(Modifier.padding(end = 4.dp).size(10.dp), strokeWidth = 1.5.dp)
                         Text(
-                            "$cache  │  ${AppInfo.HUD}",
-                            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
+                            "${list.size} torrents · ${formatBytes(list.sumOf { it.size })}  │  $cache",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        Text(
+                            "  │  ${AppInfo.HUD}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            softWrap = false,
                         )
                     }
                     AppNavBar(Dest.Library, queue.count { it.job.pending }, onNavigate)
