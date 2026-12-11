@@ -9,6 +9,8 @@ import app.softfog.tbdm.data.ProfileStore
 import app.softfog.tbdm.download.DownloadRunner
 import app.softfog.tbdm.download.FileDownloader
 import app.softfog.tbdm.download.SpeedCap
+import app.softfog.tbdm.download.RetrySettings
+import app.softfog.tbdm.net.NetworkMonitor
 import app.softfog.tbdm.power.Power
 import app.softfog.tbdm.power.PowerMonitor
 import app.softfog.tbdm.storage.SafBackend
@@ -171,10 +173,10 @@ class AppGraph(app: Application) {
     val powerMonitor = PowerMonitor(context, power)
 
     /** Android's view of the connection, from its network callbacks (D-104). */
-    val network = app.softfog.tbdm.net.NetworkMonitor(context)
+    val network = NetworkMonitor(context)
 
     /** Retries per file, longest wait, lazy rounds (D-104). */
-    val retrySettings = app.softfog.tbdm.download.RetrySettings(context)
+    val retrySettings = RetrySettings(context)
 
     val downloads = DownloadRunner(
         FileDownloader(http, storage, speedLimit = { speedCap.limit.value }, writeChunk = power::writeChunk, counters = power.counters),

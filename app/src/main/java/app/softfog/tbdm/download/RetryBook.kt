@@ -12,13 +12,7 @@ class RetryBook(private val policy: () -> RetryPolicy, private val now: () -> Lo
         var nextTry: Long,
         /** Skipped for a network reason: other files working is a sign it may work too. */
         val network: Boolean,
-        /** Retry now: every skipped file may go again. */
-    fun releaseAll() { val t = now(); entries.values.forEach { it.nextTry = minOf(it.nextTry, t) } }
-
-    /** While the run holds, a skipped file that still fails goes back to its timer without using a round. */
-    fun defer(key: Pair<Long, Long>) { entries[key]?.let { it.nextTry = now() + policy().lazyWaitMillis(it.round) } }
-
-    /** The skipped file failed straight away while others worked: only its timer brings it back. */
+        /** The skipped file failed straight away while others worked: only its timer brings it back. */
         var fileProblem: Boolean = false,
         /** The current try came from a sign of recovery rather than the timer. */
         var recoveryTry: Boolean = false,
