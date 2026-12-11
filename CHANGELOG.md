@@ -8,6 +8,8 @@ starts with its highlights; changes land in Unreleased with the commit that make
 ## [Unreleased]
 
 ### Highlights
+- The Library and Transfers footers show the build number beside the version, e.g. v0.6.9 (70) · 2026-12-11, so you can tell which install you're on without opening About
+- SoftFog Core 0.7.0 (from 0.5.0): after allowing installs in Android's setting, one tap continues an update; leftover update files are cleaned up at startup
 - Completed has Sort (finished or name, either way round), a Folders view that shows finished files under their torrents and folders, and a Categories view with Shows, Movies, Audiobooks and Other sections you can fold away. The Library has a Categories chip too
 - Queue numbers now belong to files still to download: when #3 finishes, #4 and #5 become #3 and #4, and the next file you add is #5
 - Library rows say "queued:", "saved:" and "missing:" in words instead of ↓ ✓ !, and each state has exactly one icon everywhere
