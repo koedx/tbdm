@@ -163,7 +163,7 @@ private fun StorageStep(vm: OnboardingViewModel, onDone: () -> Unit) {
         style = MaterialTheme.typography.bodyMedium,
     )
     if (granted) {
-        Text("✓ Storage access granted", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleSmall)
+        Text("Storage access granted", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleSmall)
     } else {
         Button(
             onClick = {

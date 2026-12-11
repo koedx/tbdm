@@ -296,7 +296,7 @@ private fun TorrentLine(name: String, files: Int, bytes: Long, missing: Int, ope
         Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
             Text(name, style = MaterialTheme.typography.titleSmall)
             Text(
-                "$files files · ${formatBytes(bytes)}" + if (missing > 0) " · ! $missing missing" else "",
+                "$files files · ${formatBytes(bytes)}" + if (missing > 0) " · missing: $missing" else "",
                 style = MaterialTheme.typography.bodySmall,
                 color = if (missing > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
             )

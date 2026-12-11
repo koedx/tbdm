@@ -12,8 +12,8 @@
 
 ## On launch
 - The tree is drawn from the cache immediately; launch never waits for the network.
-- If online, a refresh starts in the background. A thin progress bar under the top app bar shows "Refreshing library…".
-- When the refresh ends, the bar disappears. A snackbar says what changed ("3 new torrents, 1 removed") or "Library up to date". If the refresh fails, the snackbar says why ("Offline, showing cache from 2026-11-27T05:10Z").
+- The library changes only through the user (D-092), so it refreshes automatically once per app start (the app's process starting; a screen created again in the same process uses the cache), and after the user adds or deletes a torrent in TBxDM. A launch refresh that failed is tried again the next time the screen opens. Torrents added elsewhere (TorBox's website, another device) appear after a manual refresh.
+- A refresh is quiet (D-092): the Refresh icon becomes a small spinner, and the footer's `cache <time>` reads `refreshing… page 2` beside a tiny spinner. Afterwards the footer shows the new time, first `+3 new, 1 removed` for about 5 seconds when torrents came or went. Offline, the footer reads `offline · cache <time>` with no message. A rejected key (banner) and other failures (snackbar with the reason) are still announced.
 - A manual refresh action (pull to refresh, plus a toolbar button) forces `bypass_cache`.
 
 ## Refresh rules

@@ -178,7 +178,7 @@ fun AddTorrentSheet(c: TorrentsController) {
                     Column(Modifier.fillMaxWidth()) {
                         Text(o.label, style = MaterialTheme.typography.bodyMedium, maxLines = 2)
                         Text(
-                            (if (o.ok) "✓ " else "! ") + o.message,
+                            (if (o.ok) "" else "Not added: ") + o.message,
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = if (o.ok) FontWeight.Normal else FontWeight.Medium,
                             color = if (o.ok) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,

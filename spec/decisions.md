@@ -377,10 +377,70 @@ What: A Material 3 modal navigation drawer (☰ at the top left of the main view
 Why: User request (2026-12-09) for a Termux-style sessions drawer; ☰ because the back gesture takes the screen edge. A strip naming the host keeps it clear whose queue is being changed (never silent). A separate screen keeps the remote views to what the protocol carries in this build.
 Supersedes: nothing.
 
+## D-080 · 2026-12-10
+What: One queue for all TorBox accounts: each job records its profile, order is one global list, downloads stay one at a time. The account field at Library's top left becomes the account switcher (tap for a menu, no long press); switching changes the library, the account Add torrent and Delete use, and the header's account stats, while Transfers, History and Saved show every account, and is allowed during a download. Each account has a monogram avatar (letter and colour, changeable) shown on Transfers and History rows, with account filter chips, only while the queue mixes accounts.
+Why: User request (2026-12-09) for a unified queue across accounts with the account visible on each item, and approval of the design doc's recommendations (2026-12-10, "all dd recs lgtm"). A tap menu is Material's account-switcher pattern (Gmail, Drive); long press is hidden on Android. Avatars mark the exception, as destination badges do (D-070).
+Supersedes: each profile having its own queue (03, 07); the profile dropdown in the top app bar; blocking profile switches while a download runs.
+
+## D-081 · 2026-12-10
+What: Paired devices have one of three roles, chosen by the host: Owner (everything), Guest (adds from its own accounts, controls its own jobs, sees others' jobs only as size, progress and who added them, never the host's accounts or library) and Viewer (read only). Job details show to the device that added them and to Owners, except private jobs.
+Why: Approval of the design doc (2026-12-10, "all dd recs lgtm"); a roommate attaching to the phone must not browse the owner's TorBox library.
+Supersedes: D-075's "every paired device is an Owner" (still true until roles are built).
+
+## D-082 · 2026-12-10
+What: Private jobs (`19-private-jobs.md`): a Guest or Owner can queue from its own account onto the host as an opaque job. By default it sends only download links it resolves itself (the key never leaves the device; a job without a fresh link waits for that device and the run moves on); optionally it lends its key for a batch, kept Keystore-protected on the host, never in its accounts, wiped when the batch ends. The host writes each file as a chunked, resumable age-encrypted blob named `Private/<name>/<name>-<UTC date>-<random>.tbx`; the adding device's TBxDM finds and unpacks blobs into its own TBxDM root, sorted.
+Why: User request (2026-12-09) for privacy between people sharing an SD card, with transient credentials; approval of the design doc's recommendations (2026-12-10). A TorBox key gives full account control, so not sending it at all is the safe default; age is a small audited standard the user can also open with Termux's `age`.
+Supersedes: nothing.
+
+## D-083 · 2026-12-10
+What: The private-bundle key is per person, Keystore-wrapped, and exportable as a passphrase-protected age identity for import on the person's other devices.
+Why: Approval of the design doc (2026-12-10): a key locked to one device would make every blob unreadable if that device were lost or reset.
+Supersedes: nothing.
+
+## D-084 · 2026-12-10
+What: Build order after sessions: the unified queue with the account switcher and markers; then Guest and Viewer roles with private jobs; then polish (outbox for adds made while detached, pulling private blobs over the session, remote History and Saved).
+Why: Approval of the design doc's order (2026-12-10); accounts work is useful on its own and private jobs depend on per-job accounts and roles.
+Supersedes: nothing.
+
+## D-085 · 2026-12-10
+What: Pairing adds a commitment step: the host commits to a fresh random nonce (sends its hash), the attaching device sends its own fresh nonce, the host reveals; the 6-digit code covers both fingerprints and both nonces. Protocol 2; a 0.6.0 device can't pair until updated (paired ones still attach).
+Why: User choice (2026-12-10, "Fix it now"). In 0.6.0 the code depended only on the two fixed fingerprints, so an attacker who knew both could generate keys offline (about a million tries, seconds on a laptop) until the two screens' codes matched. Committing before seeing the other side's nonce removes that search, as in Bluetooth's numeric comparison and ZRTP.
+Supersedes: D-075's code derived from the fingerprints alone.
+
 ## D-086 · 2026-12-10
 What: Every in-app file move goes through one routine (`LibraryViewModel.moveFiles`) that moves the file, a partial file's sidecar and a finished file's saved record together; the record follows even when the move is cancelled right after the copy. The inference scan also repairs records left behind: when a file is complete at the place TBxDM resolves for it, no record points there and one of its records is missing, that record moves there. Pure helpers `SavedPaths.recordAt`, `followMove` and `stale` are covered by `SavedTest`.
 Why: User report (2026-12-10): moving completed files into the sorting folders from Transfers left the Library showing the missing warning. Moves updated the file and the destination rules but not the saved record, which is keyed by place, so the Library saw the old place empty. The user expects every view to stay consistent with what the app itself did. The repair heals records already left behind on the user's devices without asking, since the app knows where it put the file.
 Supersedes: nothing; completes D-063 and D-070, whose moves didn't carry saved records.
+
+## D-087 · 2026-12-10
+What: Library row line 3 says what TBxDM is doing with an item in words ("queued: 3 files · 1.1 GiB left · 42%", "saved: 5 files · 1.9 GiB (2 away)", "missing: 1 file"; a file "queued", "paused · 42%", "saved on 32 GB SD card"), each piece wrapping whole.
+Why: User request (2026-12-10): glyphs (↓ ✓ !) can confuse, and with two supporting lines labels fit without truncation.
+Supersedes: the ↓ / ✓ / ! text of line 3 in D-055 and D-063.
+
+## D-088 · 2026-12-10
+What: One glyph per state, one state per glyph, listed in `14-ui-conventions.md` (Glyphs). Completed reads "finished: …" and shows the offline badge; text lines say "missing" instead of "!"; the volumes check says pass/fail; the folder chooser says "(current)". A unit test fails the build if ✓, ↓ or ✗ appears in a UI string.
+Why: User report (2026-12-10): ✓ meant "saved" and "finished" beside the offline badge for saved, which is confusing; the user asked for a guard against it recurring.
+Supersedes: ✓ in Completed (D-059) and in the Library's line 3.
+
+## D-089 · 2026-12-10
+What: Only jobs still to download carry a queue number (1..N, no gaps). Stored order keeps them first; a job that finishes or is skipped gives up its number and the ones below move up; a new job is numbered after the last one still to download; Download again or unskip appends; Undo of a skip restores the number. Older queues are renumbered once.
+Why: User report (2026-12-10): a finished transfer kept its position, so numbers had gaps and new items landed at N+1 of a list that included finished ones.
+Supersedes: "Positions are numbered 1..N" over all jobs (07-queue.md).
+
+## D-090 · 2026-12-10
+What: Completed gets a Sort menu (Finished, Name; reversible) and Folders and Categories filter chips (flat or under torrent and folders; sections Shows, Movies, Audiobooks, Other with sticky, foldable headers and torrent/file/size counts). Default: flat, newest finished first. Choices are kept per profile in the meta table.
+Why: User request (2026-12-10). Filter chips show their on/off state in words (Material 3), unlike a menu; "Folders" says what the view does more plainly than "tree" or "grouped". Sort follows the Library's Google Drive pattern (D-055).
+Supersedes: "newest first" as Completed's only order (D-059).
+
+## D-091 · 2026-12-10
+What: The Library gets a Categories chip with the same sections over torrents. A torrent's category is its stored sorting folder, else detection; "No sorting folder" goes under Other.
+Why: User request (2026-12-10) for the same clustering in the Library. Reusing auto-sorting's categories (D-066) keeps one notion of category across the app.
+Supersedes: nothing.
+
+## D-092 · 2026-12-10
+What: The library refreshes automatically once per app start (process) and after an add or delete made in TBxDM, otherwise only on request. Refresh is shown in the footer (spinner, page, then "+3 new, 1 removed" for 5 s; "offline" when unreachable); the progress bar, its text and the "Library up to date"/offline snackbars go. A rejected key and other failures are still announced.
+Why: User request (2026-12-10): TorBox's library changes only by the user's action, and the bar plus snackbar were too loud for a routine step. Showing it in the footer keeps it visible (never silent) without interrupting.
+Supersedes: the refresh progress bar and snackbar of D-010 and 04-library-cache.md; refresh on every screen creation.
 
 ## D-097 · 2026-12-10
 What: Adding and removing torrents (spec 10-torrent-management.md). **+ Add torrent** is an extended FAB on Library's TorBox tab that opens a modal bottom sheet taking magnets and info hashes (hex or base32, any mix, one per line), a `.torrent` file from the system picker, an optional name for a single item and seeding (Auto/Yes/No); items are added one by one with i/N and a result each, and what failed stays in the sheet. Magnet links, `.torrent` files and shares from other apps open the same sheet (activity `singleTask`). Remove from TorBox (info panel chip, or the selection bar for whole torrents) asks in a dialog with **Keep a copy in Archive** ticked by default: ticked, the button is **Archive and remove**; unticked, **Remove permanently** with "This can't be undone". A torrent downloading now can't be removed until paused. Queued jobs not finished leave the queue; finished ones stay in Completed. No up-front online check: offline, TorBox's failure is shown.
@@ -398,6 +458,6 @@ Why: The user wants a JSON file with each removed torrent's details so it can be
 Supersedes: nothing.
 
 ## D-100 · 2026-12-10
-What: Library gets a Material primary tab row: **TorBox** and **Archive (N)**. Archive rows mirror torrent rows (name; files and size; `added: … · archived: …`; "hash only" when no magnet or file was saved), expand to a read-only file list, sort by Archived (default, newest first), First added, Name or Size (reversible), and follow the Library filter. Restore uses Material's `unarchive` icon and asks first, then runs the add flow with the saved `.torrent`, saved magnet, or a magnet built from the hash; on success the entry leaves the Archive with its first-added date kept; on failure it stays with the reason. An archived torrent that reappears in the library by any route leaves the Archive. Delete from Archive asks first and offers Undo. Rule: one glyph, one meaning (14-ui-conventions.md).
+What: Library gets a Material primary tab row: **TorBox** and **Archive (N)**. Archive rows mirror torrent rows (name; files and size; `added: … · archived: …`; "hash only" when no magnet or file was saved), expand to a read-only file list, sort by Archived (default, newest first), First added, Name or Size (reversible), and follow the Library filter. Restore uses Material's `unarchive` icon and asks first, then runs the add flow with the saved `.torrent`, saved magnet, or a magnet built from the hash; on success the entry leaves the Archive with its first-added date kept; on failure it stays with the reason. An archived torrent that reappears in the library by any route leaves the Archive. Delete from Archive asks first and offers Undo. The new action glyphs (+, `unarchive`, `delete`) are listed in 14-ui-conventions.md's Glyphs section (D-088).
 Why: User request for an archive view mirroring the library, and approval of `unarchive` instead of ⊕ (⊕ already means Add to queue; the user asked that glyphs never mean two things).
 Supersedes: nothing.

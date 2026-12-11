@@ -45,6 +45,9 @@ Spec version 0.3.6 · Revision date 2026-12-09. v0.5.8 (2026-12-08) adds the Sav
 - A `connectedDevice` foreground service with a partial wake lock keeps the phone answering with its screen off (Doze); the battery cost is acceptable.
 - Starting the download service from a request handled while only the hosting service runs is allowed (no restriction on Android 10 and 11; Android 12+ background-start limits UNVERIFIED).
 - The Library refresh, run from the hosting service, behaves as it does from the Library screen.
+- A Java or Kotlin age library works on API 29 and armeabi-v7a, with chunk-level resume (else Tink streaming AEAD, `19-private-jobs.md`).
+- TorBox offers no read-only or scoped API keys.
+- Bluetooth tethering between the phone and the tablet carries about 1 to 2 Mbit/s.
 
 ## Confirmed
 - 2026-12-10, by the user: on Bluetooth tethering the phone sharing its connection is the tablet's gateway at `192.168.44.1`.

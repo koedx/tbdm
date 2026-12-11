@@ -11,5 +11,18 @@ Standard Material 3 patterns ("bspp": best practice, standard patterns) for icon
 - Verbs that change data (Add to queue, Remove from queue) are labelled buttons, not icons alone.
 - Search and filter fields: search icon at the start; clear (×) and help (ⓘ) at the end.
 - Short help, option lists and forms (Add torrent) open in a bottom sheet; questions that need an answer open a dialog. A screen's main creating action is an extended floating action button at the bottom right (Library: + Add torrent).
-- One glyph, one meaning (D-100): a glyph used for one action or state is never reused for another (⊕ is Add to queue, so Restore uses `unarchive`), and one state never shows two different glyphs.
 - Times shown are in the device's time zone and locale (D-045).
+
+## Glyphs (D-088)
+A state has exactly one glyph and a glyph means exactly one state, on every screen. A new glyph is added to this table first. Text glyphs that once doubled for states (✓, ↓, ✗) are kept out of UI strings by a unit test (`GlyphRuleTest`); progress and states without a glyph are said in words ("queued", "finished: Dec 7", "pass").
+
+| State | Glyph | Where |
+|---|---|---|
+| Saved (offline copy, every file) | `offline_pin`, filled, tertiary | Library, Completed, Saved |
+| Partly saved | `offline_pin`, outlined, small | Library |
+| Saved, not on this device now | small `cloud_off` on the badge | Library, Completed, Saved |
+| Missing | `error` (!), error colour | Library, Completed, Saved |
+| Watched / partly watched | `visibility` / outlined | Library |
+| Queued, finished, paused, skipped | none: words | everywhere |
+
+Actions are not states: ⊕/⊖ (add to and remove from the queue), the filter chip's check, sort arrows, + (Add torrent), `unarchive` (Restore from the Archive, D-100; never ⊕, which is Add to queue), `delete` (the Remove from TorBox dialog's icon).
