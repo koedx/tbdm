@@ -169,6 +169,8 @@ class LibraryViewModel(
     private val volumes: () -> List<app.softfog.tbdm.storage.MountedVolume> = { emptyList() },
     /** Stores a new default download folder (D-069). */
     private val setDefault: suspend (String) -> Unit = {},
+    /** Android's view of the connection (D-104): a refresh that failed offline runs again when it's back. */
+    private val network: app.softfog.tbdm.net.NetworkMonitor? = null,
 ) : ViewModel() {
 
     private val mover = FileMover(storage)
@@ -1130,7 +1132,22 @@ class LibraryViewModel(
     init {
         if (LaunchRefresh.claim(repo.profileId)) refresh(bypassCache = false, launch = true)
         viewModelScope.launch { repo.normalizeQueue() }
+        // Suspend and resume (D-104): a refresh that failed for lack of network runs by itself once
+        // Android reports the connection is back. No polling: the monitor follows Android's callbacks.
+        network?.let { n ->
+            viewModelScope.launch {
+                n.status.collect { s ->
+                    if (s == app.softfog.tbdm.net.NetworkMonitor.Status.Online && _offline.value) {
+                        AppLog.i("Library") { "Back online: refreshing the library that couldn't refresh offline" }
+                        if (LaunchRefresh.claim(repo.profileId)) refresh(bypassCache = false, launch = true) else refresh(bypassCache = false)
+                    }
+                }
+            }
+        }
     }
+
+    /** Retry now (D-104): ends the run's current wait. */
+    fun retryNow() = downloads.retryNow()
 
     /**
      * Interrupted downloads (spec 08-downloads.md, Interrupted-download scan): `*.tbdm`

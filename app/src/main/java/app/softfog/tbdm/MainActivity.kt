@@ -69,6 +69,7 @@ class MainActivity : ComponentActivity() {
                                     pauseRun = { DownloadService.pause(applicationContext) },
                                     volumes = { app.softfog.tbdm.storage.Volumes.mounted(applicationContext) },
                                     setDefault = { graph.profiles.setDestination(it) },
+                                    network = graph.network,
                                 )
                             }
                         })

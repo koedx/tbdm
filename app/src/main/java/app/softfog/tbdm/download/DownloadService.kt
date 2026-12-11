@@ -39,11 +39,16 @@ class DownloadService : Service() {
     private var watcher: Job? = null
     private var lastScreen: Boolean? = null
     private var lastSaver: Boolean? = null
+    private var lastWaiting: Waiting? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         AppLog.i("Service") { "onStartCommand action=${intent?.action ?: "start"} runActive=${run?.isActive == true}" }
+        if (intent?.action == ACTION_RETRY_NOW) {
+            (application as TbdmApp).graph.downloads.retryNow()
+            return START_NOT_STICKY
+        }
         if (intent?.action == ACTION_PAUSE) {
             // A pause by the user (button, notification) is respected: it cancels any resume an
             // update had planned. Only the update's own pause resumes by itself (D-061).
@@ -65,8 +70,9 @@ class DownloadService : Service() {
             // screen coming on, or the saver changing, redraws at once.
             combine(graph.downloads.state, power.interactive, power.saver) { s, on, saver -> Triple(s, on, saver) }.collect { (s, on, saver) ->
                 val t = System.currentTimeMillis()
-                val changed = on != lastScreen || saver != lastSaver
-                lastScreen = on; lastSaver = saver
+                // A wait starting or ending shows at once (D-104).
+                val changed = on != lastScreen || saver != lastSaver || s.waiting != lastWaiting
+                lastScreen = on; lastSaver = saver; lastWaiting = s.waiting
                 if (changed || t - last >= power.notificationIntervalMs() || !s.running) {
                     last = t
                     power.counters.notifications.incrementAndGet()
@@ -77,7 +83,17 @@ class DownloadService : Service() {
         // The CPU may sleep with the screen off even with a foreground service; hold it awake
         // only while files are moving.
         val wake = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "tbdm:download")
+        wake.setReferenceCounted(false)
         wake.acquire(WAKE_TIMEOUT_MS)
+        // Long waits (offline, skipped files, a hold) let the CPU sleep; Android's network callback
+        // and the wait's timer wake the run again, and the lock is taken back (D-104).
+        val wakeWatch = scope.launch {
+            graph.downloads.state.collect { s ->
+                val sleep = s.waiting?.long == true
+                if (sleep && wake.isHeld) { wake.release(); AppLog.i("Service") { "Waiting (${s.waiting?.kind}): wake lock released" } }
+                else if (!sleep && s.running && !wake.isHeld) { wake.acquire(WAKE_TIMEOUT_MS); AppLog.i("Service") { "Wake lock taken again" } }
+            }
+        }
         // The run's power record (D-095): battery, CPU and screen time, with the mode it ran in.
         graph.powerMonitor.begin(scope, hosting = graph.peers.hosting.value)
         run = scope.launch {
@@ -95,6 +111,7 @@ class DownloadService : Service() {
             } finally {
                 AppLog.i("Service") { "Run ended: ${graph.downloads.state.value.message}" }
                 graph.powerMonitor.end(graph.downloads.state.value.finished)
+                wakeWatch.cancel()
                 if (wake.isHeld) wake.release()
                 watcher?.cancel()
                 // Paused: keep the same notification (detach it from the service) and switch it to
@@ -135,6 +152,21 @@ class DownloadService : Service() {
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
             .setContentIntent(open)
             .addAction(0, "Pause", pause)
+        // A wait is never silent (D-104): the notification says what the run waits for, and offers Retry now.
+        s?.waiting?.let { w ->
+            val retryNow = PendingIntent.getService(this, 3, Intent(this, DownloadService::class.java).setAction(ACTION_RETRY_NOW), PendingIntent.FLAG_IMMUTABLE)
+            val title = when (w.kind) {
+                Waiting.Kind.Offline -> "Waiting for a connection"
+                Waiting.Kind.Retry -> "Retrying" + (s.current?.let { " · file ${s.index}/${s.count}" } ?: "")
+                Waiting.Kind.Hold -> "Connection trouble · waiting"
+                Waiting.Kind.Lazy -> "Waiting to retry skipped files"
+            }
+            val until = w.untilEpochMillis?.takeIf { w.kind != Waiting.Kind.Retry }?.let { " (at " + java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(it)) + ")" } ?: ""
+            b.setContentTitle(title).setContentText(w.text + until).setStyle(NotificationCompat.BigTextStyle().bigText(w.text + until))
+            if (s.current != null && w.kind == Waiting.Kind.Retry) b.setProgress(1000, (s.fraction * 1000).toInt(), false)
+            if (w.kind != Waiting.Kind.Offline) b.addAction(0, "Retry now", retryNow)
+            return b.build()
+        }
         if (s?.current == null) return b.setContentTitle("TBxDM").setContentText(s?.message ?: "Starting downloads").setProgress(0, 0, true).build()
         val name = s.current.path.substringAfterLast('/')
         // Never silent: in battery saver the notification says so, and how often it updates (D-096).
@@ -192,6 +224,7 @@ class DownloadService : Service() {
         private const val NOTIFICATION_ID = 1
         private const val SUMMARY_ID = 2
         private const val ACTION_PAUSE = "app.softfog.tbdm.PAUSE"
+        private const val ACTION_RETRY_NOW = "app.softfog.tbdm.RETRY_NOW"
         private const val EXTRA_FOR_UPDATE = "for_update"
         /** Upper bound in case a run never ends; a run releases it as soon as it stops. */
         private const val WAKE_TIMEOUT_MS = 12 * 60 * 60 * 1000L

@@ -13,6 +13,17 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import app.softfog.tbdm.net.NetworkMonitor
 import app.softfog.tbdm.log.AppLog
 import java.io.File
 import java.time.Instant
@@ -39,8 +50,18 @@ data class RunState(
     val message: String? = null,
     /** The run was paused (by the user or Android); the queue and partial file wait for Resume. */
     val paused: Boolean = false,
+    /** What the run waits for, if anything: a retry, a connection, skipped files (D-104). */
+    val waiting: Waiting? = null,
 ) {
     val fraction: Float get() = if (total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else 0f
+}
+
+/** A wait the run is in, with the sentence the strip and notification show (never silent). */
+data class Waiting(val kind: Kind, /** Wall-clock end of the wait, for local-time display; null = until something happens. */ val untilEpochMillis: Long?, val text: String) {
+    enum class Kind { Retry, Offline, Hold, Lazy }
+
+    /** Long waits let the CPU sleep: the wake lock is released and taken again when the wait ends. */
+    val long: Boolean get() = kind == Kind.Offline || kind == Kind.Lazy || kind == Kind.Hold
 }
 
 /**
@@ -54,6 +75,10 @@ class DownloadRunner(
     private val downloader: FileDownloader,
     /** Paces the in-app progress by screen state and battery saver (D-094); null = 4 times a second. */
     private val power: app.softfog.tbdm.power.Power? = null,
+    /** Android's view of the connection (D-104); null = always online (tests). */
+    private val net: NetworkMonitor? = null,
+    /** The retry settings, read when needed so changes apply at once (D-104). */
+    private val retry: () -> RetryPolicy = { RetryPolicy() },
 ) {
 
     private val _state = MutableStateFlow(RunState())
@@ -64,57 +89,176 @@ class DownloadRunner(
 
     @Synchronized fun restartFromZero(torrentId: Long, fileId: Long) { restart += torrentId to fileId }
 
+    /** Asks a wait (a retry, a hold, the wait for skipped files) to end now. */
+    private val retryNowSignal = MutableStateFlow(0)
+
+    /** Retry now (D-104): ends the current wait at once, and skipped files may go again. */
+    fun retryNow() {
+        AppLog.i("Run") { "Retry now" }
+        retryNowSignal.update { it + 1 }
+    }
+
+    private fun mono() = System.nanoTime() / 1_000_000
+
     /**
      * [defaultFolder] gives the default download folder; it and the destination rules (D-034) are read
      * before each file, so changes apply from the next one (D-069).
+     *
+     * Retry (D-104, spec 08-downloads.md): a temporary failure retries in place with capped
+     * exponential backoff; when the retries run out the file is skipped for now (Retrying) and the
+     * run goes on. It goes back to a skipped file, pausing the current one, as soon as there is a
+     * sign the cause is fixed (another file made progress, the network changed) or its lazy timer
+     * runs out. Nothing is spent while Android reports no connection, and when two files in a row
+     * lose the connection the run holds where it is instead of skipping down the queue. Everything
+     * here runs on one thread (the service's main dispatcher), so the book needs no locks.
      */
     suspend fun run(repo: LibraryRepository, defaultFolder: suspend () -> File) {
-        val attempted = HashSet<Pair<Long, Long>>()
+        // Finished, or failed for good, in this run: not tried again until the next Start.
+        val finishedOrFailed = HashSet<Pair<Long, Long>>()
+        val numbered = LinkedHashSet<Pair<Long, Long>>()
+        val book = RetryBook({ retry() }, ::mono)
+        var holding = false
+        var holds = 0
         var curTarget: File? = null
         _state.value = RunState(running = true, message = "Starting")
         val pendingAtStart = repo.queueNow().count { it.job.pending }
-        AppLog.i("Run") { "Run begins: $pendingAtStart pending job(s)" }
+        AppLog.i("Run") { "Run begins: $pendingAtStart pending job(s); ${retry()}" }
         try {
-            while (true) {
-                val queue = repo.queueNow().filter { it.job.pending }
-                val item = queue.firstOrNull { (it.torrentId to it.fileId) !in attempted } ?: break
-                val key = item.torrentId to item.fileId
-                attempted += key
-                val index = attempted.size
-                val count = index + queue.count { (it.torrentId to it.fileId) !in attempted }
-                val destination = defaultFolder()
-                // The torrent's sorting folder is decided for good before its first file (D-066).
-                runCatching { repo.freezeCategory(item.torrentId, destination.path) }.onFailure { e -> AppLog.e("Run", e) { "Couldn't store the torrent's category" } }
-                val where = repo.resolver(destination.path)(item).destination
-                val target = File(where, item.path)
-                curTarget = target
-                repo.setJob(item.torrentId, item.fileId, JobState.Downloading, bytes = target.length())
-                _state.update { it.copy(index = index, count = count, current = item, done = 0, total = item.size, bytesPerSecond = 0, etaSeconds = null, message = "Resolving link for file $index/$count") }
-
-                AppLog.i("Run") { "File $index/$count: ${item.path} -> ${target.path} (${item.size} bytes, on disk ${target.length()})" }
-                lastSession = null
-                val result = runOne(repo, File(where), item, restart = synchronized(this) { restart.remove(key) })
-                AppLog.i("Run") { "File $index/$count result: ${result::class.simpleName} ${result.message}" }
-                if (result is FileResult.Done || result is FileResult.AlreadyComplete) {
-                    repo.setJob(item.torrentId, item.fileId, JobState.Completed, bytes = item.size)
-                    // The finished copy is saved on the endpoint of its volume (D-063).
-                    runCatching {
-                        repo.recordSaved(item.torrentId, item.fileId, item.path, item.size, target, if (result is FileResult.Done) "download" else "found")
-                    }.onFailure { e -> AppLog.e("Run", e) { "Couldn't record the saved copy" } }
-                    // Downloads (not files found already complete) go into the journal (D-059).
-                    if (result is FileResult.Done) lastSession?.let { s ->
-                        runCatching { repo.addJournal(s.entry(item, where)) }.onFailure { e -> AppLog.e("Run", e) { "Couldn't write the journal entry" } }
+            coroutineScope {
+                // A network that comes back or changes is a sign skipped files may work (no polling: Android calls back).
+                val netWatch = net?.let { n -> launch { n.changes.drop(1).collect { if (n.online && book.recover(progress = false)) AppLog.i("Run") { "Network changed: skipped files may go again" } } } }
+                while (true) {
+                    val queue = repo.queueNow().filter { it.job.pending }
+                    val open = queue.filter { (it.torrentId to it.fileId) !in finishedOrFailed }
+                    if (open.isEmpty()) break
+                    val item = open.firstOrNull { book.eligible(it.torrentId to it.fileId) }
+                    if (item == null) {
+                        // Only skipped files are left: wait for the first timer, a sign of recovery or Retry now.
+                        val until = open.mapNotNull { book[it.torrentId to it.fileId]?.nextTry }.minOrNull() ?: mono()
+                        val ms = (until - mono()).coerceAtLeast(0)
+                        val n = open.size
+                        AppLog.i("Run") { "Only skipped files left ($n); waiting up to ${ms / 1000} s" }
+                        val why = waitFor(ms, Waiting(Waiting.Kind.Lazy, System.currentTimeMillis() + ms, "$n skipped file(s) wait to retry. Next try in ${formatDuration(ms / 1000)}, or sooner when the connection changes."))
+                        if (why == Wake.RetryNow) book.releaseAll()
+                        continue
                     }
-                    _state.update { it.copy(finished = it.finished + 1, message = "${item.path.substringAfterLast('/')}: ${result.message}") }
-                } else {
-                    repo.setJob(item.torrentId, item.fileId, JobState.NeedsAttention, result.message, target.length())
-                    _state.update { it.copy(problems = it.problems + ItemOutcome(item.torrentId, item.fileId, item.path, result), message = "${item.path.substringAfterLast('/')}: ${result.message}") }
-                    // Out of space: later files would fail the same way (spec 08-downloads.md, Preflight).
-                    if (result is FileResult.NoSpace) break
+                    val key = item.torrentId to item.fileId
+                    numbered += key
+                    val index = numbered.indexOf(key) + 1
+                    val count = numbered.size + open.count { (it.torrentId to it.fileId) !in numbered }
+                    val destination = defaultFolder()
+                    // The torrent's sorting folder is decided for good before its first file (D-066).
+                    runCatching { repo.freezeCategory(item.torrentId, destination.path) }.onFailure { e -> AppLog.e("Run", e) { "Couldn't store the torrent's category" } }
+                    val where = repo.resolver(destination.path)(item).destination
+                    val target = File(where, item.path)
+                    curTarget = target
+                    val ahead = queue.takeWhile { it !== item }.map { it.torrentId to it.fileId }.toSet()
+                    val entry = book[key]
+                    val recoveryTry = entry?.recoveryTry == true
+                    entry?.recoveryTry = false
+                    _state.update { it.copy(index = index, count = count, current = item, done = 0, total = item.size, bytesPerSecond = 0, etaSeconds = null, waiting = null, message = "Resolving link for file $index/$count") }
+                    AppLog.i("Run") { "File $index/$count: ${item.path} -> ${target.path} (${item.size} bytes, on disk ${target.length()})" + (entry?.let { " · skipped before, round ${it.round}" } ?: "") }
+
+                    var retries = 0
+                    var firstAttempt = true
+                    var result: FileResult? = null
+                    var skip: FileResult.Transient? = null
+                    var switched = false
+                    while (true) {
+                        awaitConnection()
+                        repo.setJob(item.torrentId, item.fileId, JobState.Downloading, bytes = target.length())
+                        _state.update { it.copy(current = item, waiting = null) }
+                        val a = attempt(repo, File(where), item, key, ahead, book)
+                        if (a.progressed) { retries = 0; holding = false; holds = 0 }
+                        val r = a.result
+                        if (r == null) { switched = true; break }   // a skipped file earlier in the queue goes first
+                        if (r !is FileResult.Transient) { result = r; break }
+                        AppLog.i("Run") { "File $index/$count: ${r.message} (progress ${a.progressed}, network ${net?.status?.value})" }
+                        // Offline: nothing is spent; the next attempt waits for the connection.
+                        if (r.network && net != null && !net.online) continue
+                        if (recoveryTry && firstAttempt && !a.progressed) {
+                            // Brought back because other files work, yet it failed at once: its own problem.
+                            book.markFileProblem(key)
+                            skip = r
+                            break
+                        }
+                        firstAttempt = false
+                        if (r.network && !a.progressed && (holding || book.networkSuspect(except = key))) {
+                            if (holding && entry != null) {
+                                // While holding, a skipped file that still fails goes back to its timer; the next file probes.
+                                book.defer(key)
+                            } else {
+                                holding = true
+                                holds++
+                                val ms = retry().holdWaitMillis(holds)
+                                repo.setJob(item.torrentId, item.fileId, if (target.length() > 0) JobState.Paused else JobState.Queued, null, target.length())
+                                AppLog.i("Run") { "Two files in a row lost the connection: holding ${ms / 1000} s" }
+                                waitFor(ms, Waiting(Waiting.Kind.Hold, System.currentTimeMillis() + ms, "Two files in a row lost the connection. Waiting ${formatDuration(ms / 1000)}, or until the connection changes."))
+                                book.releaseHold()
+                            }
+                            switched = true
+                            break
+                        }
+                        retries++
+                        val policy = retry()
+                        if (retries > policy.retries) { skip = r; break }
+                        val ms = policy.waitMillis(retries, r.retryAfterSeconds)
+                        val text = "${r.message}. Retry $retries of ${policy.retries} in ${formatDuration((ms + 999) / 1000)}"
+                        AppLog.i("Run") { "File $index/$count: retry $retries of ${policy.retries} in $ms ms" }
+                        waitFor(ms, Waiting(Waiting.Kind.Retry, System.currentTimeMillis() + ms, text))
+                    }
+                    if (switched) {
+                        // Back to its own state: still skipped for now (with its reason), or simply paused.
+                        val kept = book[key]
+                        if (kept != null) repo.setJob(item.torrentId, item.fileId, JobState.Retrying, kept.reason, target.length())
+                        else if (repo.queueNow().any { it.torrentId == item.torrentId && it.fileId == item.fileId && it.job == JobState.Downloading }) {
+                            repo.setJob(item.torrentId, item.fileId, if (target.length() > 0) JobState.Paused else JobState.Queued, null, target.length())
+                        }
+                        continue
+                    }
+                    if (skip != null) {
+                        val e = book.skip(key, skip.network, skip.message)
+                        if (e == null) {
+                            finishedOrFailed += key
+                            val why = FileResult.Failed("${skip.message}; still failing after ${retry().lazyRounds} later tries")
+                            repo.setJob(item.torrentId, item.fileId, JobState.NeedsAttention, why.message, target.length())
+                            _state.update { it.copy(problems = it.problems + ItemOutcome(item.torrentId, item.fileId, item.path, why), message = "${item.path.substringAfterLast('/')}: ${why.message}") }
+                        } else {
+                            val wait = formatDuration(retry().lazyWaitMillis(e.round) / 1000)
+                            val reason = "${skip.message}. " + if (e.network) "Tries again when another file downloads, or in $wait" else "Tries again in $wait"
+                            AppLog.i("Run") { "File $index/$count skipped for now (round ${e.round}): $reason" }
+                            repo.setJob(item.torrentId, item.fileId, JobState.Retrying, reason, target.length())
+                            _state.update { it.copy(message = "${item.path.substringAfterLast('/')}: skipped for now. $reason") }
+                        }
+                        continue
+                    }
+                    val done = result!!
+                    finishedOrFailed += key
+                    book.clear(key)
+                    AppLog.i("Run") { "File $index/$count result: ${done::class.simpleName} ${done.message}" }
+                    if (done is FileResult.Done || done is FileResult.AlreadyComplete) {
+                        repo.setJob(item.torrentId, item.fileId, JobState.Completed, bytes = item.size)
+                        // The finished copy is saved on the endpoint of its volume (D-063).
+                        runCatching {
+                            repo.recordSaved(item.torrentId, item.fileId, item.path, item.size, target, if (done is FileResult.Done) "download" else "found")
+                        }.onFailure { e -> AppLog.e("Run", e) { "Couldn't record the saved copy" } }
+                        // Downloads (not files found already complete) go into the journal (D-059).
+                        if (done is FileResult.Done) lastSession?.let { s ->
+                            runCatching { repo.addJournal(s.entry(item, where)) }.onFailure { e -> AppLog.e("Run", e) { "Couldn't write the journal entry" } }
+                        }
+                        _state.update { it.copy(finished = it.finished + 1, message = "${item.path.substringAfterLast('/')}: ${done.message}") }
+                    } else {
+                        repo.setJob(item.torrentId, item.fileId, JobState.NeedsAttention, done.message, target.length())
+                        _state.update { it.copy(problems = it.problems + ItemOutcome(item.torrentId, item.fileId, item.path, done), message = "${item.path.substringAfterLast('/')}: ${done.message}") }
+                        // Out of space: later files would fail the same way (spec 08-downloads.md, Preflight).
+                        if (done is FileResult.NoSpace) break
+                    }
                 }
+                netWatch?.cancel()
             }
+            restoreSkipped(repo)
             _state.update {
-                it.copy(running = false, current = null, message = when {
+                it.copy(running = false, current = null, waiting = null, message = when {
                     it.problems.isEmpty() -> "All done: ${it.finished} file(s)"
                     else -> "Finished ${it.finished} file(s); ${it.problems.size} need attention (listed below)"
                 })
@@ -125,8 +269,9 @@ class DownloadRunner(
                 _state.value.current?.let { c ->
                     runCatching { repo.setJob(c.torrentId, c.fileId, JobState.Paused, bytes = curTarget?.length() ?: 0) }
                 }
+                runCatching { restoreSkipped(repo) }
                 _state.update {
-                    it.copy(running = false, paused = true, message = "Paused. ${it.current?.path?.substringAfterLast('/') ?: "The partial file"} resumes where it stopped.")
+                    it.copy(running = false, paused = true, waiting = null, message = "Paused. ${it.current?.path?.substringAfterLast('/') ?: "The partial file"} resumes where it stopped.")
                 }
             }
             throw e
@@ -136,8 +281,97 @@ class DownloadRunner(
             _state.value.current?.let { c ->
                 runCatching { repo.setJob(c.torrentId, c.fileId, JobState.NeedsAttention, "Stopped by an error: ${Redact.text(e.message ?: e.javaClass.simpleName)}", curTarget?.length() ?: 0) }
             }
-            _state.update { it.copy(running = false, current = null, message = "Stopped by an error: ${Redact.text(e.message ?: e.javaClass.simpleName)}. Partial files resume next time.") }
+            runCatching { restoreSkipped(repo) }
+            _state.update { it.copy(running = false, current = null, waiting = null, message = "Stopped by an error: ${Redact.text(e.message ?: e.javaClass.simpleName)}. Partial files resume next time.") }
         }
+    }
+
+    /** Skipped-for-now lasts one run: each Start begins fresh, in queue order (D-104). */
+    private suspend fun restoreSkipped(repo: LibraryRepository) {
+        repo.queueNow().filter { it.job == JobState.Retrying }.forEach {
+            repo.setJob(it.torrentId, it.fileId, if (it.bytesOnDisk > 0) JobState.Paused else JobState.Queued, null, null)
+        }
+    }
+
+    private class Attempt(val result: FileResult?, val progressed: Boolean)
+
+    /**
+     * One try at [item]. Watches the download: once it has made progress (8 MiB or 60 s) the
+     * network works, so files skipped for a network reason may go again, and if one of them is
+     * earlier in the queue ([ahead]) this file pauses cleanly and the run switches back to it
+     * (result null). The partial file stays and resumes later.
+     */
+    private suspend fun attempt(repo: LibraryRepository, destination: File, item: QueueItemEntity, key: Pair<Long, Long>, ahead: Set<Pair<Long, Long>>, book: RetryBook): Attempt = coroutineScope {
+        var progressed = false
+        var switching = false
+        val started = mono()
+        lastSession = null
+        val dl = async { runOne(repo, destination, item, restart = synchronized(this@DownloadRunner) { restart.remove(key) }) }
+        val watch = launch {
+            while (true) {
+                delay(1_000)
+                val s = lastSession ?: continue
+                if (!progressed && madeProgress(s.done - s.startBytes, mono() - started)) {
+                    progressed = true
+                    net?.reportReachable()
+                    if (book.recover(progress = true)) AppLog.i("Run") { "This file is downloading fine: skipped files may go again" }
+                }
+                if (progressed && book.keys.any { it in ahead && book.eligible(it) }) {
+                    AppLog.i("Run") { "A skipped file earlier in the queue goes first; pausing ${item.path} (it resumes later)" }
+                    _state.update { it.copy(message = "Switching back to a skipped file earlier in the queue") }
+                    switching = true
+                    dl.cancel()
+                    break
+                }
+            }
+        }
+        try {
+            val r = dl.await()
+            val s = lastSession
+            if (!progressed && s != null && madeProgress(s.done - s.startBytes, mono() - started)) { progressed = true; book.recover(progress = true) }
+            Attempt(r, progressed)
+        } catch (e: CancellationException) {
+            if (switching && isActive) Attempt(null, progressed) else throw e
+        } finally {
+            watch.cancel()
+        }
+    }
+
+    private enum class Wake { Timeout, Network, RetryNow }
+
+    /**
+     * Waits [ms] or until the network changes or the user taps Retry now, showing [w] (never
+     * silent). A pause cancels it at once.
+     */
+    private suspend fun waitFor(ms: Long, w: Waiting): Wake {
+        _state.update { it.copy(waiting = w, bytesPerSecond = 0, etaSeconds = null) }
+        try {
+            val events = listOfNotNull(
+                net?.changes?.drop(1)?.map { Wake.Network },
+                retryNowSignal.drop(1).map { Wake.RetryNow },
+            ).merge()
+            return withTimeoutOrNull(ms) { events.first() } ?: Wake.Timeout
+        } finally {
+            _state.update { it.copy(waiting = null) }
+        }
+    }
+
+    /**
+     * No connection: wait, spending no retries, until Android reports one (D-104). A network
+     * without verified internet (Limited) is tried every 2 minutes, because Android's check can
+     * be wrong; a request that gets through marks the device online.
+     */
+    private suspend fun awaitConnection() {
+        val n = net ?: return
+        while (n.status.value != NetworkMonitor.Status.Online) {
+            val offline = n.status.value == NetworkMonitor.Status.Offline
+            AppLog.i("Run") { "Waiting for a connection (${n.status.value})" }
+            val text = if (offline) "You're offline. Downloads resume when you're back online." else "Connected, but the internet isn't reachable. Trying again every 2 min."
+            val why = waitFor(if (offline) Long.MAX_VALUE else LIMITED_PROBE_MS, Waiting(Waiting.Kind.Offline, null, text))
+            if (why != Wake.Network) return   // Retry now, or time to probe a Limited network
+        }
+        // A short settle, so a flapping connection doesn't start and stop at once.
+        delay(SETTLE_MS)
     }
 
     private suspend fun runOne(repo: LibraryRepository, destination: File, item: QueueItemEntity, restart: Boolean): FileResult {
@@ -149,8 +383,15 @@ class DownloadRunner(
         }
         val url = try {
             repo.downloadUrl(item.torrentId, item.fileId)
+        } catch (e: TorBoxException.Network) {
+            return FileResult.Transient("Couldn't get a download link: ${e.message}", network = true)
+        } catch (e: TorBoxException.Http) {
+            return if (e.status in FileDownloader.TRANSIENT_CODES) FileResult.Transient("Couldn't get a download link: ${e.message}", network = false)
+            else FileResult.Failed("Couldn't get a download link: ${e.message}")
         } catch (e: TorBoxException) {
             return FileResult.Failed("Couldn't get a download link: ${e.message}")
+        } catch (e: java.io.IOException) {
+            return FileResult.Transient("Couldn't get a download link: ${Redact.text(e.message ?: e.javaClass.simpleName)}", network = true)
         }
         val meter = SpeedMeter()
         var lastUi = 0L
@@ -178,10 +419,12 @@ class DownloadRunner(
 
     private companion object {
         const val UI_INTERVAL_NS = 250_000_000L
+        const val LIMITED_PROBE_MS = 120_000L
+        const val SETTLE_MS = 2_000L
     }
 
     /** The current file's download session, for its journal entry. */
-    private var lastSession: Session? = null
+    @Volatile private var lastSession: Session? = null
 
     private class Session(val startedAt: Instant, val startNs: Long, val startBytes: Long, val meter: SpeedMeter) {
         @Volatile var done: Long = startBytes

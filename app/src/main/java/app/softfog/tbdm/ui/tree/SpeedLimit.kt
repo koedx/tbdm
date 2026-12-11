@@ -1,6 +1,14 @@
 package app.softfog.tbdm.ui.tree
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.FilterChip
+import androidx.compose.ui.unit.dp
+import app.softfog.tbdm.download.RetryPolicy
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.selection.selectable
@@ -50,4 +58,41 @@ fun SpeedLimitDialog(onDismiss: () -> Unit) {
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
     )
+}
+
+/**
+ * ⋮ → Retries… (D-104): retries in place per file, the longest wait between them, and the
+ * lazy rounds a skipped file gets. Applies at once, also to the run in progress.
+ */
+@Composable
+fun RetriesDialog(onDismiss: () -> Unit) {
+    val settings = (LocalContext.current.applicationContext as TbdmApp).graph.retrySettings
+    val p by settings.policy.collectAsStateWithLifecycle()
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Download retries") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(
+                    "When a download loses its connection or the server has trouble, TBxDM waits a few seconds and resumes, " +
+                        "waiting longer each time. Nothing is spent while you're offline.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                ChoiceRow("Retries per file", RetryPolicy.RETRY_CHOICES, p.retries, { if (it == 0) "None" else "$it" }) { settings.set(p.copy(retries = it)) }
+                ChoiceRow("Longest wait between retries", RetryPolicy.WAIT_CHOICES, p.maxWaitSeconds, { if (it < 60) "$it s" else "${it / 60} min" }) { settings.set(p.copy(maxWaitSeconds = it)) }
+                ChoiceRow("Later tries for a skipped file (15, 30, 60 min apart)", RetryPolicy.ROUND_CHOICES, p.lazyRounds, { if (it == 0) "None" else "$it" }) { settings.set(p.copy(lazyRounds = it)) }
+                TextButton(onClick = { settings.set(RetryPolicy()) }) { Text("Reset to defaults (5 · 1 min · 3)") }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+    )
+}
+
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun ChoiceRow(label: String, choices: List<Int>, current: Int, text: (Int) -> String, onPick: (Int) -> Unit) {
+    Text(label, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 12.dp))
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        choices.forEach { v -> FilterChip(selected = v == current, onClick = { onPick(v) }, label = { Text(text(v)) }) }
+    }
 }

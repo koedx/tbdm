@@ -64,4 +64,9 @@ class JobStateTest {
         assertNull(QueueBackup.decode("not json"))
         assertEquals(".tbdm-queue-7.json", QueueBackup.fileName(7))
     }
+
+    @Test fun `skipped for now lasts one run`() {
+        assertEquals(JobUpdate(JobState.Paused, null, 400), reconcile(JobState.Retrying, "lost", 100, size, disk(true, 400, sidecar = true), "p"))
+        assertEquals(JobUpdate(JobState.Queued, null, 0), reconcile(JobState.Retrying, "lost", 0, size, disk(false, 0, sidecar = false), "p"))
+    }
 }

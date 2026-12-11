@@ -104,6 +104,7 @@ fun SavedScreen(vm: LibraryViewModel, destination: String, onNavigate: (Dest) ->
 
     Scaffold(
         topBar = {
+            Column {
             TopAppBar(
                 navigationIcon = { app.softfog.tbdm.ui.remote.DrawerButton() },
                 title = {
@@ -130,6 +131,8 @@ fun SavedScreen(vm: LibraryViewModel, destination: String, onNavigate: (Dest) ->
                     }
                 },
             )
+            app.softfog.tbdm.ui.common.OfflineBanner()
+            }
         },
         bottomBar = {
             Surface(tonalElevation = 3.dp) {
