@@ -43,7 +43,7 @@ data class TorrentRecordEntity(
     val restoreError: String? = null,
 ) {
     val archived: Boolean get() = archivedAt != null
-    val files: List<ArchiveFile> get() = filesJson?.let { runCatching { JSON.decodeFromString(FILES, it) }.getOrNull() } ?: emptyList()
+    val files: List<ArchiveFile> get() = ArchiveFiles.decode(filesJson)
 
     /** The magnet to add it back with: the saved one, else one rebuilt from the hash. */
     val restoreMagnet: String? get() = magnet ?: hash?.let { TorrentInput.magnetFor(it, name) }
@@ -58,11 +58,21 @@ data class TorrentRecordEntity(
     companion object {
         const val SOURCE_TBDM = "tbdm"
         const val SOURCE_TORBOX = "torbox"
-        val FILES = ListSerializer(ArchiveFile.serializer())
-        val JSON = Json { ignoreUnknownKeys = true; explicitNulls = false }
 
-        fun filesJson(files: List<ArchiveFile>): String = JSON.encodeToString(FILES, files)
+        fun filesJson(files: List<ArchiveFile>): String = ArchiveFiles.encode(files)
     }
+}
+
+/**
+ * The files snapshot's JSON. Kept outside the entity: Room's processor runs before the
+ * serialization plugin, so it can't see the generated serializer types in the entity class.
+ */
+object ArchiveFiles {
+    private val serializer = ListSerializer(ArchiveFile.serializer())
+    private val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
+
+    fun encode(files: List<ArchiveFile>): String = json.encodeToString(serializer, files)
+    fun decode(text: String?): List<ArchiveFile> = text?.let { runCatching { json.decodeFromString(serializer, it) }.getOrNull() } ?: emptyList()
 }
 
 /** One file of an archived torrent: TorBox's path (torrent folder / … / file) and size. */
