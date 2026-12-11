@@ -68,6 +68,8 @@ data class HostInfo(
     val attached: List<AttachedDevice> = emptyList(),
     val logLevel: String? = null,
     val version: String? = null,
+    /** The host's battery saver (D-103). */
+    val saver: Boolean = false,
 )
 
 @Serializable
@@ -163,6 +165,10 @@ object Op {
     const val REFRESH = "refresh"
     const val LOG = "log"
     const val LOG_LEVEL = "logLevel"
+    /** The host's power records, one summary line each, newest first, in `log` (D-103). */
+    const val POWER = "power"
+    /** Battery saver on the host: text "on" or "off" (D-103). */
+    const val SAVER = "saver"
 }
 
 object Wire {

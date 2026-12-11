@@ -8,6 +8,7 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
@@ -78,6 +79,18 @@ class DownloadService : Service() {
         // only while files are moving.
         val wake = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "tbdm:download")
         wake.acquire(WAKE_TIMEOUT_MS)
+        // With the screen off Android lets Wi-Fi drop into power save, which slowed runs to a third
+        // of their speed on the phone; a slower run keeps the radio and CPU awake longer per GiB.
+        // A Wi-Fi lock keeps full speed while the run lasts (D-101, test switch in Diagnostics → Power).
+        @Suppress("DEPRECATION")   // FULL_HIGH_PERF: deprecated on API 34+, still the right mode on 29 to 33
+        val wifi = if (graph.power.wifiLock.value) {
+            runCatching {
+                getSystemService(WifiManager::class.java).createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "tbdm:download").apply {
+                    setReferenceCounted(false)
+                    acquire()
+                }
+            }.onFailure { e -> AppLog.e("Power", e) { "Couldn't take the Wi-Fi lock" } }.getOrNull()
+        } else null
         // The run's power record (D-095): battery, CPU and screen time, with the mode it ran in.
         graph.powerMonitor.begin(scope, hosting = graph.peers.hosting.value)
         run = scope.launch {
@@ -96,6 +109,7 @@ class DownloadService : Service() {
                 AppLog.i("Service") { "Run ended: ${graph.downloads.state.value.message}" }
                 graph.powerMonitor.end(graph.downloads.state.value.finished)
                 if (wake.isHeld) wake.release()
+                wifi?.let { if (it.isHeld) it.release() }
                 watcher?.cancel()
                 // Paused: keep the same notification (detach it from the service) and switch it to
                 // Resume in place. Finished: remove it and post the summary.

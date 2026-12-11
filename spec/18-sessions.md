@@ -19,7 +19,7 @@ Built in 0.6.0: hosting, pairing, the Owner role, the Sessions drawer and the re
 
 ## Connection (D-076)
 - One TLS connection per attached device, to the host's port (default **47811**, changeable in Remote access). Frames are single lines of JSON (UTF-8), each at most 8 MiB; a longer line closes the connection. No HTTP server library: `SSLServerSocket` and `SSLSocket` from the platform.
-- Frames from the attaching device: `hello` (name, app version, protocol 1, probe flag), `req` (id, operation, arguments), `ping`. From the host: `welcome` (host name, status: `ok`, `pairing`, `probe`), `queue` (the whole job list, on every change), `run` (the run state, at most once a second; every 10 s in battery saver, `20-power.md`), `info` (host name, active account, default folder, speed cap, attached devices, log level), `reply` (id, ok, message, payload), `notice` (another device's change, for a snackbar), `bye` (reason).
+- Frames from the attaching device: `hello` (name, app version, protocol 1, probe flag), `req` (id, operation, arguments), `ping`. From the host: `welcome` (host name, status: `ok`, `pairing`, `probe`), `queue` (the whole job list, on every change), `run` (the run state, at most once a second; every 10 s in battery saver, `20-power.md`), `info` (host name, active account, default folder, speed cap, attached devices, log level, battery saver), `reply` (id, ok, message, payload), `notice` (another device's change, for a snackbar), `bye` (reason).
 - Pings every 20 s; either side closes after 60 s without a frame. The attaching side reconnects by itself (after 2, 4, 8 … up to 30 s) while the session is open in the app, showing "Reconnecting…" in the session strip.
 - **Finding a host, without mDNS**, in Add session:
   - **Remembered hosts** in the Sessions drawer.
@@ -51,3 +51,4 @@ Built in 0.6.0: hosting, pairing, the Owner role, the Sessions drawer and the re
 ## Storage
 - Paired devices and remembered hosts: `files/remote/peers.json` in app-private storage (fingerprints, names, nicknames, notes, address, port, last seen in UTC). Never backed up (the app has no backup).
 - Hosting settings (on, port, device name): shared preferences `remote`.
+- Power (D-103): requests `power` (the host's power records, one summary line each, newest first) and `saver` (`on`/`off`). The remote top bar carries the host's battery saver icon; the remote Diagnostics view has a **Power** button that lists the records with Copy all. Its log-detail chips say they set what the host records from now on; Filter searches the lines already there.

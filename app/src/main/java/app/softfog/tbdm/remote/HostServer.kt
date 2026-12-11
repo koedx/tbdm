@@ -10,6 +10,7 @@ import app.softfog.tbdm.download.DownloadService
 import app.softfog.tbdm.download.RunState
 import app.softfog.tbdm.download.formatBytes
 import app.softfog.tbdm.log.AppLog
+import app.softfog.tbdm.power.PowerMonitor
 import app.softfog.tbdm.log.LogLevel
 import app.softfog.tbdm.ui.tree.computePreflight
 import kotlinx.coroutines.CompletableDeferred
@@ -108,6 +109,7 @@ class HostServer(private val context: Context, private val graph: AppGraph, priv
             combine(graph.profiles.activeProfile, graph.profiles.destination, graph.speedCap.limit, _attached, store.deviceName) { p, d, cap, att, name ->
                 HostInfo(name, p?.label, d, cap, att, AppLog.level.name, "${AppInfo.APP_VERSION}")
             }.combine(infoTick) { i, _ -> i.copy(logLevel = AppLog.level.name) }
+                .combine(graph.power.saver) { i, saver -> i.copy(saver = saver) }
                 .distinctUntilChanged()
                 .collect { i -> lastInfo = i; broadcast(InfoFrame(i)) }
         }
@@ -336,6 +338,16 @@ class HostServer(private val context: Context, private val graph: AppGraph, priv
                 infoTick.update { it + 1 }
                 changed(c, "set the log level to ${AppLog.level.label}")
                 Reply(r.id, true, null)
+            }
+            Op.POWER -> {
+                val recs = graph.powerMonitor.records()
+                Reply(r.id, true, log = recs.joinToString("\n") { PowerMonitor.summary(it) })
+            }
+            Op.SAVER -> {
+                val on = r.text == "on"
+                graph.power.setSaver(on)
+                changed(c, if (on) "turned battery saver on" else "turned battery saver off")
+                Reply(r.id, true, if (on) "Battery saver on, on ${store.deviceName.value}" else "Battery saver off, on ${store.deviceName.value}")
             }
             else -> Reply(r.id, false, "Unknown request ${r.op}; update TBxDM on both devices")
         }

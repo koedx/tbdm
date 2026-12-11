@@ -34,6 +34,14 @@ class Power(context: Context) {
     val calmScreenOff: StateFlow<Boolean> = _calmScreenOff.asStateFlow()
     fun setCalmScreenOff(on: Boolean) { prefs.edit().putBoolean(KEY_CALM, on).apply(); _calmScreenOff.value = on }
 
+    private val _wifiLock = MutableStateFlow(prefs.getBoolean(KEY_WIFI, true))
+    /**
+     * Test switch: hold a Wi-Fi lock during runs (D-101), so Wi-Fi stays at full speed with the
+     * screen off instead of dropping into power save; a faster run lets the device sleep sooner.
+     */
+    val wifiLock: StateFlow<Boolean> = _wifiLock.asStateFlow()
+    fun setWifiLock(on: Boolean) { prefs.edit().putBoolean(KEY_WIFI, on).apply(); _wifiLock.value = on }
+
     private val _interactive = MutableStateFlow(context.getSystemService(PowerManager::class.java).isInteractive)
     /** The screen is on (interactive). Updated by the system's screen on/off broadcasts. */
     val interactive: StateFlow<Boolean> = _interactive.asStateFlow()
@@ -85,5 +93,6 @@ class Power(context: Context) {
         private const val KEY_SAVER = "saver"
         private const val KEY_BATCH = "batch_writes"
         private const val KEY_CALM = "calm_screen_off"
+        private const val KEY_WIFI = "wifi_lock"
     }
 }

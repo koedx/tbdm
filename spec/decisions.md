@@ -490,3 +490,18 @@ Supersedes: nothing.
 What: Library gets a Material primary tab row: **TorBox** and **Archive (N)**. Archive rows mirror torrent rows (name; files and size; `added: … · archived: …`; "hash only" when no magnet or file was saved), expand to a read-only file list, sort by Archived (default, newest first), First added, Name or Size (reversible), and follow the Library filter. Restore uses Material's `unarchive` icon and asks first, then runs the add flow with the saved `.torrent`, saved magnet, or a magnet built from the hash; on success the entry leaves the Archive with its first-added date kept; on failure it stays with the reason. An archived torrent that reappears in the library by any route leaves the Archive. Delete from Archive asks first and offers Undo. The new action glyphs (+, `unarchive`, `delete`) are listed in 14-ui-conventions.md's Glyphs section (D-088).
 Why: User request for an archive view mirroring the library, and approval of `unarchive` instead of ⊕ (⊕ already means Add to queue; the user asked that glyphs never mean two things).
 Supersedes: nothing.
+
+## D-101 · 2026-12-11
+What: The download service holds a Wi-Fi lock (WIFI_MODE_FULL_HIGH_PERF) for the whole run, with a test switch "Keep Wi-Fi at full speed" in Diagnostics → Power (on by default).
+Why: The first power record from the phone (0.6.10) showed the app's own overhead is now small (239 CPU-seconds in 62 minutes, 1 MiB writes, 80 notification updates) but the screen-off run averaged 0.46 MB/s against 1.4 to 1.7 MB/s in earlier runs. A slower run keeps the radio, wake lock and CPU busy longer per GiB; Wi-Fi power save with the screen off is the likely cause (UNVERIFIED). The switch lets runs with and without the lock be compared.
+Supersedes: nothing.
+
+## D-102 · 2026-12-11
+What: A power record reports the mode its run started with (saver and the test switches, read at the start) and flags a change during the run; it adds the network at the start and the average speed.
+Why: The first record was labelled "saver" because the mode was read at the end, after the user turned saver on mid-run. Network kind and speed are needed to compare runs and to test D-101.
+Supersedes: reading the mode at the end of the run (D-095).
+
+## D-103 · 2026-12-11
+What: Sessions carry power: the host's info frame includes its battery saver state; new requests `power` (records as summary lines) and `saver` (on/off). The remote top bar has the host's battery icon, and remote Diagnostics a Power button listing the records with Copy all. The remote log-detail chips are labelled as setting what the host records from now on.
+Why: The user reads the phone's Diagnostics from the tablet through a session and found no Power there; they also read the chips as a filter, which they are not.
+Supersedes: nothing.
