@@ -55,11 +55,21 @@ data class FileEntity(
  * removes it, finished or not (D-033). [path] and [size] are kept so an item whose file has
  * disappeared from TorBox can still be shown and flagged.
  */
+/** Jobs still to download first, in their order, then the rest in theirs (D-089). */
+fun queueOrder(items: List<QueueItemEntity>): List<QueueItemEntity> {
+    val (pending, done) = items.partition { it.job.pending }
+    return pending + done
+}
+
 @Entity(tableName = "queue_item", primaryKeys = ["torrentId", "fileId"], indices = [Index("position")])
 data class QueueItemEntity(
     val torrentId: Long,
     val fileId: Long,
-    /** 1-based download order. Kept dense (1..N) by every change. */
+    /**
+     * 1-based download order, kept dense (1..N) by every change. Jobs still to download come first,
+     * so their position is the number the user sees (D-089); finished and skipped jobs follow and
+     * show no number.
+     */
     val position: Int,
     val path: String,
     val size: Long,
@@ -273,11 +283,22 @@ interface LibraryDao {
     @Insert
     suspend fun insertQueue(rows: List<QueueItemEntity>)
 
-    /** Writes [ordered] back with positions 1..N. */
+    /**
+     * Writes [ordered] back with positions 1..N, jobs still to download first in their given order,
+     * then finished and skipped ones (D-089). So a finished job releases its number, the ones
+     * below move up, and a new job is numbered right after the last one still to download.
+     */
     @Transaction
     suspend fun rewriteQueue(ordered: List<QueueItemEntity>) {
         clearQueue()
-        insertQueue(ordered.mapIndexed { i, q -> q.copy(position = i + 1) })
+        insertQueue(queueOrder(ordered).mapIndexed { i, q -> q.copy(position = i + 1) })
+    }
+
+    /** Renumbers a queue stored by 0.6.6 or earlier, where finished jobs kept their places. */
+    @Transaction
+    suspend fun normalizeQueue() {
+        val current = queueNow()
+        if (current != queueOrder(current).mapIndexed { i, q -> q.copy(position = i + 1) }) rewriteQueue(current)
     }
 
     /** Appends files not already queued, in the given order. */
@@ -307,9 +328,26 @@ interface LibraryDao {
         rewriteQueue(current)
     }
 
-    /** Records a job's state; [bytes] null keeps the stored bytes on disk. */
     @Query("UPDATE queue_item SET state = :state, reason = :reason, bytesOnDisk = COALESCE(:bytes, bytesOnDisk), changedAt = :at WHERE torrentId = :torrentId AND fileId = :fileId")
-    suspend fun setJob(torrentId: Long, fileId: Long, state: String, reason: String?, bytes: Long?, at: String)
+    suspend fun setJobRow(torrentId: Long, fileId: Long, state: String, reason: String?, bytes: Long?, at: String)
+
+    /**
+     * Records a job's state; [bytes] null keeps the stored bytes on disk. A job that finishes or is
+     * skipped releases its number; one that is to download again (unskip, Download again) joins
+     * the end of the queue (D-089).
+     */
+    @Transaction
+    suspend fun setJob(torrentId: Long, fileId: Long, state: String, reason: String?, bytes: Long?, at: String) {
+        val before = queueNow()
+        val old = before.firstOrNull { it.torrentId == torrentId && it.fileId == fileId } ?: return
+        setJobRow(torrentId, fileId, state, reason, bytes, at)
+        val pending = JobState.of(state).pending
+        if (old.job.pending == pending) return
+        val now = queueNow()
+        val item = now.first { it.torrentId == torrentId && it.fileId == fileId }
+        val rest = now - item
+        rewriteQueue(if (pending) rest.filter { it.job.pending } + item + rest.filterNot { it.job.pending } else now)
+    }
 
     @Query("SELECT * FROM destination_rule")
     fun destinationRules(): Flow<List<DestinationRuleEntity>>
@@ -430,6 +468,10 @@ interface LibraryDao {
         const val META_AUTO_SORT = "auto_sort"
         /** Set once torrents with files from before auto-sorting were kept unsorted (D-066). */
         const val META_CATEGORIES_SEEDED = "categories_seeded"
+        /** The Completed tab's view options (D-090), CompletedView.encode(). */
+        const val META_COMPLETED_VIEW = "completed_view"
+        /** "1" while the Library shows category sections (D-091). */
+        const val META_LIBRARY_CATEGORIES = "library_categories"
     }
 }
 

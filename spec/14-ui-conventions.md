@@ -12,3 +12,17 @@ Standard Material 3 patterns ("bspp": best practice, standard patterns) for icon
 - Search and filter fields: search icon at the start; clear (×) and help (ⓘ) at the end.
 - Short help and option lists open in a bottom sheet; questions that need an answer open a dialog.
 - Times shown are in the device's time zone and locale (D-045).
+
+## Glyphs (D-088)
+A state has exactly one glyph and a glyph means exactly one state, on every screen. A new glyph is added to this table first. Text glyphs that once doubled for states (✓, ↓, ✗) are kept out of UI strings by a unit test (`GlyphRuleTest`); progress and states without a glyph are said in words ("queued", "finished: Dec 7", "pass").
+
+| State | Glyph | Where |
+|---|---|---|
+| Saved (offline copy, every file) | `offline_pin`, filled, tertiary | Library, Completed, Saved |
+| Partly saved | `offline_pin`, outlined, small | Library |
+| Saved, not on this device now | small `cloud_off` on the badge | Library, Completed, Saved |
+| Missing | `error` (!), error colour | Library, Completed, Saved |
+| Watched / partly watched | `visibility` / outlined | Library |
+| Queued, finished, paused, skipped | none: words | everywhere |
+
+Actions are not states: ⊕/⊖ (add, remove), the filter chip's check, sort arrows.

@@ -129,7 +129,8 @@ class TreeModelTest {
         val top = rows.first { it.node.key == show.key }
         assertEquals(1, top.savedFiles)
         assertEquals(1, top.queuedFiles)
-        assertEquals(1, top.firstPosition)
+        // The finished job has no number any more (D-089): the chip shows the paused one's.
+        assertEquals(4, top.firstPosition)
         assertEquals(null, rows.first { it.node.key == f[0].key }.fill)
         assertTrue(rows.first { it.node.key == f[1].key }.fill!! in 0.4f..0.6f)
     }

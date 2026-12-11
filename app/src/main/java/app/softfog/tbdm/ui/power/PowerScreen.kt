@@ -104,10 +104,10 @@ fun PowerScreen(onBack: () -> Unit) {
             }
             item { Text("Test switches, for comparing runs (both on is the normal setting)", style = MaterialTheme.typography.titleSmall) }
             item {
-                SwitchRow("Write 1 MiB at a time", "Off: each network read (about 8 KiB) is written as it arrives, as before 0.6.6. Applies from the next file.", batch, power::setBatchWrites)
+                SwitchRow("Write 1 MiB at a time", "Off: each network read (about 8 KiB) is written as it arrives, as before 0.6.10. Applies from the next file.", batch, power::setBatchWrites)
             }
             item {
-                SwitchRow("Calm notification with the screen off", "Off: the notification is redrawn every second, as before 0.6.6.", calm, power::setCalmScreenOff)
+                SwitchRow("Calm notification with the screen off", "Off: the notification is redrawn every second, as before 0.6.10.", calm, power::setCalmScreenOff)
             }
             item {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

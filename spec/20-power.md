@@ -19,7 +19,7 @@ Downloads are often left running with the screen off or overnight. The app's own
 - Diagnostics → Power shows battery saver, the test switches, the battery now, and the records newest first, with Copy all (one line a run) and Clear. A record from a run that charged is marked as not comparable.
 
 ## Test switches
-- Diagnostics → Power: **Write 1 MiB at a time** (off = write each read as it arrives) and **Calm notification with the screen off** (off = once a second). Both on by default; turning one off restores the behaviour before 0.6.6 so its cost can be measured. They are recorded with each run.
+- Diagnostics → Power: **Write 1 MiB at a time** (off = write each read as it arrives) and **Calm notification with the screen off** (off = once a second). Both on by default; turning one off restores the behaviour before 0.6.10 so its cost can be measured. They are recorded with each run.
 
 ## Comparing with another app
 - Android's own estimate per app: `adb shell dumpsys batterystats --reset` before the run, then `adb shell dumpsys batterystats app.softfog.tbdm` (or the other app's package) after it. Battery saver records and this estimate together show what the app costs per GiB.

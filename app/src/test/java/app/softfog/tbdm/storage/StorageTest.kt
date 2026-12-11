@@ -97,4 +97,18 @@ class StorageTest {
         assertTrue(steps.last().passed)
         assertFalse(File(tmp.root, VolumeCheck.DIR).exists())
     }
+
+    @Test fun `writeAtomically writes in place when the rename is refused and leaves no tmp`() {
+        val refusing = object : Backend by PlainBackend {
+            override fun replace(from: File, to: File) = throw IOException("rename refused")
+        }
+        val file = File(tmp.root, ".tbdm-queue-1.json")
+        file.writeText("old and longer content")
+        assertEquals("rename refused", refusing.writeAtomically(file, "new"))
+        assertEquals("new", file.readText())
+        assertFalse(File(file.path + ".tmp").exists())
+        // A plain folder renames as usual.
+        assertNull(PlainBackend.writeAtomically(file, "again"))
+        assertEquals("again", file.readText())
+    }
 }

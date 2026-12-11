@@ -412,6 +412,46 @@ What: Every in-app file move goes through one routine (`LibraryViewModel.moveFil
 Why: User report (2026-12-10): moving completed files into the sorting folders from Transfers left the Library showing the missing warning. Moves updated the file and the destination rules but not the saved record, which is keyed by place, so the Library saw the old place empty. The user expects every view to stay consistent with what the app itself did. The repair heals records already left behind on the user's devices without asking, since the app knows where it put the file.
 Supersedes: nothing; completes D-063 and D-070, whose moves didn't carry saved records.
 
+## D-087 · 2026-12-10
+What: Library row line 3 says what TBxDM is doing with an item in words ("queued: 3 files · 1.1 GiB left · 42%", "saved: 5 files · 1.9 GiB (2 away)", "missing: 1 file"; a file "queued", "paused · 42%", "saved on 32 GB SD card"), each piece wrapping whole.
+Why: User request (2026-12-10): glyphs (↓ ✓ !) can confuse, and with two supporting lines labels fit without truncation.
+Supersedes: the ↓ / ✓ / ! text of line 3 in D-055 and D-063.
+
+## D-088 · 2026-12-10
+What: One glyph per state, one state per glyph, listed in `14-ui-conventions.md` (Glyphs). Completed reads "finished: …" and shows the offline badge; text lines say "missing" instead of "!"; the volumes check says pass/fail; the folder chooser says "(current)". A unit test fails the build if ✓, ↓ or ✗ appears in a UI string.
+Why: User report (2026-12-10): ✓ meant "saved" and "finished" beside the offline badge for saved, which is confusing; the user asked for a guard against it recurring.
+Supersedes: ✓ in Completed (D-059) and in the Library's line 3.
+
+## D-089 · 2026-12-10
+What: Only jobs still to download carry a queue number (1..N, no gaps). Stored order keeps them first; a job that finishes or is skipped gives up its number and the ones below move up; a new job is numbered after the last one still to download; Download again or unskip appends; Undo of a skip restores the number. Older queues are renumbered once.
+Why: User report (2026-12-10): a finished transfer kept its position, so numbers had gaps and new items landed at N+1 of a list that included finished ones.
+Supersedes: "Positions are numbered 1..N" over all jobs (07-queue.md).
+
+## D-090 · 2026-12-10
+What: Completed gets a Sort menu (Finished, Name; reversible) and Folders and Categories filter chips (flat or under torrent and folders; sections Shows, Movies, Audiobooks, Other with sticky, foldable headers and torrent/file/size counts). Default: flat, newest finished first. Choices are kept per profile in the meta table.
+Why: User request (2026-12-10). Filter chips show their on/off state in words (Material 3), unlike a menu; "Folders" says what the view does more plainly than "tree" or "grouped". Sort follows the Library's Google Drive pattern (D-055).
+Supersedes: "newest first" as Completed's only order (D-059).
+
+## D-091 · 2026-12-10
+What: The Library gets a Categories chip with the same sections over torrents. A torrent's category is its stored sorting folder, else detection; "No sorting folder" goes under Other.
+Why: User request (2026-12-10) for the same clustering in the Library. Reusing auto-sorting's categories (D-066) keeps one notion of category across the app.
+Supersedes: nothing.
+
+## D-092 · 2026-12-10
+What: The library refreshes automatically once per app start (process) and after an add or delete made in TBxDM, otherwise only on request. Refresh is shown in the footer (spinner, page, then "+3 new, 1 removed" for 5 s; "offline" when unreachable); the progress bar, its text and the "Library up to date"/offline snackbars go. A rejected key and other failures are still announced.
+Why: User request (2026-12-10): TorBox's library changes only by the user's action, and the bar plus snackbar were too loud for a routine step. Showing it in the footer keeps it visible (never silent) without interrupting.
+Supersedes: the refresh progress bar and snackbar of D-010 and 04-library-cache.md; refresh on every screen creation.
+
+## D-079 · 2026-12-10
+What: Atomic writes of small files (queue backup, sidecars) fall back to writing the file in place, then removing the temp file, when the storage refuses the rename; the refusal is logged. Plain renames use `Files.move` with ATOMIC_MOVE and REPLACE_EXISTING, whose exception carries the reason that `File.renameTo` hides. The queue backup's error snackbar shows once per session and reason, with the path and a pointer to Diagnostics.
+Why: On the user's Android 11 phone (All files access on, SD writes working), every backup write failed at renaming `.tbdm-queue-<id>.json.tmp` in internal `Download/torbox`, and the snackbar repeated after each queue change (user report, 2026-12-09). The cause is not known yet (UNVERIFIED); the fallback keeps the backup current meanwhile, and the logged reason will show the cause. Writing in place gives up atomicity only in that case, and the backup has two copies (D-071).
+Supersedes: nothing (refines D-039's atomic write and D-071's error reporting).
+
+## D-078 · 2026-12-10
+What: The HUD (Library and Transfers footers, onboarding, the diagnostics log and report) shows the CI run number between version and revision date: `v0.6.9 (70) · 2026-12-11`, `(local)` for a local build. About keeps the commit. SoftFog Core's `AppVersion.hud` builds the string (core 0.7.0, core D-012), so every SoftFog app shares the format; tbdm moves from core 0.5.0 to 0.7.0 for it. In both footers the HUD sits at the end in its own text and is never cut; the text before it is shortened with … when space runs out.
+Why: User request (2026-12-09, approved 2026-12-10): several dev builds share one `APP_VERSION`, and the user doesn't want to open About to tell which install they're on. The run number is what the updater and apkdelta order dev builds by; the commit is only needed when tracing a build to source, which About covers. Recorded as a global workflow preference in dotfiles (W-020); the user asked for the format to live in SoftFog Core so it propagates (2026-12-10).
+Supersedes: the HUD showing only `APP_VERSION` and `REVISION_DATE` (CLAUDE.md, `05-tree-ui.md`, `11-build-signing.md`), and the HUD sharing one truncated line with the footer's other text.
+
 ## D-093 · 2026-12-10
 What: The downloader collects network reads in a 1 MiB buffer and writes it when full, at the end of the file and on every way out (pause, lost connection, error), instead of writing each read (about 8 KiB) as it arrives. A test switch in Diagnostics → Power turns it off for comparison.
 Why: User report (2026-12-10): downloads on the Android 11 phone drained the battery much faster than the same downloads in Chrome, with hosting off. Over 1,000 writes a second at 10 MB/s, each a system call and on Android 11+ a trip through FUSE, is the most likely cost found in the code. Flushing on every exit keeps resume exact.

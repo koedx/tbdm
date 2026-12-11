@@ -11,9 +11,16 @@ starts with its highlights; changes land in Unreleased with the commit that make
 - Downloads use less battery: data is written to storage 1 MiB at a time, and with the screen off the notification and progress update far less often
 - Battery saver: tap the battery icon at the top of Library or Transfers for overnight, set-and-forget downloads; the notification then updates once a minute and says so
 - Diagnostics → Power: each download run records the battery and CPU it used, so runs can be compared
+- The Library and Transfers footers show the build number beside the version, e.g. v0.6.9 (70) · 2026-12-11, so you can tell which install you're on without opening About
+- SoftFog Core 0.7.0 (from 0.5.0): after allowing installs in Android's setting, one tap continues an update; leftover update files are cleaned up at startup
+- Completed has Sort (finished or name, either way round), a Folders view that shows finished files under their torrents and folders, and a Categories view with Shows, Movies, Audiobooks and Other sections you can fold away. The Library has a Categories chip too
+- Queue numbers now belong to files still to download: when #3 finishes, #4 and #5 become #3 and #4, and the next file you add is #5
+- Library rows say "queued:", "saved:" and "missing:" in words instead of ↓ ✓ !, and each state has exactly one icon everywhere
+- The library refreshes once when the app starts and when you ask, and does it quietly in the footer instead of with a bar and a message
 - Safer pairing: the 6-digit code now includes fresh random numbers from both devices, exchanged commit-first, so nobody in between can make the codes match. Update both devices before pairing
 - Fixed: moving finished files from Transfers (Move to…, a sorting folder, a new default folder) no longer makes the Library show them as missing; files moved by earlier versions are relinked on their own (D-086)
 - Sessions: manage another device's TBxDM from this one, like tmux. Turn on Remote access → Host this session on the phone, then on the tablet open ☰ → Add session, compare the 6-digit code and accept. You get the phone's Transfers (start, pause, reorder, skip, remove), its library to queue from, and its Diagnostics log. Several devices can attach at once, and each change is announced
+- Fixed: on some phones the queue backup couldn't be saved and the error repeated; it's now saved anyway, and the error shows once with where to look (D-079)
 - Change the default download folder any time: ⋮ → Download location… offers each storage's Download/torbox (internal or SD card) or any folder, and can take every active job (and, if you like, completed files) along, after checking space and write access
 - Transfers: select jobs and Move to… another folder or back to the default; jobs not saving to the default folder show where they go
 - Auto-sorting: new downloads go into Shows, Movies, Audiobooks or Other folders, detected from the file names; change a torrent's folder in its info pane, or turn sorting off in ⋮. Files you already have stay where they are
@@ -35,6 +42,10 @@ starts with its highlights; changes land in Unreleased with the commit that make
 ### Added
 - Battery saver icon in the Library and Transfers headers (D-096)
 - Diagnostics → Power: battery saver, test switches and a power record for each run (D-095)
+- Completed: Sort menu (Finished, Name; tap again to reverse), Folders and Categories chips; your choice is kept (D-090)
+- Library: Categories chip with Shows, Movies, Audiobooks and Other sections, each with torrent, file and size counts; tap a header to fold it (D-091)
+- Completed rows show the offline badge when the file is saved, like the Library
+- A unit test keeps text glyphs (✓ ↓ ✗) out of the UI, so a state never gets a second symbol (D-088)
 - ☰ Sessions drawer: This device, remembered hosts, Add session (tethering host, address, or a network scan) and Remote access (D-077)
 - Remote access: host this session on port 47811, device name, who is attached (Disconnect), paired devices with nickname, note and Remove (D-075, D-076)
 - Download location… in the Library ⋮ menu and a Default download folder card in Storage volumes, with free space for each storage (D-069)
@@ -61,6 +72,11 @@ starts with its highlights; changes land in Unreleased with the commit that make
 ### Changed
 - Downloads write 1 MiB at a time instead of every network read (D-093)
 - With the screen off, the download notification updates every 15 s and the Library updates only the row that is downloading (D-094)
+- Library row stats use words: "queued: 3 files · 1.1 GiB left · 42%", "saved: 5 files · 1.9 GiB", "missing: 1 file"; a file reads "queued", "paused · 42%", "saved on 32 GB SD card" (D-087)
+- Completed reads "finished: Dec 7, 3:12 AM" instead of "✓ Dec 7"; the Storage volumes check says pass or fail; the folder chooser marks the current folder "(current)" (D-088)
+- Only jobs still to download are numbered; a finished or skipped job gives up its number and the ones below move up. Download again or unskip puts a job at the end; Undo of a skip puts it back in its place. Queues from earlier builds are renumbered once (D-089)
+- The library refreshes once per app start, after adding or deleting a torrent in TBxDM, and when you ask; reopening the app soon after uses the cache (D-092)
+- Refreshing shows a small spinner and the page in the footer, then "+3 new, 1 removed" for a few seconds; no progress bar, no "Library up to date" message, and being offline only says "offline" in the footer (D-092)
 - A new default download folder applies from the next file of a running download, not only from the next run
 - Database schema 6 (torrents' sorting folders; automatic migration). The queue backup file keeps them too (version 4).
 - Torrents with files already downloaded, partly downloaded, saved or in History before auto-sorting stay unsorted, so nothing moves or downloads again.

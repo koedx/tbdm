@@ -13,7 +13,6 @@ import app.softfog.tbdm.power.Power
 import app.softfog.tbdm.power.PowerMonitor
 import app.softfog.tbdm.storage.SafBackend
 import app.softfog.core.ApkVariant
-import app.softfog.core.AppVersion
 import app.softfog.core.SoftFog
 import app.softfog.core.SoftFogConfig
 import app.softfog.core.update.BusyHook
@@ -53,7 +52,7 @@ class TbdmApp : Application() {
             SoftFogConfig(
                 appName = "TBxDM",
                 icon = R.drawable.ic_launcher_foreground,
-                version = AppVersion(AppInfo.APP_VERSION, AppInfo.REVISION_DATE, run = BuildConfig.BUILD_RUN, commit = BuildConfig.COMMIT),
+                version = AppInfo.VERSION,
                 repo = "koedx/tbdm",
                 apks = listOf(ApkVariant("tbdm-*.apk")),
                 noticeAsset = "licenses/NOTICE.txt",

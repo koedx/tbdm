@@ -2,7 +2,6 @@ package app.softfog.tbdm.log
 
 import android.content.Context
 import app.softfog.tbdm.AppInfo
-import app.softfog.tbdm.BuildConfig
 import app.softfog.tbdm.api.Redact
 import java.io.File
 
@@ -18,7 +17,7 @@ object AppLog {
         val app = context.applicationContext
         prefs = app.getSharedPreferences("diagnostics", Context.MODE_PRIVATE)
         core = LogCore(File(app.filesDir, "logs"), redact = Redact::text).also { it.level = LogLevel.of(prefs?.getString("level", null)) }
-        i("App") { "Started ${AppInfo.HUD}, build ${BuildConfig.BUILD_RUN}, log level ${level.label}" }
+        i("App") { "Started ${AppInfo.HUD}, log level ${level.label}" }
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
             core?.log(LogLevel.Error, "Crash", "Uncaught exception on thread ${t.name}", e)
