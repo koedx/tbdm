@@ -10,7 +10,9 @@ Starting, pausing and resuming downloads is also possible from the library view 
 - A job that doesn't go to the default folder carries a badge under its status, in the tertiary accent: an SD card glyph (`sd_card`) and "<card> › <folder>" on a card, else a folder glyph (`drive_file_move`) and the folder's name. Jobs going to the default show none (user choice 2026-12-09: badges mark the exception).
 - The "Saving to <default> ›" line above the navigation bar opens the default folder chooser.
 - Reorder by dragging a row's grip (`sh.calvin.reorderable`), or "Move to position…" (numeric dialog) and "Move to top". Swipe right pauses or resumes an item; swipe left removes it at once with an Undo snackbar, except a partly downloaded job (or the one downloading now), which asks first (D-057).
-- Positions are numbered 1..N; moving an item reflows the ones below.
-- Out-of-range or invalid input warns and moves the item to the nearest legal position (1..N).
+- Only jobs still to download (queued, downloading, paused, needs attention) are numbered, 1..N with no gaps; finished and skipped jobs have no number (D-089). Stored order keeps them first, so the number shown is the stored position. When a job finishes or is skipped, the ones below move up; a new job is numbered right after the last one still to download; Download again or unskip puts a job at the end; Undo of a skip puts it back at its number. Queues stored by 0.6.6 or earlier are renumbered once.
+- Moving an item reflows the ones below.
+- Out-of-range or invalid input warns and moves the item to the nearest legal position (1..N, N = jobs still to download).
 - Each profile has its own queue (`03-accounts-onboarding.md`).
+- One queue holds the jobs of every profile; each job records its profile and shows its account marker when the queue mixes accounts (D-080, `03-accounts-onboarding.md`; not built yet).
 - Queue items whose file has disappeared from TorBox are flagged and kept until removed (`04-library-cache.md`).

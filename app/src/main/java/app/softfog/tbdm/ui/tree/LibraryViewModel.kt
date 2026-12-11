@@ -4,6 +4,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.softfog.tbdm.api.TorBoxException
 import app.softfog.tbdm.data.LibraryRepository
+import app.softfog.tbdm.data.LibraryDao
+import app.softfog.tbdm.data.Category
+import app.softfog.tbdm.data.Categorizer
 import app.softfog.tbdm.download.DownloadRunner
 import app.softfog.tbdm.download.ItemOutcome
 import app.softfog.tbdm.download.RunState
@@ -60,6 +63,7 @@ import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 
 /**
  * Result of the free-space check before a run, per storage volume (D-034). When a volume is
@@ -146,6 +150,13 @@ sealed interface RefreshState {
     data class Running(val pages: Int, val torrents: Int) : RefreshState
 }
 
+/** Which profiles have had their launch refresh in this process (D-092). */
+internal object LaunchRefresh {
+    private val done = HashSet<String>()
+    @Synchronized fun claim(profileId: String): Boolean = done.add(profileId)
+    @Synchronized fun release(profileId: String) { done.remove(profileId) }
+}
+
 /** Library screen state: cache first, then a background refresh (spec 04-library-cache.md, D-010). */
 class LibraryViewModel(
     private val repo: LibraryRepository,
@@ -203,6 +214,30 @@ class LibraryViewModel(
 
     /** Saved copies, storage endpoints and Watched (D-063): the Library rows and the Saved view. */
     val saved = app.softfog.tbdm.ui.saved.SavedController(repo, viewModelScope, volumes, ::say) { u -> viewModelScope.launch { _undoable.send(u) } }
+
+    /**
+     * Each torrent's category for the sections (D-090, D-091): its stored sorting folder, else what
+     * the rules detect from its files as TorBox lists them. Rebuilt off the main thread.
+     */
+    val torrentCategories: StateFlow<Map<Long, Category>> =
+        combine(repo.torrents, repo.files, repo.categories) { t, f, stored ->
+            val byKey = stored.associate { it.torrentKey to Category.of(it.category) }
+            val files = f.groupBy { it.torrentId }
+            t.associate { tor ->
+                tor.id to (byKey[app.softfog.tbdm.data.SavedPaths.torrentKey(tor.hash, tor.id)]
+                    ?: Categorizer.classify(files[tor.id].orEmpty().map { Categorizer.Entry(it.path, it.size) }))
+            }
+        }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
+    /** The Library's Categories chip (D-091), kept per profile. */
+    val libraryCategories: StateFlow<Boolean> =
+        repo.viewPref(LibraryDao.META_LIBRARY_CATEGORIES).map { it == "1" }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+    fun setLibraryCategories(on: Boolean) { viewModelScope.launch { repo.setViewPref(LibraryDao.META_LIBRARY_CATEGORIES, if (on) "1" else "0") } }
+
+    /** The Completed tab's sort, Folders and Categories (D-090), kept per profile. */
+    val completedView: StateFlow<CompletedView> =
+        repo.viewPref(LibraryDao.META_COMPLETED_VIEW).map { CompletedView.decode(it) }.stateIn(viewModelScope, SharingStarted.Eagerly, CompletedView())
+    fun setCompletedView(v: CompletedView) { viewModelScope.launch { repo.setViewPref(LibraryDao.META_COMPLETED_VIEW, v.encode()) } }
 
     /** The Library's filter chips (D-063): Hide saved, Hide watched. */
     private val _hideSaved = MutableStateFlow(false)
@@ -428,6 +463,8 @@ class LibraryViewModel(
             _undoable.send(Undoable("Skipped ${jobs.size} job(s)") {
                 viewModelScope.launch {
                     jobs.forEach { repo.setJob(it.torrentId, it.fileId, it.job, it.reason, it.bytesOnDisk) }
+                    // Back to their numbers, from the top down, so each lands where it was (D-089).
+                    jobs.filter { it.job.pending }.sortedBy { it.position }.forEach { repo.moveTo(it.torrentId, it.fileId, it.position) }
                 }
             })
         }
@@ -522,7 +559,10 @@ class LibraryViewModel(
             } else if (item.job != JobState.Completed) {
                 repo.setJob(item.torrentId, item.fileId, JobState.Skipped, "Skipped by you", item.bytesOnDisk)
                 _undoable.send(Undoable("Skipped ${item.path.substringAfterLast('/')}") {
-                    viewModelScope.launch { repo.setJob(item.torrentId, item.fileId, item.job, item.reason, item.bytesOnDisk) }
+                    viewModelScope.launch {
+                        repo.setJob(item.torrentId, item.fileId, item.job, item.reason, item.bytesOnDisk)
+                        repo.moveTo(item.torrentId, item.fileId, item.position)
+                    }
                 })
             } else _messages.send("Completed jobs can't be skipped")
         }
@@ -533,7 +573,7 @@ class LibraryViewModel(
         if (position == item.position) return
         viewModelScope.launch {
             AppLog.d("Queue") { "Dragged ${item.path} from ${item.position} to $position" }
-            repo.moveTo(item.torrentId, item.fileId, position.coerceIn(1, queue.value.size.coerceAtLeast(1)))
+            repo.moveTo(item.torrentId, item.fileId, position.coerceIn(1, queue.value.count { it.job.pending }.coerceAtLeast(1)))
         }
     }
 
@@ -666,7 +706,7 @@ class LibraryViewModel(
      * nearest legal position (spec 07-queue.md). Returns the message to show, if any.
      */
     fun moveInQueue(item: QueueItemEntity, input: String): String? {
-        val n = queue.value.size
+        val n = queue.value.count { it.job.pending }.coerceAtLeast(1)
         val wanted = input.trim().toIntOrNull()
         val (target, warning) = when {
             wanted == null -> item.position to "\"$input\" isn't a number; the item stays at ${item.position}"
@@ -849,17 +889,7 @@ class LibraryViewModel(
                 plan.rules.forEach { repo.setRule(it.torrentId, it.relPath, it.destination) }
                 // A folder on a volume TBxDM hasn't seen yet becomes an endpoint (D-063).
                 app.softfog.tbdm.data.SavedPaths.locate(folder.path, app.softfog.tbdm.storage.SafBackend.primaryRoot.path)?.let { repo.ensureVolumeEndpoint(it.volumeId) }
-                val failures = ArrayList<String>()
-                var moved = 0
-                moves.forEachIndexed { i, m ->
-                    val name = m.job.item.path.substringAfterLast('/')
-                    _moveState.value = MoveState(i + 1, moves.size, name, 0, m.from.length())
-                    AppLog.i("Move") { "Move ${m.from.path} -> ${m.to.path} (${m.from.length()} bytes)" }
-                    when (val r = mover.move(m.from, m.to) { done, total -> _moveState.update { it?.copy(done = done, total = total) } }) {
-                        is MoveResult.Failed -> { failures += "$name: ${r.message}"; AppLog.e("Move") { "Move failed: ${r.message}" } }
-                        else -> moved++
-                    }
-                }
+                val (moved, failures) = moveFiles(moves.map { PlannedMove(it.job.item, it.from, it.to) })
                 _moveState.value = null
                 reconcileJobs(File(destination.value))
                 val where = if (ask.target == app.softfog.tbdm.data.FOLLOW_DEFAULT) "the default folder" else ask.target
@@ -887,6 +917,33 @@ class LibraryViewModel(
                 _moveState.value = null
             }
         }
+    }
+
+    /**
+     * Every file move TBxDM makes goes through here (D-086): the file, the sidecar of a partial
+     * one, and the saved record of a finished one move together, so no view is left pointing at
+     * the old place. Shows progress in [moveState]. Returns how many moved and the failures.
+     */
+    private suspend fun moveFiles(moves: List<PlannedMove>): Pair<Int, List<String>> {
+        val failures = ArrayList<String>()
+        var moved = 0
+        moves.forEachIndexed { i, m ->
+            val name = m.item.path.substringAfterLast('/')
+            _moveState.value = MoveState(i + 1, moves.size, name, 0, m.from.length())
+            AppLog.i("Move") { "Move ${m.from.path} -> ${m.to.path} (${m.from.length()} bytes)" }
+            when (val r = mover.move(m.from, m.to) { done, total -> _moveState.update { it?.copy(done = done, total = total) } }) {
+                is MoveResult.Failed -> { failures += "$name: ${r.message}"; AppLog.e("Move") { "Move failed: ${r.message}" } }
+                is MoveResult.Moved -> {
+                    moved++
+                    // NonCancellable: the file is already at its new place; its record must follow even if the move is cancelled now.
+                    val followed = withContext(kotlinx.coroutines.NonCancellable) { runCatching { repo.followMove(m.from, m.to) } }
+                    followed.exceptionOrNull()?.let { e -> AppLog.e("Move") { "Saved record didn't follow ${m.to.path}: ${e.message}" } }
+                    if (followed.getOrNull() == true) AppLog.i("Move") { "Saved record follows to ${m.to.path}" }
+                }
+                MoveResult.NothingToMove -> moved++
+            }
+        }
+        return moved to failures
     }
 
     private fun inside(node: Node, treePath: String) = when (node) {
@@ -926,19 +983,7 @@ class LibraryViewModel(
                 }
                 // A destination on a volume TBxDM hasn't seen yet: it becomes an endpoint, and its name is asked once (D-063).
                 ask.newDestination?.let { d -> app.softfog.tbdm.data.SavedPaths.locate(d, app.softfog.tbdm.storage.SafBackend.primaryRoot.path)?.let { repo.ensureVolumeEndpoint(it.volumeId) } }
-                val failures = ArrayList<String>()
-                var moved = 0
-                if (move) {
-                    ask.moves.forEachIndexed { i, m ->
-                        val file = m.item.path.substringAfterLast('/')
-                        _moveState.value = MoveState(i + 1, ask.moves.size, file, 0, m.from.length())
-                        AppLog.i("Move") { "Move ${m.from.path} -> ${m.to.path} (${m.from.length()} bytes)" }
-                        when (val r = mover.move(m.from, m.to) { done, total -> _moveState.update { it?.copy(done = done, total = total) } }) {
-                            is MoveResult.Failed -> { failures += "$file: ${r.message}"; AppLog.e("Move") { "Move failed: ${r.message}" } }
-                            else -> moved++
-                        }
-                    }
-                }
+                val (moved, failures) = if (move) moveFiles(ask.moves) else 0 to emptyList<String>()
                 _moveState.value = null
                 reconcileJobs(File(destination.value))
                 _messages.send(
@@ -1000,32 +1045,64 @@ class LibraryViewModel(
 
     private var job: Job? = null
 
-    init { refresh(bypassCache = false) }
+    /** True after the last refresh failed for lack of network: the footer says "offline". */
+    private val _offline = MutableStateFlow(false)
+    val offline: StateFlow<Boolean> = _offline.asStateFlow()
 
-    /** Starts a refresh unless one is running. [bypassCache] forces TorBox to rebuild its list. */
-    fun refresh(bypassCache: Boolean) {
+    /** "+3 new, 1 removed" for a few seconds after a refresh that changed something. */
+    private val _refreshNote = MutableStateFlow<String?>(null)
+    val refreshNote: StateFlow<String?> = _refreshNote.asStateFlow()
+
+    /** After adding or deleting a torrent through TBxDM. */
+    fun refreshAfterChange() = refresh(bypassCache = true)
+
+    /**
+     * Starts a refresh unless one is running. [bypassCache] forces TorBox to rebuild its list.
+     * Quiet (D-092): progress and the outcome show in the footer; only failures that need the user
+     * (a rejected key, an error other than being offline) are announced.
+     */
+    fun refresh(bypassCache: Boolean, launch: Boolean = false) {
         if (job?.isActive == true) return
         job = viewModelScope.launch {
             _refresh.value = RefreshState.Running(0, 0)
-            val message = try {
+            val message: String? = try {
                 val result = repo.refresh(bypassCache) { pages, count -> _refresh.value = RefreshState.Running(pages, count) }
                 _keyRejected.value = false
+                _offline.value = false
+                AppLog.i("Library") { "Refreshed: ${result.total} torrents, +${result.added}, -${result.removed}" }
                 // New library files may already be on disk (D-063); in the background, after the refresh.
                 if (!run.value.running) viewModelScope.launch { runCatching { saved.infer(destination.value) } }
-                result.summary
+                result.change?.let { note ->
+                    _refreshNote.value = note
+                    viewModelScope.launch { delay(5_000); if (_refreshNote.value == note) _refreshNote.value = null }
+                }
+                null
             } catch (e: TorBoxException.Unauthorized) {
                 _keyRejected.value = true
                 "TorBox rejected the API key"
             } catch (e: TorBoxException.Network) {
-                val at = refreshedAt.value
-                if (at != null) "Offline, showing cache from ${LocalTime.dateTimeIso(at)}" else "Offline, no cached library yet"
+                _offline.value = true
+                if (launch) LaunchRefresh.release(repo.profileId)
+                null
             } catch (e: TorBoxException) {
+                if (launch) LaunchRefresh.release(repo.profileId)
                 "Refresh failed: ${e.message}"
             } finally {
                 _refresh.value = RefreshState.Idle
             }
-            _messages.send(message)
+            message?.let { _messages.send(it) }
         }
+    }
+
+    /**
+     * The library only changes through the user (D-092): it refreshes once per app start (process),
+     * after an add or delete made here ([refreshAfterChange]) and when asked. A screen created again
+     * in the same process shows the cache. A launch refresh that failed is tried again next time.
+     * After the fields above: the refresh may touch them before its first suspension.
+     */
+    init {
+        if (LaunchRefresh.claim(repo.profileId)) refresh(bypassCache = false, launch = true)
+        viewModelScope.launch { repo.normalizeQueue() }
     }
 
     /**
@@ -1087,6 +1164,9 @@ class LibraryViewModel(
             repo.setJob(item.torrentId, item.fileId, n.state, n.reason, n.bytes)
         }
     }
+
+    /** Backup errors already shown this session (D-079). */
+    private val reportedBackupErrors = HashSet<String>()
 
     private fun backupFile(dest: String = destination.value) = File(dest, QueueBackup.fileName(repo.accountId))
 
@@ -1216,13 +1296,19 @@ class LibraryViewModel(
                     runCatching {
                         val backend = storage.backendFor(file)
                         file.parentFile?.let(backend::mkdirs)
-                        backend.writeAtomically(file, backup.encode())
+                        backend.writeAtomically(file, backup.encode())?.let { why ->
+                            AppLog.i("Backup") { "Wrote ${file.path} in place: the rename was refused ($why)" }
+                        }
                     }.exceptionOrNull()?.let { e ->
                         AppLog.e("Backup", e) { "Couldn't write the queue backup ${file.path}" }
                         file to e
                     }
                 }
-                if (failed.size == files.size) failed.firstOrNull()?.let { (file, e) -> _messages.send("Couldn't write the queue backup ${file.name}: ${e.message}") }
+                // Said once per session and reason, not after every queue change (D-079); each failure is in the log.
+                if (failed.size == files.size) failed.firstOrNull()?.let { (file, e) ->
+                    val text = "Couldn't write the queue backup ${file.path}: ${e.message}. Details: ⋮ → Diagnostics, filter Backup."
+                    if (reportedBackupErrors.add(e.message ?: "")) _messages.send(text)
+                }
                 // No copy left behind at an old default (no cruft).
                 (written - files.toSet()).filter { it.isFile }.forEach { old ->
                     runCatching { storage.backendFor(old).delete(old) }

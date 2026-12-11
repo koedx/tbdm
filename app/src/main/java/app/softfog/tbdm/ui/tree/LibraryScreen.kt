@@ -10,6 +10,8 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.ui.res.painterResource
 import app.softfog.tbdm.R
 import app.softfog.tbdm.ui.common.IconAction
+import app.softfog.tbdm.ui.common.ToggleChip
+import app.softfog.tbdm.ui.common.SectionHeaderRow
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -28,7 +30,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -71,7 +72,7 @@ import app.softfog.tbdm.download.formatBytes
  * The library tree (spec 05-tree-ui.md): drawn from the cache at once and refreshed in the
  * background (D-010). Marking and the queue arrive in v0.2.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun LibraryScreen(
     vm: LibraryViewModel,
@@ -104,6 +105,9 @@ fun LibraryScreen(
     val autoSort by vm.autoSort.collectAsStateWithLifecycle()
     val hideSaved by vm.hideSaved.collectAsStateWithLifecycle()
     val hideWatched by vm.hideWatched.collectAsStateWithLifecycle()
+    val byCategory by vm.libraryCategories.collectAsStateWithLifecycle()
+    val categoriesById by vm.torrentCategories.collectAsStateWithLifecycle()
+    var closedSections by remember { mutableStateOf(setOf<Category>()) }
     val watchedKeys by vm.saved.watchedKeys.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     val startDownloads = rememberDownloadStarter(vm, snackbar)
@@ -199,17 +203,10 @@ fun LibraryScreen(
                 Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ToggleChip("Hide saved", hideSaved, vm::setHideSaved)
                     ToggleChip("Hide watched", hideWatched, vm::setHideWatched)
+                    // Sections Shows, Movies, Audiobooks, Other (D-091).
+                    ToggleChip("Categories", byCategory, vm::setLibraryCategories)
                 }
                 if (help) FilterHelpSheet(onTry = { vm.setQuery(it); help = false }, onDismiss = { help = false })
-                // Thin bar + text while refreshing; gone when done (D-010).
-                (refresh as? RefreshState.Running)?.let { r ->
-                    LinearProgressIndicator(Modifier.fillMaxWidth())
-                    Text(
-                        if (r.pages == 0) "Refreshing library…" else "Refreshing library… page ${r.pages}, ${r.torrents} torrents",
-                        style = MaterialTheme.typography.labelMedium,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                    )
-                }
                 // A newer build exists: softfog's banner, installed from About (softfog D-005).
                 UpdateBanner(onOpen = onOpenAbout, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
                 // Jobs from the queue backup when this profile's queue is empty (D-032).
@@ -265,15 +262,25 @@ fun LibraryScreen(
                     focused?.let { InfoPane(it, vm, destination, rules, watchedKeys) }
                     HorizontalDivider()
                     val list = torrents.orEmpty()
-                    // One footer line: library totals, cache age and the HUD (version, build run, revision date).
-                    // The HUD is never cut: the totals and cache age are shortened instead (D-078).
+                    // One footer line: library totals, cache age and the HUD (version, build run, revision date). A refresh
+                    // shows here, quietly (D-092): a small spinner and its page while it runs, then for a few
+                    // seconds what changed; "offline" when TorBox couldn't be reached. The HUD is never cut:
+                    // the text before it is shortened instead (D-078).
+                    val offline by vm.offline.collectAsStateWithLifecycle()
+                    val note by vm.refreshNote.collectAsStateWithLifecycle()
+                    val running = refresh as? RefreshState.Running
+                    val cache = when {
+                        running != null -> if (running.pages == 0) "refreshing…" else "refreshing… page ${running.pages}"
+                        note != null -> note!!
+                        else -> (if (offline) "offline · " else "") + (refreshedAt?.let { "cache ${LocalTime.dateTimeIso(it)}" } ?: "no cache yet")
+                    }
                     Row(
                         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        if (running != null) CircularProgressIndicator(Modifier.padding(end = 4.dp).size(10.dp), strokeWidth = 1.5.dp)
                         Text(
-                            "${list.size} torrents · ${formatBytes(list.sumOf { it.size })}  │  " +
-                                "${refreshedAt?.let { "cache ${LocalTime.dateTimeIso(it)}" } ?: "no cache yet"}",
+                            "${list.size} torrents · ${formatBytes(list.sumOf { it.size })}  │  $cache",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -313,7 +320,7 @@ fun LibraryScreen(
                     )
                 }
                 else -> LazyColumn(Modifier.fillMaxSize()) {
-                    items(list, key = { it.node.key }) { row ->
+                    val line: @Composable (TreeRow) -> Unit = { row ->
                         TreeLine(
                             row,
                             focused = row.node.key == focused?.key,
@@ -324,6 +331,18 @@ fun LibraryScreen(
                             onChip = { chipFor = row },
                             onRelink = { row.saved?.record?.let(vm.saved::openRelink) },
                         )
+                    }
+                    if (!byCategory) {
+                        items(list, key = { it.node.key }) { row -> line(row) }
+                    } else {
+                        // Category sections (D-091): a pinned header with counts; tapping it closes the section.
+                        Sections.library(list) { categoriesById[it] }.forEach { (info, sectionRows) ->
+                            val closed = info.category in closedSections
+                            stickyHeader(key = "h" + info.category.name) {
+                                SectionHeaderRow(info, closed) { closedSections = if (closed) closedSections - info.category else closedSections + info.category }
+                            }
+                            if (!closed) items(sectionRows, key = { it.node.key }) { row -> line(row) }
+                        }
                     }
                 }
             }
@@ -353,7 +372,7 @@ fun LibraryScreen(
  * the touch target (at least 48 dp). Selected rows are tinted; partly downloaded rows show a
  * fill behind the text, which goes once the file is complete.
  */
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun TreeLine(row: TreeRow, focused: Boolean, onTap: () -> Unit, onLongPress: () -> Unit, onQuick: () -> Unit, onChip: () -> Unit, onRelink: () -> Unit) {
     val node = row.node
@@ -412,7 +431,16 @@ private fun TreeLine(row: TreeRow, focused: Boolean, onTap: () -> Unit, onLongPr
                 )
             }
             Text(statsLine(node), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = dim))
-            stateLine(row)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = if (it.startsWith("!")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary) }
+            // What TBxDM is doing with it, in words (D-087). Each piece wraps whole, never cut.
+            val parts = stateParts(row)
+            if (parts.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                parts.forEach { p ->
+                    Text(
+                        p.text, style = MaterialTheme.typography.bodySmall, softWrap = false,
+                        color = if (p.problem) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
         }
         when {
             // A saved copy is gone from a place the app can see: ! opens Relink (D-063).
@@ -467,36 +495,47 @@ private fun statsLine(node: Node): String = when (node) {
     is Node.File -> formatBytes(node.size)
 }
 
+/** One piece of a row's state line; [problem] pieces show in the error colour. */
+internal data class StatePart(val text: String, val problem: Boolean = false)
+
 /**
- * What TBxDM is doing with it: "↓ 3 · 1.1 GiB · 42%  │  ✓ 5 · 1.9 GiB" for folders; for a file
- * "↓ 42% · paused". ↓ = queued (the Transfers icon), ✓ = saved (the badge). Null when neither.
+ * What TBxDM is doing with it, in words, never glyphs (D-087): for folders and torrents
+ * "queued: 3 files · 1.1 GiB left · 42%", "saved: 5 files · 1.9 GiB (2 away)", "missing: 1 file";
+ * for a file "queued · 42%", "paused · 42%", "saved", "saved on 32 GB SD card" or
+ * "missing on 32 GB SD card". Empty when none applies.
  */
-private fun stateLine(row: TreeRow): String? {
+internal fun stateParts(row: TreeRow): List<StatePart> {
     val node = row.node
     if (node is Node.File) {
         val j = row.job
         val s = row.saved
-        if (j == null || j.state == JobState.Completed) return when (s?.state) {
-            app.softfog.tbdm.data.SavedState.Away -> "✓ on ${s.endpoint}"
-            app.softfog.tbdm.data.SavedState.Missing -> if (row.savedFiles == 0) "! missing on ${s.endpoint}" else null
-            else -> null
-        }
+        if (j == null || j.state == JobState.Completed) return listOfNotNull(
+            when (s?.state) {
+                app.softfog.tbdm.data.SavedState.Away -> StatePart("saved on ${s.endpoint}")
+                app.softfog.tbdm.data.SavedState.Missing -> if (row.savedFiles == 0) StatePart("missing on ${s.endpoint}", problem = true) else null
+                else -> if (row.savedFiles > 0) StatePart("saved") else null
+            },
+        )
         val pct = if (j.size > 0) (j.bytes * 100 / j.size).toInt() else 0
-        return when {
-            j.state == JobState.Queued && j.bytes == 0L -> "↓ queued"
-            j.state == JobState.Queued -> "↓ $pct%"
-            else -> "↓ $pct% · ${j.state.label}"
-        }
+        return listOf(
+            when {
+                j.state == JobState.Queued && j.bytes == 0L -> StatePart("queued")
+                j.state == JobState.NeedsAttention -> StatePart("${j.state.label} · $pct%", problem = true)
+                else -> StatePart("${j.state.label} · $pct%")
+            },
+        )
     }
     val queued = if (row.queuedFiles > 0) {
         val left = row.queuedSize - row.queuedSavedBytes
         val pct = if (left > 0) ((row.queuedDone - row.queuedSavedBytes).coerceAtLeast(0) * 100 / left).toInt() else 0
-        "↓ ${row.queuedFiles} · ${formatBytes(left)} · $pct%"
+        StatePart("queued: ${files(row.queuedFiles)} · ${formatBytes(left)} left · $pct%")
     } else null
-    val saved = if (row.savedFiles > 0) "✓ ${row.savedFiles} · ${formatBytes(row.savedBytes)}" + (if (row.awayFiles > 0) " (${row.awayFiles} away)" else "") else null
-    val missing = if (row.missingFiles > 0) "! ${row.missingFiles} missing" else null
-    return listOfNotNull(queued, saved, missing).joinToString("  │  ").ifEmpty { null }
+    val saved = if (row.savedFiles > 0) StatePart("saved: ${files(row.savedFiles)} · ${formatBytes(row.savedBytes)}" + (if (row.awayFiles > 0) " (${row.awayFiles} away)" else "")) else null
+    val missing = if (row.missingFiles > 0) StatePart("missing: ${files(row.missingFiles)}", problem = true) else null
+    return listOfNotNull(queued, saved, missing)
 }
+
+private fun files(n: Int) = if (n == 1) "1 file" else "$n files"
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
@@ -606,16 +645,3 @@ private fun infoLine(node: Node): String = when (node) {
 
 
 private fun formatDate(epochMillis: Long): String = LocalTime.date(epochMillis)
-
-/** A Material filter chip with a check while on (D-063: Hide saved, Hide watched). */
-@Composable
-private fun ToggleChip(label: String, on: Boolean, onChange: (Boolean) -> Unit) {
-    androidx.compose.material3.FilterChip(
-        selected = on,
-        onClick = { onChange(!on) },
-        label = { Text(label) },
-        leadingIcon = if (on) {
-            { Icon(painterResource(R.drawable.ic_check), contentDescription = null, modifier = Modifier.size(androidx.compose.material3.FilterChipDefaults.IconSize)) }
-        } else null,
-    )
-}

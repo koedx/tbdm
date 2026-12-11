@@ -8,9 +8,16 @@ starts with its highlights; changes land in Unreleased with the commit that make
 ## [Unreleased]
 
 ### Highlights
-- The Library and Transfers footers show the build number beside the version, e.g. v0.6.1 (70) · 2026-12-10, so you can tell which install you're on without opening About
+- The Library and Transfers footers show the build number beside the version, e.g. v0.6.9 (70) · 2026-12-11, so you can tell which install you're on without opening About
 - SoftFog Core 0.7.0 (from 0.5.0): after allowing installs in Android's setting, one tap continues an update; leftover update files are cleaned up at startup
+- Completed has Sort (finished or name, either way round), a Folders view that shows finished files under their torrents and folders, and a Categories view with Shows, Movies, Audiobooks and Other sections you can fold away. The Library has a Categories chip too
+- Queue numbers now belong to files still to download: when #3 finishes, #4 and #5 become #3 and #4, and the next file you add is #5
+- Library rows say "queued:", "saved:" and "missing:" in words instead of ↓ ✓ !, and each state has exactly one icon everywhere
+- The library refreshes once when the app starts and when you ask, and does it quietly in the footer instead of with a bar and a message
+- Safer pairing: the 6-digit code now includes fresh random numbers from both devices, exchanged commit-first, so nobody in between can make the codes match. Update both devices before pairing
+- Fixed: moving finished files from Transfers (Move to…, a sorting folder, a new default folder) no longer makes the Library show them as missing; files moved by earlier versions are relinked on their own (D-086)
 - Sessions: manage another device's TBxDM from this one, like tmux. Turn on Remote access → Host this session on the phone, then on the tablet open ☰ → Add session, compare the 6-digit code and accept. You get the phone's Transfers (start, pause, reorder, skip, remove), its library to queue from, and its Diagnostics log. Several devices can attach at once, and each change is announced
+- Fixed: on some phones the queue backup couldn't be saved and the error repeated; it's now saved anyway, and the error shows once with where to look (D-079)
 - Change the default download folder any time: ⋮ → Download location… offers each storage's Download/torbox (internal or SD card) or any folder, and can take every active job (and, if you like, completed files) along, after checking space and write access
 - Transfers: select jobs and Move to… another folder or back to the default; jobs not saving to the default folder show where they go
 - Auto-sorting: new downloads go into Shows, Movies, Audiobooks or Other folders, detected from the file names; change a torrent's folder in its info pane, or turn sorting off in ⋮. Files you already have stay where they are
@@ -30,6 +37,10 @@ starts with its highlights; changes land in Unreleased with the commit that make
 - Folders show whether they are open or closed with standard › and ⌄ arrows
 
 ### Added
+- Completed: Sort menu (Finished, Name; tap again to reverse), Folders and Categories chips; your choice is kept (D-090)
+- Library: Categories chip with Shows, Movies, Audiobooks and Other sections, each with torrent, file and size counts; tap a header to fold it (D-091)
+- Completed rows show the offline badge when the file is saved, like the Library
+- A unit test keeps text glyphs (✓ ↓ ✗) out of the UI, so a state never gets a second symbol (D-088)
 - ☰ Sessions drawer: This device, remembered hosts, Add session (tethering host, address, or a network scan) and Remote access (D-077)
 - Remote access: host this session on port 47811, device name, who is attached (Disconnect), paired devices with nickname, note and Remove (D-075, D-076)
 - Download location… in the Library ⋮ menu and a Default download folder card in Storage volumes, with free space for each storage (D-069)
@@ -54,6 +65,11 @@ starts with its highlights; changes land in Unreleased with the commit that make
 - Delta savings on the update card ("full APK 9.4 MiB · this update ≈ 1.3 MiB (86% less)"), during the download and in the "updated" notification.
 
 ### Changed
+- Library row stats use words: "queued: 3 files · 1.1 GiB left · 42%", "saved: 5 files · 1.9 GiB", "missing: 1 file"; a file reads "queued", "paused · 42%", "saved on 32 GB SD card" (D-087)
+- Completed reads "finished: Dec 7, 3:12 AM" instead of "✓ Dec 7"; the Storage volumes check says pass or fail; the folder chooser marks the current folder "(current)" (D-088)
+- Only jobs still to download are numbered; a finished or skipped job gives up its number and the ones below move up. Download again or unskip puts a job at the end; Undo of a skip puts it back in its place. Queues from earlier builds are renumbered once (D-089)
+- The library refreshes once per app start, after adding or deleting a torrent in TBxDM, and when you ask; reopening the app soon after uses the cache (D-092)
+- Refreshing shows a small spinner and the page in the footer, then "+3 new, 1 removed" for a few seconds; no progress bar, no "Library up to date" message, and being offline only says "offline" in the footer (D-092)
 - A new default download folder applies from the next file of a running download, not only from the next run
 - Database schema 6 (torrents' sorting folders; automatic migration). The queue backup file keeps them too (version 4).
 - Torrents with files already downloaded, partly downloaded, saved or in History before auto-sorting stay unsorted, so nothing moves or downloads again.
@@ -79,9 +95,13 @@ starts with its highlights; changes land in Unreleased with the commit that make
 ### Removed
 - tbdm's own updater code; its saved state and notification channels are cleaned up on the first start.
 
+### Fixed
+- Files moved by TBxDM keep their saved record: the record follows the file, so the Library, Transfers and Saved never show a `!` for a move the app made itself. Records left behind by earlier moves are repaired by the background scan (D-086)
+
 ## [0.5.0] - 2026-12-07
 
 ### Highlights
+- Safer pairing: the 6-digit code now includes fresh random numbers from both devices, exchanged commit-first, so nobody in between can make the codes match. Update both devices before pairing
 - Bottom navigation bar: Library, Transfers, History and Saved (the last two arrive in coming builds)
 - Cleaner library rows: quick add ⊕ / remove ⊖, queue position chip, offline badge, added and cached dates
 - Sort by name, date added or size, in either direction
@@ -97,114 +117,137 @@ starts with its highlights; changes land in Unreleased with the commit that make
 ## [0.4.14] - 2026-12-05
 
 ### Highlights
+- Safer pairing: the 6-digit code now includes fresh random numbers from both devices, exchanged commit-first, so nobody in between can make the codes match. Update both devices before pairing
 - Drag to reorder the queue, swipe to skip or remove (with Undo), and a speed limit that applies live
 
 ## [0.4.13] - 2026-12-05
 
 ### Highlights
+- Safer pairing: the 6-digit code now includes fresh random numbers from both devices, exchanged commit-first, so nobody in between can make the codes match. Update both devices before pairing
 - Queue rows show the same progress fill as the library
 
 ## [0.4.12] - 2026-12-05
 
 ### Highlights
+- Safer pairing: the 6-digit code now includes fresh random numbers from both devices, exchanged commit-first, so nobody in between can make the codes match. Update both devices before pairing
 - Library | Queue dashboard, with queue selection: Move to top, Remove, Skip and Undo
 
 ## [0.4.11] - 2026-12-05
 
 ### Highlights
+- Safer pairing: the 6-digit code now includes fresh random numbers from both devices, exchanged commit-first, so nobody in between can make the codes match. Update both devices before pairing
 - Select first, then act: a command bar for selected files, standard icons and placement, and fzf filter help (ⓘ)
 
 ## [0.4.10] - 2026-12-05
 
 ### Highlights
+- Safer pairing: the 6-digit code now includes fresh random numbers from both devices, exchanged commit-first, so nobody in between can make the codes match. Update both devices before pairing
 - Fixed: Start did nothing (its preflight was cancelled before it ran)
 
 ## [0.4.9] - 2026-12-04
 
 ### Highlights
+- Safer pairing: the 6-digit code now includes fresh random numbers from both devices, exchanged commit-first, so nobody in between can make the codes match. Update both devices before pairing
 - Diagnostics: an in-app log with adjustable detail, and long-press tools on Start
 
 ## [0.4.8] - 2026-12-04
 
 ### Highlights
+- Safer pairing: the 6-digit code now includes fresh random numbers from both devices, exchanged commit-first, so nobody in between can make the codes match. Update both devices before pairing
 - A notification follows an in-app update: progress, speed, time left and Cancel
 
 ## [0.4.7] - 2026-12-04
 
 ### Highlights
+- Safer pairing: the 6-digit code now includes fresh random numbers from both devices, exchanged commit-first, so nobody in between can make the codes match. Update both devices before pairing
 - Destination rules, a folder picker, and moving files that have already started
 
 ## [0.4.6] - 2026-12-04
 
 ### Highlights
+- Safer pairing: the 6-digit code now includes fresh random numbers from both devices, exchanged commit-first, so nobody in between can make the codes match. Update both devices before pairing
 - After an in-app update, a notification offers to reopen tbdm
 
 ## [0.4.5] - 2026-12-04
 
 ### Highlights
+- Safer pairing: the 6-digit code now includes fresh random numbers from both devices, exchanged commit-first, so nobody in between can make the codes match. Update both devices before pairing
 - Times are shown in the device's time zone
 
 ## [0.4.4] - 2026-12-04
 
 ### Highlights
+- Safer pairing: the 6-digit code now includes fresh random numbers from both devices, exchanged commit-first, so nobody in between can make the codes match. Update both devices before pairing
 - Test build for the in-app updater
 
 ## [0.4.3] - 2026-12-04
 
 ### Highlights
+- Safer pairing: the 6-digit code now includes fresh random numbers from both devices, exchanged commit-first, so nobody in between can make the codes match. Update both devices before pairing
 - In-app updates with rate-limited checks, downloading only what changed
 
 ## [0.4.2] - 2026-12-04
 
 ### Highlights
+- Safer pairing: the 6-digit code now includes fresh random numbers from both devices, exchanged commit-first, so nobody in between can make the codes match. Update both devices before pairing
 - Fixed a crash at startup
 
 ## [0.4.1] - 2026-12-03
 
 ### Highlights
+- Safer pairing: the 6-digit code now includes fresh random numbers from both devices, exchanged commit-first, so nobody in between can make the codes match. Update both devices before pairing
 - Android 11 and later write to the SD card directly with All files access
 
 ## [0.4.0] - 2026-12-03
 
 ### Highlights
+- Safer pairing: the 6-digit code now includes fresh random numbers from both devices, exchanged commit-first, so nobody in between can make the codes match. Update both devices before pairing
 - Jobs stay until you remove them, a scan finds files already on disk, folders show their progress, and the queue is backed up
 
 ## [0.3.5] - 2026-12-03
 
 ### Highlights
+- Safer pairing: the 6-digit code now includes fresh random numbers from both devices, exchanged commit-first, so nobody in between can make the codes match. Update both devices before pairing
 - Storage volumes check, and SD card writes through the system folder picker
 
 ## [0.3.4] - 2026-12-03
 
 ### Highlights
+- Safer pairing: the 6-digit code now includes fresh random numbers from both devices, exchanged commit-first, so nobody in between can make the codes match. Update both devices before pairing
 - Pause and Resume switch the download notification in place
 
 ## [0.3.3] - 2026-12-03
 
 ### Highlights
+- Safer pairing: the 6-digit code now includes fresh random numbers from both devices, exchanged commit-first, so nobody in between can make the codes match. Update both devices before pairing
 - Start, Pause and Resume with a progress strip on the library screen
 
 ## [0.3.2] - 2026-12-03
 
 ### Highlights
+- Safer pairing: the 6-digit code now includes fresh random numbers from both devices, exchanged commit-first, so nobody in between can make the codes match. Update both devices before pairing
 - Pause and Resume, and a richer download notification
 
 ## [0.3.1] - 2026-12-03
 
 ### Highlights
+- Safer pairing: the 6-digit code now includes fresh random numbers from both devices, exchanged commit-first, so nobody in between can make the codes match. Update both devices before pairing
 - Calmer speed and time-left readings
 
 ## [0.3.0] - 2026-12-01
 
 ### Highlights
+- Safer pairing: the 6-digit code now includes fresh random numbers from both devices, exchanged commit-first, so nobody in between can make the codes match. Update both devices before pairing
 - Downloads: one file at a time in queue order, resuming partial files
 
 ## [0.2.0] - 2026-12-01
 
 ### Highlights
+- Safer pairing: the 6-digit code now includes fresh random numbers from both devices, exchanged commit-first, so nobody in between can make the codes match. Update both devices before pairing
 - fzf-style filter, marking files and folders, and the download queue
 
 ## [0.0.5] - 2026-11-27
 
 ### Highlights
+- Safer pairing: the 6-digit code now includes fresh random numbers from both devices, exchanged commit-first, so nobody in between can make the codes match. Update both devices before pairing
 - First usable build: TorBox sign-in with the key kept in the Android Keystore, a cached library that refreshes in the background, and the library tree

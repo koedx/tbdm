@@ -13,8 +13,14 @@ import okhttp3.OkHttpClient
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 
-/** What a refresh changed, for the snackbar ("3 new torrents, 1 removed"). */
+/** What a refresh changed, for the footer ("+3 new, 1 removed", D-092). */
 data class RefreshResult(val total: Int, val added: Int, val removed: Int) {
+    /** A short note when torrents came or went; null when nothing changed. */
+    val change: String? get() = if (added == 0 && removed == 0) null else listOfNotNull(
+        added.takeIf { it > 0 }?.let { "+$it new" },
+        removed.takeIf { it > 0 }?.let { "$it removed" },
+    ).joinToString(", ")
+
     val summary: String get() = when {
         added == 0 && removed == 0 -> "Library up to date ($total torrents)"
         else -> listOfNotNull(
@@ -33,6 +39,9 @@ class LibraryRepository(
 ) {
     private val db = LibraryDb.open(context, profile.id)
     private val dao = db.dao()
+
+    /** The profile this cache belongs to. */
+    val profileId: String get() = profile.id
 
     val torrents: Flow<List<TorrentEntity>> = dao.torrents()
     val files: Flow<List<FileEntity>> = dao.files()
@@ -96,6 +105,10 @@ class LibraryRepository(
     // ---- auto-sorting (D-066, spec 17-auto-sorting.md) ----
 
     val categories: Flow<List<TorrentCategoryEntity>> = dao.categories()
+    /** View options kept per profile in the meta table (D-090, D-091). */
+    fun viewPref(key: String): Flow<String?> = dao.meta(key)
+    suspend fun setViewPref(key: String, value: String) = dao.putMeta(MetaEntity(key, value))
+
     val autoSort: Flow<Boolean> = dao.meta(LibraryDao.META_AUTO_SORT).map { it != "0" }
 
     suspend fun autoSortNow(): Boolean = dao.metaNow(LibraryDao.META_AUTO_SORT) != "0"
@@ -180,6 +193,9 @@ class LibraryRepository(
 
     suspend fun queueNow(): List<QueueItemEntity> = dao.queueNow()
 
+    /** Renumbers a queue from 0.6.6 or earlier once: finished and skipped jobs give up their numbers (D-089). */
+    suspend fun normalizeQueue() = dao.normalizeQueue()
+
     /** The download journal (D-059): append one finished download; the newest entry per file. */
     suspend fun addJournal(entry: JournalEntity) = dao.addJournal(entry)
     val latestJournal: Flow<List<JournalEntity>> = dao.latestJournal()
@@ -252,6 +268,22 @@ class LibraryRepository(
     suspend fun addSavedIfAbsent(rows: List<SavedFileEntity>) = dao.addSavedIfAbsent(rows)
     suspend fun forgetSaved(rows: List<SavedFileEntity>) = rows.forEach { dao.deleteSaved(it.endpointId, it.relPath) }
     suspend fun moveSaved(old: SavedFileEntity, new: SavedFileEntity) = dao.moveSaved(old, new)
+
+    /**
+     * A file TBxDM moved from [from] to [to] (D-086): its saved record moves with it, so the
+     * Library, Transfers and Saved keep seeing it. Returns false when there was no record to move
+     * or [to] isn't on a storage volume TBxDM knows.
+     */
+    suspend fun followMove(from: java.io.File, to: java.io.File): Boolean {
+        val root = app.softfog.tbdm.storage.SafBackend.primaryRoot.path
+        val loc = SavedPaths.locate(to.path, root) ?: return false
+        val records = dao.savedNow()
+        if (SavedPaths.recordAt(records, from.path, root) == null) return false
+        val (endpoint, _) = ensureVolumeEndpoint(loc.volumeId)
+        val (old, new) = SavedPaths.followMove(records, from.path, endpoint.id, loc.relPath, root) ?: return false
+        dao.moveSaved(old, new)
+        return true
+    }
 
     suspend fun addWatched(rows: List<WatchedEntity>) = dao.addWatched(rows)
     suspend fun clearWatched(keys: List<Pair<String, String>>) = dao.clearWatched(keys)

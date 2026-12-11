@@ -135,7 +135,13 @@ class RemoteClient(initial: Peer, private val store: PeerStore, private val disc
         if (first is Bye) throw Refused(first.reason)
         var w: Frame = first
         if (first is Welcome && first.status == Welcome.PAIRING) {
-            val code = Pairing.code(DeviceIdentity.fingerprint, hostFp)
+            val commit = first.commit ?: throw Refused("${p.display} runs an older TBxDM: update it to pair")
+            val mine = Pairing.nonce()
+            l.send(PairNonce(mine))
+            val reveal = l.receive() as? PairReveal ?: throw Refused("Pairing with ${p.display} stopped")
+            // A reveal that doesn't match the commitment means something in between changed it.
+            if (!Pairing.validNonce(reveal.nonce) || Pairing.commit(reveal.nonce) != commit) throw Refused("Pairing check failed: the answer didn't match what ${p.display} promised. Someone may be in between; try again.")
+            val code = Pairing.code(DeviceIdentity.fingerprint, hostFp, reveal.nonce, mine)
             _state.value = ConnState.Pairing(code)
             val hostName = first.name
             AppLog.i("Remote") { "Pairing with $hostName at ${p.address}, code $code" }
