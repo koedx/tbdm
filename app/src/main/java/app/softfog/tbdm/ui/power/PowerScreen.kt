@@ -1,0 +1,176 @@
+package app.softfog.tbdm.ui.power
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedCard
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.softfog.tbdm.R
+import app.softfog.tbdm.TbdmApp
+import app.softfog.tbdm.download.formatBytes
+import app.softfog.tbdm.download.formatDuration
+import app.softfog.tbdm.power.BatteryReading
+import app.softfog.tbdm.power.PowerMonitor
+import app.softfog.tbdm.power.PowerRecord
+import app.softfog.tbdm.ui.LocalTime
+import app.softfog.tbdm.ui.common.BackAction
+import app.softfog.tbdm.ui.common.IconAction
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+private const val EXPLAIN_ON =
+    "Battery saver on: with the screen off the notification updates once a minute and the app's progress every 30 s; an idle host lets the CPU sleep. Downloads run as usual."
+private const val EXPLAIN_OFF = "Battery saver off: live progress again."
+
+/**
+ * The header's battery icon (D-096): battery saver on or off. Each change says what it does
+ * ([say] shows the message), so the mode is never silent.
+ */
+@Composable
+fun SaverAction(say: (String) -> Unit) {
+    val power = (LocalContext.current.applicationContext as TbdmApp).graph.power
+    val on by power.saver.collectAsStateWithLifecycle()
+    IconAction(
+        if (on) R.drawable.ic_battery_saver else R.drawable.ic_battery_outline,
+        if (on) "Battery saver is on (tap to turn off)" else "Battery saver is off (tap to turn on)",
+        onClick = {
+            power.setSaver(!on)
+            say(if (!on) EXPLAIN_ON else EXPLAIN_OFF)
+        },
+    )
+}
+
+/**
+ * Diagnostics → Power (spec 20-power.md, D-095): battery saver, the test switches, the battery now
+ * and each run's power record, so runs in different modes can be compared.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun PowerScreen(onBack: () -> Unit) {
+    BackHandler(onBack = onBack)
+    val context = LocalContext.current
+    val graph = (context.applicationContext as TbdmApp).graph
+    val power = graph.power
+    val saver by power.saver.collectAsStateWithLifecycle()
+    val batch by power.batchWrites.collectAsStateWithLifecycle()
+    val calm by power.calmScreenOff.collectAsStateWithLifecycle()
+    val running by graph.downloads.state.collectAsStateWithLifecycle()
+    var reload by remember { mutableIntStateOf(0) }
+    var records by remember { mutableStateOf<List<PowerRecord>>(emptyList()) }
+    var now by remember { mutableStateOf<BatteryReading?>(null) }
+    LaunchedEffect(reload, running.running) {
+        records = withContext(Dispatchers.IO) { graph.powerMonitor.records() }
+        now = graph.powerMonitor.reading()
+    }
+
+    Scaffold(topBar = {
+        TopAppBar(title = { Text("Power") }, navigationIcon = { BackAction(onBack) })
+    }) { padding ->
+        LazyColumn(
+            Modifier.fillMaxSize().padding(padding).padding(horizontal = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            item {
+                SwitchRow("Battery saver", if (saver) EXPLAIN_ON else "Live progress (screen on: 4 updates a second; screen off: notification every 15 s). Also the battery icon at the top.", saver) {
+                    power.setSaver(it)
+                }
+            }
+            item { Text("Test switches, for comparing runs (both on is the normal setting)", style = MaterialTheme.typography.titleSmall) }
+            item {
+                SwitchRow("Write 1 MiB at a time", "Off: each network read (about 8 KiB) is written as it arrives, as before 0.6.10. Applies from the next file.", batch, power::setBatchWrites)
+            }
+            item {
+                SwitchRow("Calm notification with the screen off", "Off: the notification is redrawn every second, as before 0.6.10.", calm, power::setCalmScreenOff)
+            }
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Now: " + (now?.let(PowerMonitor::describe) ?: "…"), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                    IconAction(R.drawable.ic_refresh, "Read again", onClick = { reload++ })
+                }
+            }
+            item { HorizontalDivider() }
+            item {
+                Column {
+                Text("Runs, newest first", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    "Each download run records what it cost. For a fair comparison: runs of a similar size, screen off, not charging. " +
+                        "Battery figures under 0.25 GiB are mostly rounding.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                }
+            }
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = {
+                        val text = records.joinToString("\n") { PowerMonitor.summary(it) }
+                        context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("TBxDM power", text))
+                    }, enabled = records.isNotEmpty()) { Text("Copy all") }
+                    OutlinedButton(onClick = { graph.powerMonitor.clear(); reload++ }, enabled = records.isNotEmpty()) { Text("Clear") }
+                }
+            }
+            if (records.isEmpty()) item { Text("No runs recorded yet. The next download run adds one.", style = MaterialTheme.typography.bodyMedium) }
+            items(records) { RecordCard(it) }
+        }
+    }
+}
+
+@Composable
+private fun SwitchRow(title: String, text: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(checked = checked, onCheckedChange = onChange)
+    }
+}
+
+@Composable
+private fun RecordCard(r: PowerRecord) {
+    OutlinedCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text("${LocalTime.dateTimeIso(r.startedAt)} · ${formatDuration(r.seconds)}", style = MaterialTheme.typography.titleSmall)
+            Text(r.modeLine, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+            Text("${r.files} file(s) · ${formatBytes(r.bytes)}" + if (r.seconds > 0) " · ${formatBytes(r.bytes / r.seconds)}/s" else "")
+            val battery = buildString {
+                append("Battery: ${r.batteryStart ?: "?"}% → ${r.batteryEnd ?: "?"}%")
+                r.mahUsed?.let { append(" · ${"%.0f".format(it)} mAh") }
+                r.mahPerGib?.let { append(" · ${"%.0f".format(it)} mAh per GiB") } ?: r.percentPerGib?.let { append(" · ${"%.1f".format(it)}% per GiB") }
+            }
+            Text(battery)
+            Text("CPU: ${r.cpuMs / 1000} s" + (r.cpuSecondsPerGib?.let { " · ${"%.0f".format(it)} s per GiB" } ?: "") + " · screen on ${r.screenOnShare}% of the time")
+            Text(
+                "${r.writes} disk writes · ${r.notifications} notification updates · ${r.uiUpdates} progress updates",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (r.charging) Text("Charging during this run: the battery figures can't be compared.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}

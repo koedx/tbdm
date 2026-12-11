@@ -166,4 +166,19 @@ class TreeModelTest {
         assertTrue(TreeBuilder.isSaved(null, JobProgress(1, 1, app.softfog.tbdm.data.JobState.Completed)))
         assertTrue(!TreeBuilder.isSaved(app.softfog.tbdm.data.SavedState.Missing, JobProgress(1, 1, app.softfog.tbdm.data.JobState.Completed)))
     }
+
+    @Test fun `live bytes touch only the downloading file and its folders`() {
+        val roots = TreeBuilder.build(torrents, files, RootOrder.Alpha)
+        val key = "f1:3"   // Show S01/Subs/Extra/notes.txt, 2 bytes
+        val keys = TreeBuilder.ancestorKeys(roots, key)
+        assertEquals(setOf("t1", "d1:Show S01/Subs", "d1:Show S01/Subs/Extra", key), keys)
+        val jobs = mapOf(key to JobProgress(0, 2, app.softfog.tbdm.data.JobState.Downloading, 1))
+        val rows = TreeBuilder.flatten(roots, null, jobs = jobs)
+        val live = TreeBuilder.withLive(rows, keys, key, base = 0, live = 1, size = 2)
+        live.zip(rows).forEach { (after, before) ->
+            if (after.node.key in keys) assertEquals(before.queuedDone + 1, after.queuedDone) else assertTrue(after === before)
+        }
+        assertEquals(1L, live.first { it.node.key == key }.job!!.bytes)
+        assertEquals(emptySet<String>(), TreeBuilder.ancestorKeys(roots, "f9:9"))
+    }
 }

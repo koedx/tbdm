@@ -452,6 +452,25 @@ What: The HUD (Library and Transfers footers, onboarding, the diagnostics log an
 Why: User request (2026-12-09, approved 2026-12-10): several dev builds share one `APP_VERSION`, and the user doesn't want to open About to tell which install they're on. The run number is what the updater and apkdelta order dev builds by; the commit is only needed when tracing a build to source, which About covers. Recorded as a global workflow preference in dotfiles (W-020); the user asked for the format to live in SoftFog Core so it propagates (2026-12-10).
 Supersedes: the HUD showing only `APP_VERSION` and `REVISION_DATE` (CLAUDE.md, `05-tree-ui.md`, `11-build-signing.md`), and the HUD sharing one truncated line with the footer's other text.
 
+## D-093 · 2026-12-10
+What: The downloader collects network reads in a 1 MiB buffer and writes it when full, at the end of the file and on every way out (pause, lost connection, error), instead of writing each read (about 8 KiB) as it arrives. A test switch in Diagnostics → Power turns it off for comparison.
+Why: User report (2026-12-10): downloads on the Android 11 phone drained the battery much faster than the same downloads in Chrome, with hosting off. Over 1,000 writes a second at 10 MB/s, each a system call and on Android 11+ a trip through FUSE, is the most likely cost found in the code. Flushing on every exit keeps resume exact.
+Supersedes: writing each read directly (spec 08-downloads.md, Files on disk).
+
+## D-094 · 2026-12-10
+What: The in-app run state changes at most 4 times a second with the screen on and every 5 s with it off; the notification is redrawn once a second with the screen on and every 15 s with it off, at once when the screen comes on. The Library tree applies the live bytes only to the downloading file and its folders instead of rebuilding the whole tree every second.
+Why: Same report. Nobody sees progress with the screen off, and each notification redraw costs the system work; rebuilding the tree every second costs CPU while the Library is open.
+Supersedes: fixed 4/s in-app and 1/s notification updates, and the per-second tree rebuild (D-035 progress fill stays).
+
+## D-095 · 2026-12-10
+What: Each download run keeps a power record (battery %, charge counter, temperature, CPU time, screen-on time, bytes, writes, notification and progress updates, the mode) in files/power/runs.jsonl (newest 100), logged under "Power" every 10 minutes and at the end, and shown in Diagnostics → Power with Copy all.
+Why: The user asked for built-in tooling to find what drains the battery and to tell which fixes work (A/B), without adb. Charge counter and CPU time give per-GiB figures that compare runs in different modes.
+Supersedes: nothing.
+
+## D-096 · 2026-12-10
+What: Battery saver, a battery icon at the top of Library and Transfers (off by default): the notification updates every 5 s with the screen on and once a minute with it off and says so, the in-app progress every 30 s with the screen off, hosting sends run state every 10 s and holds its wake lock only while a device is attached. Downloads themselves are unchanged.
+Why: User request (2026-12-10) for a "set and forget" mode with an icon in the header for overnight runs; the user chose fixes, power records and the toggle together (decision card). Saying the mode in the notification keeps it never silent.
+
 ## D-097 · 2026-12-10
 What: Adding and removing torrents (spec 10-torrent-management.md). **+ Add torrent** is an extended FAB on Library's TorBox tab that opens a modal bottom sheet taking magnets and info hashes (hex or base32, any mix, one per line), a `.torrent` file from the system picker, an optional name for a single item and seeding (Auto/Yes/No); items are added one by one with i/N and a result each, and what failed stays in the sheet. Magnet links, `.torrent` files and shares from other apps open the same sheet (activity `singleTask`). Remove from TorBox (info panel chip, or the selection bar for whole torrents) asks in a dialog with **Keep a copy in Archive** ticked by default: ticked, the button is **Archive and remove**; unticked, **Remove permanently** with "This can't be undone". A torrent downloading now can't be removed until paused. Queued jobs not finished leave the queue; finished ones stay in Completed. No up-front online check: offline, TorBox's failure is shown.
 Why: User request and approval of the design doc "TBxDM: add, remove and archive torrents" (2026-12-10, "lgtm", including one button with a tick rather than two destructive buttons side by side). Extended FAB plus bottom sheet is the standard pattern of Android torrent and mail apps; a single destructive button with a default-safe tick avoids a misplaced tap deleting for good.

@@ -23,6 +23,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.io.File
@@ -36,6 +37,8 @@ class DownloadService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var run: Job? = null
     private var watcher: Job? = null
+    private var lastScreen: Boolean? = null
+    private var lastSaver: Boolean? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -54,13 +57,19 @@ class DownloadService : Service() {
         ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(null), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
 
         val graph = (application as TbdmApp).graph
+        val power = graph.power
         watcher = scope.launch {
             var last = 0L
-            graph.downloads.state.collect { s ->
+            // Each redraw costs the system work even with the screen off: once a second while the
+            // screen is on, every 15 s with it off, once a minute in battery saver (D-094). The
+            // screen coming on, or the saver changing, redraws at once.
+            combine(graph.downloads.state, power.interactive, power.saver) { s, on, saver -> Triple(s, on, saver) }.collect { (s, on, saver) ->
                 val t = System.currentTimeMillis()
-                // At most one notification update a second: cheap on a low-power tablet.
-                if (t - last >= 1000 || !s.running) {
+                val changed = on != lastScreen || saver != lastSaver
+                lastScreen = on; lastSaver = saver
+                if (changed || t - last >= power.notificationIntervalMs() || !s.running) {
                     last = t
+                    power.counters.notifications.incrementAndGet()
                     getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification(s))
                 }
             }
@@ -69,6 +78,8 @@ class DownloadService : Service() {
         // only while files are moving.
         val wake = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "tbdm:download")
         wake.acquire(WAKE_TIMEOUT_MS)
+        // The run's power record (D-095): battery, CPU and screen time, with the mode it ran in.
+        graph.powerMonitor.begin(scope, hosting = graph.peers.hosting.value)
         run = scope.launch {
             try {
                 val profile = graph.profiles.current()
@@ -83,6 +94,7 @@ class DownloadService : Service() {
                 graph.downloads.run(graph.library(profile)) { File(graph.profiles.destination.first()) }
             } finally {
                 AppLog.i("Service") { "Run ended: ${graph.downloads.state.value.message}" }
+                graph.powerMonitor.end(graph.downloads.state.value.finished)
                 if (wake.isHeld) wake.release()
                 watcher?.cancel()
                 // Paused: keep the same notification (detach it from the service) and switch it to
@@ -125,11 +137,14 @@ class DownloadService : Service() {
             .addAction(0, "Pause", pause)
         if (s?.current == null) return b.setContentTitle("TBxDM").setContentText(s?.message ?: "Starting downloads").setProgress(0, 0, true).build()
         val name = s.current.path.substringAfterLast('/')
+        // Never silent: in battery saver the notification says so, and how often it updates (D-096).
+        val saver = (application as TbdmApp).graph.power.saver.value
+        val saverNote = if (saver) "Battery saver: updates every minute with the screen off" else null
         // Collapsed: title carries file i/N and %; text carries speed and time left. Expanded: the name and sizes too.
-        return b.setContentTitle("File ${s.index}/${s.count} · ${(s.fraction * 100).toInt()}%")
+        return b.setContentTitle("File ${s.index}/${s.count} · ${(s.fraction * 100).toInt()}%" + if (saver) " · saver" else "")
             .setContentText(speedEtaLine(s))
             .setSubText(name)
-            .setStyle(NotificationCompat.BigTextStyle().bigText("$name\n${speedEtaLine(s)}\n${formatBytes(s.done)} of ${formatBytes(s.total)}"))
+            .setStyle(NotificationCompat.BigTextStyle().bigText(listOfNotNull(name, speedEtaLine(s), "${formatBytes(s.done)} of ${formatBytes(s.total)}", saverNote).joinToString("\n")))
             .setProgress(1000, (s.fraction * 1000).toInt(), false)
             .build()
     }
