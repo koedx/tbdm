@@ -441,3 +441,8 @@ Supersedes: nothing.
 What: The library refreshes automatically once per app start (process) and after an add or delete made in TBxDM, otherwise only on request. Refresh is shown in the footer (spinner, page, then "+3 new, 1 removed" for 5 s; "offline" when unreachable); the progress bar, its text and the "Library up to date"/offline snackbars go. A rejected key and other failures are still announced.
 Why: User request (2026-12-10): TorBox's library changes only by the user's action, and the bar plus snackbar were too loud for a routine step. Showing it in the footer keeps it visible (never silent) without interrupting.
 Supersedes: the refresh progress bar and snackbar of D-010 and 04-library-cache.md; refresh on every screen creation.
+
+## D-079 · 2026-12-10
+What: Atomic writes of small files (queue backup, sidecars) fall back to writing the file in place, then removing the temp file, when the storage refuses the rename; the refusal is logged. Plain renames use `Files.move` with ATOMIC_MOVE and REPLACE_EXISTING, whose exception carries the reason that `File.renameTo` hides. The queue backup's error snackbar shows once per session and reason, with the path and a pointer to Diagnostics.
+Why: On the user's Android 11 phone (All files access on, SD writes working), every backup write failed at renaming `.tbdm-queue-<id>.json.tmp` in internal `Download/torbox`, and the snackbar repeated after each queue change (user report, 2026-12-09). The cause is not known yet (UNVERIFIED); the fallback keeps the backup current meanwhile, and the logged reason will show the cause. Writing in place gives up atomicity only in that case, and the backup has two copies (D-071).
+Supersedes: nothing (refines D-039's atomic write and D-071's error reporting).
