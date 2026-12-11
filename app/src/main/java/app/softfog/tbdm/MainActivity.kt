@@ -40,6 +40,8 @@ class MainActivity : ComponentActivity() {
             // Downloads paused for an update resume on the new version's first start (D-060).
             (application as TbdmApp).busyHook.resumeAfterUpdate()
         }
+        // A magnet link or .torrent opened from another app (D-097); onNewIntent takes later ones.
+        if (savedInstanceState == null) app.softfog.tbdm.ui.addtorrent.Incoming.offer(intent)
         // One flow, so onboarding state and profile always arrive together (no flicker).
         val start = combine(graph.profiles.onboarded, graph.profiles.activeProfile) { done, profile -> Start(done, profile) }
         setContent {
@@ -87,6 +89,15 @@ class MainActivity : ComponentActivity() {
                         var showRemoteAccess by rememberSaveable { mutableStateOf(false) }
                         var addSession by rememberSaveable { mutableStateOf(false) }
                         val closeDrawer: () -> Unit = { drawerScope.launch { drawer.close() } }
+                        // An incoming torrent opens the Library, where the Add sheet takes it (D-097).
+                        val incoming by app.softfog.tbdm.ui.addtorrent.Incoming.pending.collectAsStateWithLifecycle()
+                        androidx.compose.runtime.LaunchedEffect(incoming) {
+                            if (incoming != null) {
+                                dest = Dest.Library; showStorage = false; showLog = false; about = AboutPage.None
+                                showRemoteAccess = false
+                                if (remote != null) graph.sessions.openLocal()
+                            }
+                        }
                         androidx.compose.material3.ModalNavigationDrawer(
                             drawerState = drawer,
                             // Swipe only closes it: a swipe to open would clash with swiping jobs.
@@ -135,6 +146,11 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        app.softfog.tbdm.ui.addtorrent.Incoming.offer(intent)
     }
 }
 

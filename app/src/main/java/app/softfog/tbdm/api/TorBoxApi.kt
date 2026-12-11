@@ -75,22 +75,45 @@ class TorBoxApi(
         return get(url, String.serializer())
     }
 
-    /** `POST torrents/createtorrent` with a magnet link. */
-    suspend fun addMagnet(magnet: String, name: String? = null): CreatedTorrent {
+    /**
+     * `POST torrents/createtorrent` with a magnet link. [seed]: 1 auto, 2 yes, 3 no (null leaves
+     * TorBox's default). The result carries TorBox's `detail`, e.g. "Found Cached Torrent".
+     */
+    suspend fun addMagnet(magnet: String, name: String? = null, seed: Int? = null): AddResult {
         val body = MultipartBody.Builder().setType(MultipartBody.FORM)
             .addFormDataPart("magnet", magnet)
             .apply { if (!name.isNullOrBlank()) addFormDataPart("name", name) }
+            .apply { if (seed != null) addFormDataPart("seed", seed.toString()) }
             .build()
-        return post(url("torrents/createtorrent"), body, CreatedTorrent.serializer())
+        return create(body)
     }
 
     /** `POST torrents/createtorrent` with a `.torrent` file's bytes. */
-    suspend fun addTorrentFile(fileName: String, bytes: ByteArray, name: String? = null): CreatedTorrent {
+    suspend fun addTorrentFile(fileName: String, bytes: ByteArray, name: String? = null, seed: Int? = null): AddResult {
         val body = MultipartBody.Builder().setType(MultipartBody.FORM)
             .addFormDataPart("file", fileName, bytes.toRequestBody(TORRENT_TYPE))
             .apply { if (!name.isNullOrBlank()) addFormDataPart("name", name) }
+            .apply { if (seed != null) addFormDataPart("seed", seed.toString()) }
             .build()
-        return post(url("torrents/createtorrent"), body, CreatedTorrent.serializer())
+        return create(body)
+    }
+
+    private suspend fun create(body: RequestBody): AddResult {
+        val (created, detail) = callWithDetail(Request.Builder().url(url("torrents/createtorrent")).post(body), CreatedTorrent.serializer(), allowNullData = true)
+        return AddResult(created ?: CreatedTorrent(), detail)
+    }
+
+    /**
+     * `GET torrents/exportdata?type=magnet`: the magnet TorBox holds for a torrent, with its
+     * trackers. Its docs say it doesn't work for cached torrents (UNVERIFIED), so callers treat
+     * any failure as "not available".
+     */
+    suspend fun exportMagnet(torrentId: Long): String {
+        val url = url("torrents/exportdata").newBuilder()
+            .addQueryParameter("torrent_id", torrentId.toString())
+            .addQueryParameter("type", "magnet")
+            .build()
+        return get(url, String.serializer())
     }
 
     /** `POST torrents/controltorrent` with `operation: delete`. */
@@ -114,8 +137,11 @@ class TorBoxApi(
         allowNullData: Boolean = false,
     ): T = call(Request.Builder().url(url).post(body), serializer, allowNullData)
 
-    @Suppress("UNCHECKED_CAST")
     private suspend fun <T> call(builder: Request.Builder, serializer: KSerializer<T>, allowNullData: Boolean): T =
+        callWithDetail(builder, serializer, allowNullData).first
+
+    @Suppress("UNCHECKED_CAST")
+    private suspend fun <T> callWithDetail(builder: Request.Builder, serializer: KSerializer<T>, allowNullData: Boolean): Pair<T, String?> =
         withContext(Dispatchers.IO) {
             val request = builder.header("Authorization", "Bearer $apiKey").build()
             val (status, text) = try {
@@ -135,7 +161,7 @@ class TorBoxApi(
             }
             if (!envelope.success) throw TorBoxException.Api(envelope.error, envelope.detail)
             if (status !in 200..299) throw TorBoxException.Http(status, envelope.detail)
-            envelope.data ?: if (allowNullData) (null as T) else throw TorBoxException.BadResponse("no data")
+            (envelope.data ?: if (allowNullData) (null as T) else throw TorBoxException.BadResponse("no data")) to envelope.detail
         }
 
     companion object {

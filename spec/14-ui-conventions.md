@@ -10,7 +10,7 @@ Standard Material 3 patterns ("bspp": best practice, standard patterns) for icon
 - Long press on a list row starts selection; while selecting, a tap toggles a row. Every long-press action is also reachable without a long press, except the Start button's tools menu (`13-diagnostics.md`).
 - Verbs that change data (Add to queue, Remove from queue) are labelled buttons, not icons alone.
 - Search and filter fields: search icon at the start; clear (×) and help (ⓘ) at the end.
-- Short help and option lists open in a bottom sheet; questions that need an answer open a dialog.
+- Short help, option lists and forms (Add torrent) open in a bottom sheet; questions that need an answer open a dialog. A screen's main creating action is an extended floating action button at the bottom right (Library: + Add torrent).
 - Times shown are in the device's time zone and locale (D-045).
 
 ## Glyphs (D-088)
@@ -25,4 +25,4 @@ A state has exactly one glyph and a glyph means exactly one state, on every scre
 | Watched / partly watched | `visibility` / outlined | Library |
 | Queued, finished, paused, skipped | none: words | everywhere |
 
-Actions are not states: ⊕/⊖ (add, remove), the filter chip's check, sort arrows.
+Actions are not states: ⊕/⊖ (add to and remove from the queue), the filter chip's check, sort arrows, + (Add torrent), `unarchive` (Restore from the Archive, D-100; never ⊕, which is Add to queue), `delete` (the Remove from TorBox dialog's icon).

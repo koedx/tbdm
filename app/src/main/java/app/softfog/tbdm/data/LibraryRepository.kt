@@ -43,7 +43,21 @@ class LibraryRepository(
     /** The profile this cache belongs to. */
     val profileId: String get() = profile.id
 
-    val torrents: Flow<List<TorrentEntity>> = dao.torrents()
+    /**
+     * The library, with each torrent's [TorrentEntity.createdAt] set to when the user first added it
+     * (D-098): a torrent restored or re-added keeps its original date, so "Date added" sorts and
+     * shows the user's date. TorBox's own date for this copy is in [torboxAddedAt].
+     */
+    val torrents: Flow<List<TorrentEntity>> = kotlinx.coroutines.flow.combine(dao.torrents(), dao.records()) { list, records ->
+        val first = records.associate { it.torrentKey to it.firstAddedAt }
+        list.map { t ->
+            val at = first[SavedPaths.torrentKey(t.hash, t.id)]?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() }
+            if (at != null && (t.createdAt == null || at < t.createdAt)) t.copy(createdAt = at) else t
+        }
+    }
+
+    /** TorBox's added date of each torrent as it is in the account now (this copy), by torrent id. */
+    val torboxAddedAt: Flow<Map<Long, Long?>> = dao.torrents().map { l -> l.associate { it.id to it.createdAt } }
     val files: Flow<List<FileEntity>> = dao.files()
     val refreshedAt: Flow<String?> = dao.meta(LibraryDao.META_REFRESHED_AT)
 
@@ -65,6 +79,7 @@ class LibraryRepository(
         val torrents = list.map { it.toEntity() }
         val files = list.flatMap { t -> t.files.map { f -> FileEntity(t.id, f.id, f.name, f.shortName ?: f.name.substringAfterLast('/'), f.size, f.mimetype) } }
         dao.replaceLibrary(torrents, files, Instant.now().truncatedTo(ChronoUnit.SECONDS).toString())
+        syncRecords(list)
         val after = torrents.map { it.id }.toSet()
         return RefreshResult(total = after.size, added = (after - before).size, removed = (before - after).size)
     }
@@ -287,6 +302,185 @@ class LibraryRepository(
 
     suspend fun addWatched(rows: List<WatchedEntity>) = dao.addWatched(rows)
     suspend fun clearWatched(keys: List<Pair<String, String>>) = dao.clearWatched(keys)
+
+    // ---- adding, removing and the Archive (D-097..D-100, spec 10-torrent-management.md) ----
+
+    /** Archived torrents (removed from TorBox with "Keep a copy in Archive"). */
+    val archive: Flow<List<TorrentRecordEntity>> = dao.archived()
+    /** Every record, live and archived, for first-added dates. */
+    val records: Flow<List<TorrentRecordEntity>> = dao.records()
+
+    private suspend fun api(): TorBoxApi {
+        val current = profiles.profiles.first().firstOrNull { it.id == profile.id } ?: profile
+        return TorBoxApi(http, profiles.apiKey(current))
+    }
+
+    /** What to add: a magnet (or a hash made into one), or a `.torrent` file. */
+    sealed interface AddSource {
+        val hash: String?
+        val label: String
+        data class Magnet(val magnet: String, override val hash: String?, override val label: String) : AddSource
+        data class File(val fileName: String, val bytes: ByteArray, override val label: String) : AddSource {
+            override val hash: String? get() = null
+            override fun equals(other: Any?) = other is File && other.fileName == fileName && other.bytes.contentEquals(bytes)
+            override fun hashCode() = fileName.hashCode()
+        }
+    }
+
+    /** One add's result, for the sheet's result list. */
+    data class AddOutcome(val label: String, val ok: Boolean, val cached: Boolean, val message: String)
+
+    /**
+     * Adds one torrent to TorBox (online) and writes its record: first added now, unless TBxDM
+     * already knew it (a restore, or a re-add of a torrent it saw before), whose date is kept.
+     * [restoring] is the Archive entry being restored: it leaves the Archive on success, or
+     * keeps the reason on failure.
+     */
+    suspend fun addTorrent(source: AddSource, name: String?, seed: Int?, restoring: TorrentRecordEntity? = null): AddOutcome {
+        val result = try {
+            when (source) {
+                is AddSource.Magnet -> api().addMagnet(source.magnet, name, seed)
+                is AddSource.File -> api().addTorrentFile(source.fileName, source.bytes, name, seed)
+            }
+        } catch (e: app.softfog.tbdm.api.TorBoxException) {
+            val why = e.message ?: "TorBox refused it"
+            restoring?.let { dao.putRecords(listOf(it.copy(restoreError = why))) }
+            app.softfog.tbdm.log.AppLog.i("Torrents") { "Add failed: $why" }
+            return AddOutcome(source.label, ok = false, cached = false, message = why)
+        }
+        val hash = result.created.hash?.let(TorrentInput::normaliseHash) ?: source.hash ?: restoring?.hash
+        val key = hash ?: result.created.torrentId?.let { "id:$it" }
+        var leftArchive = restoring != null
+        if (key != null) {
+            val known = dao.record(key) ?: restoring
+            if (known?.archived == true) leftArchive = true
+            val magnet = (source as? AddSource.Magnet)?.magnet
+            dao.putRecords(listOf(TorrentRecordEntity(
+                torrentKey = key, hash = hash,
+                name = result.created.name ?: known?.name ?: name ?: source.label,
+                size = known?.size ?: 0, fileCount = known?.fileCount ?: 0,
+                firstAddedAt = known?.firstAddedAt ?: nowUtc(),
+                firstAddedSource = known?.firstAddedSource ?: TorrentRecordEntity.SOURCE_TBDM,
+                // A magnet with trackers is worth keeping; one rebuilt from the hash adds nothing.
+                magnet = magnet?.takeIf { TorrentInput.trackers(it) > 0 } ?: known?.magnet,
+                torrentFile = (source as? AddSource.File)?.bytes ?: known?.torrentFile,
+                torrentFileName = (source as? AddSource.File)?.fileName ?: known?.torrentFileName,
+                torboxId = result.created.torrentId ?: known?.torboxId, cachedAt = known?.cachedAt,
+            )))
+            if (restoring != null && restoring.torrentKey != key) dao.deleteRecord(restoring.torrentKey)
+        }
+        if (leftArchive) writeArchiveFile()
+        val label = result.created.name ?: source.label
+        app.softfog.tbdm.log.AppLog.i("Torrents") { "Added ${if (restoring != null) "back " else ""}$label (${result.detail ?: "no detail"})" }
+        return AddOutcome(
+            label, ok = true, cached = result.cached,
+            message = if (result.cached) "Cached, ready to download" else result.detail ?: "Added, TorBox is fetching it",
+        )
+    }
+
+    /**
+     * Removes a torrent from TorBox (online), then from the cache and the queue (jobs not
+     * finished yet; finished ones stay in Transfers → Completed until cleared). With [archive]
+     * its record keeps a snapshot of its files and goes to the Archive; without, the record is
+     * forgotten. Throws [app.softfog.tbdm.api.TorBoxException] when TorBox refuses: then nothing
+     * changes here.
+     */
+    suspend fun removeTorrent(torrentId: Long, archive: Boolean) {
+        val torrent = dao.torrentsNow().firstOrNull { it.id == torrentId } ?: return
+        val key = SavedPaths.torrentKey(torrent.hash, torrent.id)
+        val files = dao.filesOf(torrentId)
+        val known = dao.record(key)
+        val api = api()
+        // The full magnet, with trackers, if TorBox will export it (UNVERIFIED for cached torrents).
+        val exported = if (archive && known?.magnet == null && known?.torrentFile == null) {
+            runCatching { kotlinx.coroutines.withTimeout(15_000) { api.exportMagnet(torrentId) } }.getOrNull()?.takeIf { it.startsWith("magnet:", true) }
+        } else null
+        api.deleteTorrent(torrentId)
+        if (archive) {
+            dao.putRecords(listOf(TorrentRecordEntity(
+                torrentKey = key, hash = torrent.hash?.lowercase(), name = torrent.name, size = torrent.size, fileCount = files.size,
+                firstAddedAt = known?.firstAddedAt ?: torrent.createdAt?.let { Instant.ofEpochMilli(it).toString() } ?: nowUtc(),
+                firstAddedSource = known?.firstAddedSource ?: TorrentRecordEntity.SOURCE_TORBOX,
+                magnet = known?.magnet ?: exported, torrentFile = known?.torrentFile, torrentFileName = known?.torrentFileName,
+                torboxId = torrentId, cachedAt = torrent.cachedAt ?: known?.cachedAt,
+                archivedAt = nowUtc(),
+                filesJson = TorrentRecordEntity.filesJson(files.sortedBy { it.path }.map { ArchiveFile(it.path, it.size) }),
+            )))
+        } else {
+            dao.deleteRecord(key)
+        }
+        val pending = dao.queueNow().filter { it.torrentId == torrentId && it.job != JobState.Completed }
+        dao.dequeue(pending.map { it.torrentId to it.fileId }.toSet())
+        dao.deleteTorrent(torrentId)
+        writeArchiveFile()
+        app.softfog.tbdm.log.AppLog.i("Torrents") {
+            "Removed ${torrent.name} from TorBox" + if (archive) " and archived it (magnet: ${if (known?.magnet != null || exported != null) "kept" else "hash only"})" else " permanently"
+        }
+    }
+
+    /** Takes a torrent out of the Archive for good (asked first). */
+    suspend fun forgetArchived(key: String) {
+        dao.deleteRecord(key)
+        writeArchiveFile()
+    }
+
+    /** Puts entries back into the Archive (Undo, or an import). Never replaces a live record. */
+    suspend fun putArchived(rows: List<TorrentRecordEntity>) {
+        val live = dao.recordsNow().filter { !it.archived }.map { it.torrentKey }.toSet()
+        dao.putRecords(rows.filter { it.torrentKey !in live })
+        writeArchiveFile()
+    }
+
+    /** The archive file in internal storage's Download/torbox (D-099). */
+    fun archiveFile(): java.io.File =
+        java.io.File(java.io.File(app.softfog.tbdm.storage.SafBackend.primaryRoot, app.softfog.tbdm.ui.common.TBXDM_ROOT), ArchiveFileDoc.fileName(profile.accountId))
+
+    /** The archive file's contents, when this profile's Archive is empty and the file holds entries (offered for import). */
+    suspend fun archiveFileOffer(): ArchiveFileDoc? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        if (dao.recordsNow().any { it.archived }) return@withContext null
+        val f = archiveFile()
+        if (!f.isFile) return@withContext null
+        runCatching { ArchiveFileDoc.JSON.decodeFromString(ArchiveFileDoc.serializer(), f.readText()) }.getOrNull()?.takeIf { it.torrents.isNotEmpty() }
+    }
+
+    private val archiveLock = kotlinx.coroutines.sync.Mutex()
+
+    /** Rewrites the archive file atomically (temp + fsync + rename); logged, never fatal. */
+    private suspend fun writeArchiveFile() = archiveLock.withLock {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val target = archiveFile()
+            val records = dao.recordsNow()
+            runCatching {
+                // Nothing archived and no file yet: nothing to write (no empty files left behind).
+                // An existing file is rewritten even when empty, so it never offers torrents
+                // that were restored or deleted from the Archive since.
+                if (records.none { it.archived } && !target.exists()) return@runCatching
+                target.parentFile?.mkdirs()
+                val tmp = java.io.File(target.parentFile, target.name + ".tmp")
+                java.io.FileOutputStream(tmp).use { out ->
+                    out.write(ArchiveFileDoc.JSON.encodeToString(ArchiveFileDoc.serializer(), ArchiveFileDoc.of(profile.accountId, nowUtc(), records)).toByteArray())
+                    out.fd.sync()
+                }
+                if (!tmp.renameTo(target)) { target.delete(); check(tmp.renameTo(target)) { "rename failed" } }
+            }.onFailure { e -> app.softfog.tbdm.log.AppLog.e("Torrents", e) { "Archive file not written: ${e.message}" } }
+        }
+    }
+
+    /** A refresh's effect on the records (D-098): first sight, new ids, archived torrents back in TorBox. */
+    private suspend fun syncRecords(list: List<TorrentDto>) {
+        val existing = dao.recordsNow().associateBy { it.torrentKey }
+        val live = list.map { t ->
+            RecordSync.Live(
+                SavedPaths.torrentKey(t.hash, t.id), t.hash?.lowercase(), t.id, t.name, t.size, t.files.size,
+                parseTorBoxTime(t.createdAt)?.truncatedTo(ChronoUnit.SECONDS)?.toString(), parseTorBoxTime(t.cachedAt)?.toEpochMilli(),
+                t.magnet?.takeIf { it.startsWith("magnet:", true) },
+            )
+        }
+        val changes = RecordSync.changes(live, existing, nowUtc())
+        if (changes.isEmpty()) return
+        dao.putRecords(changes)
+        if (changes.any { existing[it.torrentKey]?.archived == true }) writeArchiveFile()
+    }
 
     /** The database stays open: it is shared with the download service (see [LibraryDb.open]). */
     fun close() = Unit

@@ -11,7 +11,10 @@ Spec version 0.4.6 · Revision date 2026-12-11. v0.6.9 (2026-12-11) adds the CI 
 - The torrent list is refreshed server-side about every 600 s unless forced.
 - `requestdl` links are valid about 3 hours.
 - `user/me` `plan` numbering (0 Free, 1 Essential, 2 Pro, 3 Standard); `user/me` is cheap enough for key checks.
-- `createtorrent` takes multipart `magnet` or `file`, `name`, `seed`, `allow_zip`, and returns `torrent_id`, `hash`.
+- `createtorrent` takes multipart `magnet` or `file`, `name`, `seed`, `allow_zip`, and returns `torrent_id`, `name`, `hash`; its `detail` says "Found Cached Torrent" when TorBox already had it (TBxDM shows "Cached" when `detail` contains "cached").
+- `createtorrent` accepts a magnet holding only the info hash (`xt=urn:btih:` and `dn`, no trackers) and adds a torrent TorBox has cached (restore of "hash only" Archive entries).
+- `exportdata?type=magnet` returns the torrent's magnet in `data`; its docs say it is "not compatible with cached downloads", so it may fail for most torrents (checked by the fish snippet in the 2026-12-10 design doc).
+- `mylist` items carry `magnet` (seen null for the user's torrents on 2026-11-27; whether it is ever filled is unknown).
 - `controltorrent` takes JSON `torrent_id` and `operation: "delete"`.
 - The exact URL of TorBox's API key page.
 - On Android 15+, the `dataSync` foreground service's 6 h limit ends a run through `onTimeout`, and the next start resumes it.

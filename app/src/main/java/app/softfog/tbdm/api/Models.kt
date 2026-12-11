@@ -38,6 +38,8 @@ data class TorrentDto(
     val name: String,
     val size: Long = 0,
     val hash: String? = null,
+    /** The torrent's magnet; null in the user's real response of 2026-11-27 (D-097). */
+    val magnet: String? = null,
     @SerialName("created_at") val createdAt: String? = null,
     @SerialName("updated_at") val updatedAt: String? = null,
     /** When TorBox first cached this torrent (any user); [createdAt] is when it was added to this account (UNVERIFIED). */
@@ -71,6 +73,12 @@ data class CreatedTorrent(
     val name: String? = null,
     val hash: String? = null,
 )
+
+/** A `createtorrent` answer and TorBox's `detail` line ("Found Cached Torrent", …). */
+data class AddResult(val created: CreatedTorrent, val detail: String?) {
+    /** TorBox already had it, so it is ready to download now (detail wording UNVERIFIED). */
+    val cached: Boolean get() = detail?.contains("cached", ignoreCase = true) == true
+}
 
 /**
  * TorBox timestamps are strings; their exact format is UNVERIFIED, so parsing is lenient:

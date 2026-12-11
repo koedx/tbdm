@@ -8,6 +8,8 @@ starts with its highlights; changes land in Unreleased with the commit that make
 ## [Unreleased]
 
 ### Highlights
+- Add torrents from TBxDM: + Add torrent takes magnet links, info hashes (several at once) or a .torrent file, and tapping a magnet link or opening a .torrent anywhere opens it too
+- Remove torrents from TorBox, keeping a copy in the new Archive tab: its files, info hash and dates, so you can restore it later in one tap. TBxDM remembers when you first added each torrent, even after a restore
 - Downloads use less battery: data is written to storage 1 MiB at a time, and with the screen off the notification and progress update far less often
 - Battery saver: tap the battery icon at the top of Library or Transfers for overnight, set-and-forget downloads; the notification then updates once a minute and says so
 - Diagnostics → Power: each download run records the battery and CPU it used, so runs can be compared
@@ -40,6 +42,11 @@ starts with its highlights; changes land in Unreleased with the commit that make
 - Folders show whether they are open or closed with standard › and ⌄ arrows
 
 ### Added
+- + Add torrent sheet: magnets and info hashes (hex or base32) one per line, Paste, .torrent file picker, optional name, seeding Auto/Yes/No, i/N progress and a result per item; failed items stay for a retry (D-097)
+- Magnet links, .torrent files and shares from other apps open the Add sheet (D-097)
+- Remove from TorBox… (info panel, or the selection bar for whole torrents) with Keep a copy in Archive ticked by default; unticked it removes permanently and says so (D-097)
+- Library → Archive tab: removed torrents with files, sizes, first added and archived dates; sort, filter, Restore, Copy magnet, Delete from Archive (D-100)
+- tbdm-archive-<account>.json in Download/torbox keeps the Archive across reinstalls, offered for import when the Archive is empty (D-099)
 - Battery saver icon in the Library and Transfers headers (D-096)
 - Diagnostics → Power: battery saver, test switches and a power record for each run (D-095)
 - Completed: Sort menu (Finished, Name; tap again to reverse), Folders and Categories chips; your choice is kept (D-090)
@@ -70,6 +77,7 @@ starts with its highlights; changes land in Unreleased with the commit that make
 - Delta savings on the update card ("full APK 9.4 MiB · this update ≈ 1.3 MiB (86% less)"), during the download and in the "updated" notification.
 
 ### Changed
+- A torrent's "added" date is when you first added it, kept across removal, restore and re-adding; the info panel also shows TorBox's date for the current copy (D-098)
 - Downloads write 1 MiB at a time instead of every network read (D-093)
 - With the screen off, the download notification updates every 15 s and the Library updates only the row that is downloading (D-094)
 - Library row stats use words: "queued: 3 files · 1.1 GiB left · 42%", "saved: 5 files · 1.9 GiB", "missing: 1 file"; a file reads "queued", "paused · 42%", "saved on 32 GB SD card" (D-087)

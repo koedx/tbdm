@@ -216,6 +216,25 @@ class LibraryViewModel(
     val saved = app.softfog.tbdm.ui.saved.SavedController(repo, viewModelScope, volumes, ::say) { u -> viewModelScope.launch { _undoable.send(u) } }
 
     /**
+     * Adding torrents, removing them from TorBox and the Archive (D-097..D-100). Lazy: it reads the
+     * queue and the undo channel, which are declared further down.
+     */
+    val manage: app.softfog.tbdm.ui.addtorrent.TorrentsController by lazy {
+        app.softfog.tbdm.ui.addtorrent.TorrentsController(
+            repo, viewModelScope, queue, run, ::say,
+            offerUndo = { u -> viewModelScope.launch { _undoable.send(u) } },
+            // After a running refresh, if any: TorBox's list changed since it started.
+            refreshLibrary = { viewModelScope.launch { job?.join(); refreshAfterChange() } },
+        )
+    }
+
+    /** Remove from TorBox… for one torrent (the info panel) or the selected torrents. */
+    fun askRemoveTorrents(ids: Collection<Long>) {
+        val list = torrents.value.orEmpty().filter { it.id in ids }
+        manage.askRemove(list, list.sumOf { it.fileCount })
+    }
+
+    /**
      * Each torrent's category for the sections (D-090, D-091): its stored sorting folder, else what
      * the rules detect from its files as TorBox lists them. Rebuilt off the main thread.
      */
