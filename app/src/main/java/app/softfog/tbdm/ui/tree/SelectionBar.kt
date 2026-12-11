@@ -34,6 +34,7 @@ import app.softfog.tbdm.ui.common.IconAction
 fun SelectionBar(vm: LibraryViewModel, filtering: Boolean) {
     val files by vm.selection.collectAsStateWithLifecycle()
     val selectedKeys by vm.selected.collectAsStateWithLifecycle()
+    val torrents by vm.torrents.collectAsStateWithLifecycle()
     if (selectedKeys.isEmpty()) return
     var more by remember { mutableStateOf(false) }
     Surface(color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth()) {
@@ -57,7 +58,7 @@ fun SelectionBar(vm: LibraryViewModel, filtering: Boolean) {
                         DropdownMenuItem(text = { Text("Clear watched") }, onClick = { more = false; vm.saved.clearWatched(files); vm.clearSelection() })
                         DropdownMenuItem(text = { Text("Saved on… (copies made elsewhere)") }, onClick = { more = false; vm.saved.askMarkSaved(files); vm.clearSelection() })
                         // Whole torrents only (D-097): every file of each one selected.
-                        val whole = files.groupBy { it.torrentId }.filter { (id, f) -> vm.torrents.value.orEmpty().firstOrNull { it.id == id }?.fileCount == f.size }.keys
+                        val whole = files.groupBy { it.torrentId }.filter { (id, f) -> torrents.orEmpty().firstOrNull { it.id == id }?.fileCount == f.size }.keys
                         if (whole.isNotEmpty()) DropdownMenuItem(
                             text = { Text("Remove ${if (whole.size == 1) "torrent" else "${whole.size} torrents"} from TorBox…") },
                             onClick = { more = false; vm.askRemoveTorrents(whole) },
