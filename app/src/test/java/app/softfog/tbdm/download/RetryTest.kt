@@ -91,7 +91,7 @@ class RetryTest {
         assertFalse("progress since the skip", book.networkSuspect(except = b))
     }
 
-    @Test fun `a hold releases network skips; defer puts one back on its timer`() {
+    @Test fun `a hold releases network skips and defer puts one back on its timer`() {
         val book = book()
         book.skip(a, network = true, reason = "lost")
         book.releaseHold()
