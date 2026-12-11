@@ -142,7 +142,7 @@ fun RemoteSessionScreen(client: RemoteClient, onDisconnect: () -> Unit) {
                         OverflowMenu(listOf("Speed limit…" to { speed = true }, "Disconnect" to onDisconnect))
                     },
                 )
-                SessionStrip(peer.display, state, info?.attached?.size ?: 0, receivedAt)
+                SessionStrip(peer.display, state, info?.attached?.size ?: 0, receivedAt, info?.battery, info?.charging == true)
             }
         },
         snackbarHost = { SnackbarHost(snackbar) },
@@ -176,12 +176,14 @@ fun RemoteSessionScreen(client: RemoteClient, onDisconnect: () -> Unit) {
 
 /** "On Phone · Connected · 2 attached", in the tertiary container colour, so it's always clear whose queue this is. */
 @Composable
-private fun SessionStrip(name: String, state: ConnState, attached: Int, receivedAt: Long?) {
+private fun SessionStrip(name: String, state: ConnState, attached: Int, receivedAt: Long?, battery: Int? = null, charging: Boolean = false) {
+    // The host's battery (D-103), so a run that drains it too fast shows at a glance.
+    val power = battery?.let { " · battery $it%" + if (charging) ", charging" else "" } ?: ""
     val seen = receivedAt?.let { " (last seen ${LocalTime.dateTime(it)})" } ?: ""
     val text = when (state) {
         ConnState.Connecting -> "On $name · Connecting…$seen"
         is ConnState.Pairing -> "Pairing: accept on $name if it shows ${Pairing.spaced(state.code)}"
-        ConnState.Connected -> "On $name · Connected · $attached attached"
+        ConnState.Connected -> "On $name · Connected$power · $attached attached"
         is ConnState.Reconnecting -> "On $name · Reconnecting in ${state.inSeconds} s$seen · ${state.why}"
         is ConnState.Failed -> state.why
     }

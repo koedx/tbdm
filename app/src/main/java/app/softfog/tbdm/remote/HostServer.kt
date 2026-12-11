@@ -1,5 +1,13 @@
 package app.softfog.tbdm.remote
 
+import android.content.BroadcastReceiver
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.BatteryManager
+import androidx.core.content.ContextCompat
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
 import android.content.Context
 import app.softfog.tbdm.AppGraph
 import app.softfog.tbdm.AppInfo
@@ -110,10 +118,30 @@ class HostServer(private val context: Context, private val graph: AppGraph, priv
                 HostInfo(name, p?.label, d, cap, att, AppLog.level.name, "${AppInfo.APP_VERSION}")
             }.combine(infoTick) { i, _ -> i.copy(logLevel = AppLog.level.name) }
                 .combine(graph.power.saver) { i, saver -> i.copy(saver = saver) }
+                .combine(batteryFlow()) { i, b -> i.copy(battery = b.first, charging = b.second) }
                 .distinctUntilChanged()
                 .collect { i -> lastInfo = i; broadcast(InfoFrame(i)) }
         }
     }
+
+    /**
+     * The host's battery level and charging state (D-103), from Android's battery broadcast while
+     * hosting; only changes of the whole percent or of charging go out.
+     */
+    private fun batteryFlow(): Flow<Pair<Int?, Boolean>> = callbackFlow {
+        fun read(i: Intent): Pair<Int?, Boolean> {
+            val level = i.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+            val scale = i.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
+            val pct = if (level >= 0 && scale > 0) level * 100 / scale else null
+            return pct to (i.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0)
+        }
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(c: Context, intent: Intent) { trySend(read(intent)) }
+        }
+        val sticky = ContextCompat.registerReceiver(context, receiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED)
+        trySend(sticky?.let(::read) ?: (null to false))
+        awaitClose { runCatching { context.unregisterReceiver(receiver) } }
+    }.distinctUntilChanged()
 
     @Synchronized
     fun stop() {

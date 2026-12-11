@@ -70,6 +70,9 @@ data class HostInfo(
     val version: String? = null,
     /** The host's battery saver (D-102). */
     val saver: Boolean = false,
+    /** The host's battery level in % and whether it is charging (D-103); null if unknown. */
+    val battery: Int? = null,
+    val charging: Boolean = false,
 )
 
 @Serializable
