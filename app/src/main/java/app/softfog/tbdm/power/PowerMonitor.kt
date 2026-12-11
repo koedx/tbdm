@@ -50,9 +50,7 @@ data class PowerRecord(
     val writes: Long,
     val notifications: Long,
     val uiUpdates: Long,
-    /** A Wi-Fi lock was held (D-101). */
-    val wifiLock: Boolean = false,
-    /** The network at the start: Wi-Fi, mobile data, Bluetooth, Ethernet, VPN or other (D-102). */
+    /** The network at the start: Wi-Fi, mobile data, Bluetooth, Ethernet, VPN or other (D-101). */
     val network: String? = null,
     /** Saver or a test switch changed during the run: the mode shown is the one it started with. */
     val modeChanged: Boolean = false,
@@ -73,7 +71,6 @@ data class PowerRecord(
             if (saver) "saver" else "normal",
             if (batchWrites) "1 MiB writes" else "small writes",
             if (calmScreenOff) "calm notification" else "notification 1/s",
-            if (wifiLock) "Wi-Fi lock" else "no Wi-Fi lock",
         ).plus(listOfNotNull(network, if (hosting) "hosting" else null)).joinToString(" · ")
 
     companion object {
@@ -99,8 +96,8 @@ class PowerMonitor(private val context: Context, private val power: Power) {
     private var screenOnMs = 0L
     private var screenSince = 0L
     private var hosting = false
-    /** The mode the run started with (saver, batch writes, calm notification, Wi-Fi lock): the record reports this one. */
-    private var mode = listOf(false, true, true, true)
+    /** The mode the run started with (saver, batch writes, calm notification): the record reports this one (D-101). */
+    private var mode = listOf(false, true, true)
     private var network: String? = null
     private var watch: Job? = null
 
@@ -165,7 +162,7 @@ class PowerMonitor(private val context: Context, private val power: Power) {
             batteryStart = s.percent, batteryEnd = end.percent, chargeStartUah = s.chargeUah, chargeEndUah = end.chargeUah,
             charging = charging || end.plugged, tempStart = s.tempTenthsC, tempEnd = end.tempTenthsC,
             writes = c.writes.get(), notifications = c.notifications.get(), uiUpdates = c.uiUpdates.get(),
-            wifiLock = mode[3], network = network, modeChanged = modeFlags() != mode,
+            network = network, modeChanged = modeFlags() != mode,
         )
         startedAt = null
         AppLog.i("Power") { "Run ends: ${summary(rec)}" }
@@ -188,7 +185,7 @@ class PowerMonitor(private val context: Context, private val power: Power) {
         if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
     }
 
-    private fun modeFlags() = listOf(power.saver.value, power.batchWrites.value, power.calmScreenOff.value, power.wifiLock.value)
+    private fun modeFlags() = listOf(power.saver.value, power.batchWrites.value, power.calmScreenOff.value)
 
     /** The active network's kind, for the record; null if none or unknown. */
     private fun networkNow(): String? = runCatching {
@@ -204,7 +201,7 @@ class PowerMonitor(private val context: Context, private val power: Power) {
         }
     }.getOrNull()
 
-    private fun modeNow() = "saver=${power.saver.value} batchWrites=${power.batchWrites.value} calmScreenOff=${power.calmScreenOff.value} wifiLock=${power.wifiLock.value} network=${network ?: "?"} hosting=$hosting"
+    private fun modeNow() = "saver=${power.saver.value} batchWrites=${power.batchWrites.value} calmScreenOff=${power.calmScreenOff.value} network=${network ?: "?"} hosting=$hosting"
 
     private fun progressLine(): String {
         val c = power.counters

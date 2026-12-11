@@ -492,16 +492,11 @@ Why: User request for an archive view mirroring the library, and approval of `un
 Supersedes: nothing.
 
 ## D-101 · 2026-12-11
-What: The download service holds a Wi-Fi lock (WIFI_MODE_FULL_HIGH_PERF) for the whole run, with a test switch "Keep Wi-Fi at full speed" in Diagnostics → Power (on by default).
-Why: The first power record from the phone (0.6.10) showed the app's own overhead is now small (239 CPU-seconds in 62 minutes, 1 MiB writes, 80 notification updates) but the screen-off run averaged 0.46 MB/s against 1.4 to 1.7 MB/s in earlier runs. A slower run keeps the radio, wake lock and CPU busy longer per GiB; Wi-Fi power save with the screen off is the likely cause (UNVERIFIED). The switch lets runs with and without the lock be compared.
-Supersedes: nothing.
-
-## D-102 · 2026-12-11
-What: A power record reports the mode its run started with (saver and the test switches, read at the start) and flags a change during the run; it adds the network at the start and the average speed.
-Why: The first record was labelled "saver" because the mode was read at the end, after the user turned saver on mid-run. Network kind and speed are needed to compare runs and to test D-101.
+What: A power record reports the mode its run started with (saver and the test switches, read at the start) and flags a change during the run; it adds the network at the start (Wi-Fi, mobile data, Bluetooth, Ethernet, VPN, other) and the average speed.
+Why: The first record from the phone was labelled "saver" because the mode was read at the end, after the user turned saver on mid-run. It also ran at 0.46 MB/s with the screen off against 1.4 to 1.7 MB/s in earlier runs; the phone only uses mobile data (and shares it with the tablet over Bluetooth), so network and speed are needed to tell signal from app cost. A Wi-Fi lock was considered and dropped: the phone never uses Wi-Fi.
 Supersedes: reading the mode at the end of the run (D-095).
 
-## D-103 · 2026-12-11
+## D-102 · 2026-12-11
 What: Sessions carry power: the host's info frame includes its battery saver state; new requests `power` (records as summary lines) and `saver` (on/off). The remote top bar has the host's battery icon, and remote Diagnostics a Power button listing the records with Copy all. The remote log-detail chips are labelled as setting what the host records from now on.
-Why: The user reads the phone's Diagnostics from the tablet through a session and found no Power there; they also read the chips as a filter, which they are not.
+Why: The user reads the phone's Diagnostics from the tablet through a session and found no Power there; they also read the chips as a filter, which they are not. Full remote/local parity (same screens for both) is designed separately.
 Supersedes: nothing.

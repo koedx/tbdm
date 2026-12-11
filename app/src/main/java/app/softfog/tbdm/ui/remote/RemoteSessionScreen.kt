@@ -131,7 +131,7 @@ fun RemoteSessionScreen(client: RemoteClient, onDisconnect: () -> Unit) {
                         }
                     },
                     actions = {
-                        // The host's battery saver (D-103): the same icon as on the host itself.
+                        // The host's battery saver (D-102): the same icon as on the host itself.
                         val saver = info?.saver == true
                         IconAction(
                             if (saver) R.drawable.ic_battery_saver else R.drawable.ic_battery_outline,
@@ -451,7 +451,7 @@ private fun RemoteDiagnostics(client: RemoteClient, act: Act) {
         OutlinedTextField(filter, { filter = it }, singleLine = true, label = { Text("Filter") }, modifier = Modifier.fillMaxWidth())
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = { reload++ }, enabled = !loading) { Text("Refresh") }
-            // Power records (D-103): newest first, one line each, the same as Copy all on the host.
+            // Power records (D-102): newest first, one line each, the same as Copy all on the host.
             OutlinedButton(onClick = {
                 act({
                     val r = client.op(Op.POWER)

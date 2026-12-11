@@ -81,7 +81,6 @@ fun PowerScreen(onBack: () -> Unit) {
     val saver by power.saver.collectAsStateWithLifecycle()
     val batch by power.batchWrites.collectAsStateWithLifecycle()
     val calm by power.calmScreenOff.collectAsStateWithLifecycle()
-    val wifi by power.wifiLock.collectAsStateWithLifecycle()
     val running by graph.downloads.state.collectAsStateWithLifecycle()
     var reload by remember { mutableIntStateOf(0) }
     var records by remember { mutableStateOf<List<PowerRecord>>(emptyList()) }
@@ -109,9 +108,6 @@ fun PowerScreen(onBack: () -> Unit) {
             }
             item {
                 SwitchRow("Calm notification with the screen off", "Off: the notification is redrawn every second, as before 0.6.10.", calm, power::setCalmScreenOff)
-            }
-            item {
-                SwitchRow("Keep Wi-Fi at full speed", "Holds a Wi-Fi lock while downloading, so Wi-Fi doesn't slow down in power save with the screen off. Off: as before 0.6.12. Applies from the next run.", wifi, power::setWifiLock)
             }
             item {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
