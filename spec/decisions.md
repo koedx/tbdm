@@ -490,3 +490,18 @@ Supersedes: nothing.
 What: Library gets a Material primary tab row: **TorBox** and **Archive (N)**. Archive rows mirror torrent rows (name; files and size; `added: … · archived: …`; "hash only" when no magnet or file was saved), expand to a read-only file list, sort by Archived (default, newest first), First added, Name or Size (reversible), and follow the Library filter. Restore uses Material's `unarchive` icon and asks first, then runs the add flow with the saved `.torrent`, saved magnet, or a magnet built from the hash; on success the entry leaves the Archive with its first-added date kept; on failure it stays with the reason. An archived torrent that reappears in the library by any route leaves the Archive. Delete from Archive asks first and offers Undo. The new action glyphs (+, `unarchive`, `delete`) are listed in 14-ui-conventions.md's Glyphs section (D-088).
 Why: User request for an archive view mirroring the library, and approval of `unarchive` instead of ⊕ (⊕ already means Add to queue; the user asked that glyphs never mean two things).
 Supersedes: nothing.
+
+## D-101 · 2026-12-11
+What: A power record reports the mode its run started with (saver and the test switches, read at the start) and flags a change during the run; it adds the network at the start (Wi-Fi, mobile data, Bluetooth, Ethernet, VPN, other) and the average speed.
+Why: The first record from the phone was labelled "saver" because the mode was read at the end, after the user turned saver on mid-run. It also ran at 0.46 MB/s with the screen off against 1.4 to 1.7 MB/s in earlier runs; the phone only uses mobile data (and shares it with the tablet over Bluetooth), so network and speed are needed to tell signal from app cost. A Wi-Fi lock was considered and dropped: the phone never uses Wi-Fi.
+Supersedes: reading the mode at the end of the run (D-095).
+
+## D-102 · 2026-12-11
+What: Sessions carry power: the host's info frame includes its battery saver state; new requests `power` (records as summary lines) and `saver` (on/off). The remote top bar has the host's battery icon, and remote Diagnostics a Power button listing the records with Copy all. The remote log-detail chips are labelled as setting what the host records from now on.
+Why: The user reads the phone's Diagnostics from the tablet through a session and found no Power there; they also read the chips as a filter, which they are not. Full remote/local parity (same screens for both) is designed separately.
+Supersedes: nothing.
+
+## D-103 · 2026-12-11
+What: The host sends its battery level (whole %) and charging state in the info frame whenever either changes, read from Android's battery broadcast while hosting; the remote session strip shows "battery N%" (", charging").
+Why: User request (2026-12-11): watching the phone's battery from the tablet makes a run that drains it too quickly obvious. Sending only on change keeps Bluetooth traffic and wake-ups to a few a hour.
+Supersedes: nothing.

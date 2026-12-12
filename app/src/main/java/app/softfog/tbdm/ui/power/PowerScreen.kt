@@ -102,7 +102,7 @@ fun PowerScreen(onBack: () -> Unit) {
                     power.setSaver(it)
                 }
             }
-            item { Text("Test switches, for comparing runs (both on is the normal setting)", style = MaterialTheme.typography.titleSmall) }
+            item { Text("Test switches, for comparing runs (all on is the normal setting; each applies from the next run or file)", style = MaterialTheme.typography.titleSmall) }
             item {
                 SwitchRow("Write 1 MiB at a time", "Off: each network read (about 8 KiB) is written as it arrives, as before 0.6.10. Applies from the next file.", batch, power::setBatchWrites)
             }
@@ -158,7 +158,7 @@ private fun RecordCard(r: PowerRecord) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text("${LocalTime.dateTimeIso(r.startedAt)} · ${formatDuration(r.seconds)}", style = MaterialTheme.typography.titleSmall)
             Text(r.modeLine, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-            Text("${r.files} file(s) · ${formatBytes(r.bytes)}" + if (r.seconds > 0) " · ${formatBytes(r.bytes / r.seconds)}/s" else "")
+            Text("${r.files} file(s) · ${formatBytes(r.bytes)}" + if (r.seconds > 0) " · ${formatBytes(r.bytesPerSecond)}/s on average" else "")
             val battery = buildString {
                 append("Battery: ${r.batteryStart ?: "?"}% → ${r.batteryEnd ?: "?"}%")
                 r.mahUsed?.let { append(" · ${"%.0f".format(it)} mAh") }
@@ -170,6 +170,7 @@ private fun RecordCard(r: PowerRecord) {
                 "${r.writes} disk writes · ${r.notifications} notification updates · ${r.uiUpdates} progress updates",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            if (r.modeChanged) Text("Battery saver or a test switch changed during this run; the mode shown is the one it started with.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             if (r.charging) Text("Charging during this run: the battery figures can't be compared.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
         }
     }
