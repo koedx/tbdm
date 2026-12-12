@@ -68,7 +68,7 @@ class TbdmApp : Application() {
         )
         retireOldUpdater()
         // Hosting restarts with the app if it was on (spec 18-sessions.md, Hosting); after a reboot
-        // or an update, BootReceiver starts the app for this (D-106).
+        // or an update, BootReceiver starts the app for this (D-107).
         if (graph.peers.hosting.value) HostingService.start(this)
     }
 

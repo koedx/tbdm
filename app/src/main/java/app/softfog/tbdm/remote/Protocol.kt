@@ -141,6 +141,8 @@ data class Reply(
     val torrents: List<TorrentRow>? = null,
     val files: List<FileRow>? = null,
     val log: String? = null,
+    /** Self-check results (D-105). */
+    val checks: List<app.softfog.tbdm.diag.CheckResult>? = null,
 ) : Frame
 
 @Serializable @SerialName("notice")
@@ -172,6 +174,8 @@ object Op {
     const val POWER = "power"
     /** Battery saver on the host: text "on" or "off" (D-102). */
     const val SAVER = "saver"
+    /** Runs the host's self-check; text = a headless fix's name applies it first (D-105). */
+    const val SELF_CHECK = "selfCheck"
 }
 
 object Wire {

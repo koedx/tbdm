@@ -8,7 +8,7 @@ import app.softfog.tbdm.log.AppLog
 
 /**
  * Starts hosting after the device restarts, or after TBxDM is updated, when hosting was on
- * (spec 18-sessions.md, Hosting, D-106). Hosting off means this does nothing: there is no
+ * (spec 18-sessions.md, Hosting, D-107). Hosting off means this does nothing: there is no
  * separate "start at boot" setting.
  *
  * Android starts the app's process to deliver the broadcast, and TbdmApp.onCreate already starts

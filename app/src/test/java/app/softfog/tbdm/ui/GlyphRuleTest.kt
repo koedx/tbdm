@@ -5,10 +5,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * One glyph per state (D-088, spec 14-ui-conventions.md, Glyphs): states are shown with the icons
- * in the spec's table or in words. Text glyphs that once doubled for a state (✓ saved or finished,
- * ↓ queued, ✗ failed) must not come back in a UI string. To add a glyph, add it to the spec's table
- * first, then here if it needs guarding.
+ * Glyphs are welcome when consistent and unambiguous (D-088, D-106, spec 14-ui-conventions.md,
+ * Glyphs). The text glyphs whose download-state meanings were retired (✓ saved or finished,
+ * ↓ queued, ✗ failed) stay out of UI strings until the spec's table gives one a new, single
+ * meaning; then drop it from [banned].
  */
 class GlyphRuleTest {
     private val banned = listOf('✓', '✔', '↓', '✗', '✘')

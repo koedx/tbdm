@@ -40,7 +40,7 @@
 - `INTERNET`, `ACCESS_NETWORK_STATE`.
 - Storage: `09-storage.md`.
 - Foreground service (`dataSync`) and its notification; `POST_NOTIFICATIONS` on API 33+; `WAKE_LOCK`. The user-initiated job permission on API 34+ is deferred (D-023).
-- Hosting a session (`18-sessions.md`): `FOREGROUND_SERVICE_CONNECTED_DEVICE` with `CHANGE_NETWORK_STATE` (the type's required companion on API 34+), and `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` to ask for the exemption once; `RECEIVE_BOOT_COMPLETED` so hosting that was on starts again after a restart or an update (D-106).
+- Hosting a session (`18-sessions.md`): `FOREGROUND_SERVICE_CONNECTED_DEVICE` with `CHANGE_NETWORK_STATE` (the type's required companion on API 34+), and `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` to ask for the exemption once; `RECEIVE_BOOT_COMPLETED` so hosting that was on starts again after a restart or an update (D-107).
 
 ## Versioning
 - `appVersion` and `revisionDate` in `app/build.gradle.kts`, exposed as `BuildConfig.APP_VERSION` and `BuildConfig.REVISION_DATE`, shown together in the HUD with `BuildConfig.BUILD_RUN` (`GITHUB_RUN_NUMBER`, 0 locally) as `v0.6.1 (70) · 2026-12-10` (D-078).
