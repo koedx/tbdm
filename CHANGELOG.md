@@ -8,6 +8,7 @@ starts with its highlights; changes land in Unreleased with the commit that make
 ## [Unreleased]
 
 ### Highlights
+- Sessions: ⋮ → Settings in an attached session changes the phone's speed limit, retries, sorting, battery saver, log detail and (when nothing would move) its download location from the tablet. Rows that need the phone itself say so
 - Settings: ⋮ → Settings on every main view gathers speed limit, retries, sorting, battery saver, download location, storage access, notifications, remote access, Diagnostics and About on one page. Library's ⋮ is down to Speed limit and Settings
 - Settings → TorBox accounts: test your API key, or replace it with a new one for the same account; the cache and queue stay. The "key rejected" banner opens Settings
 - Hosting comes back on its own after the phone restarts or TBxDM updates, if it was on, so the tablet can attach without anyone opening the app on the phone. Stop hosting in the notification keeps it off

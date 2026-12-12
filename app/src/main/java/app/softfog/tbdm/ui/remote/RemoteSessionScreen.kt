@@ -139,7 +139,9 @@ fun RemoteSessionScreen(client: RemoteClient, onDisconnect: () -> Unit) {
                             onClick = { act({ client.op(Op.SAVER, text = if (saver) "off" else "on") }, null) },
                         )
                         IconAction(R.drawable.ic_refresh, "Reconnect", onClick = client::reconnect)
-                        OverflowMenu(listOf("Speed limit…" to { speed = true }, "Disconnect" to onDisconnect))
+                        // Settings last (D-108); here it shows the host's session settings (D-109).
+                        val openSettings = app.softfog.tbdm.ui.settings.LocalOpenSettings.current
+                        OverflowMenu(listOfNotNull("Speed limit…" to { speed = true }, "Disconnect" to onDisconnect, openSettings?.let { "Settings" to it }))
                     },
                 )
                 SessionStrip(peer.display, state, info?.attached?.size ?: 0, receivedAt, info?.battery, info?.charging == true)
@@ -176,7 +178,7 @@ fun RemoteSessionScreen(client: RemoteClient, onDisconnect: () -> Unit) {
 
 /** "On Phone · Connected · 2 attached", in the tertiary container colour, so it's always clear whose queue this is. */
 @Composable
-private fun SessionStrip(name: String, state: ConnState, attached: Int, receivedAt: Long?, battery: Int? = null, charging: Boolean = false) {
+internal fun SessionStrip(name: String, state: ConnState, attached: Int, receivedAt: Long?, battery: Int? = null, charging: Boolean = false) {
     // The host's battery (D-103), so a run that drains it too fast shows at a glance.
     val power = battery?.let { " · battery $it%" + if (charging) ", charging" else "" } ?: ""
     val seen = receivedAt?.let { " (last seen ${LocalTime.dateTime(it)})" } ?: ""
@@ -509,7 +511,7 @@ private fun RemoteDiagnostics(client: RemoteClient, act: Act) {
 }
 
 @Composable
-private fun RemoteSpeedDialog(current: Long, onPick: (Long) -> Unit, onDismiss: () -> Unit) {
+internal fun RemoteSpeedDialog(current: Long, onPick: (Long) -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Host's download speed limit") },
