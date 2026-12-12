@@ -49,9 +49,16 @@ class SavedController(
     private val volumes: () -> List<MountedVolume>,
     private val say: (String) -> Unit,
     private val offerUndo: (LibraryViewModel.Undoable) -> Unit,
-    /** Why changes can't be made here (an attached session before 0.7.1, D-113); null when they can. */
-    private val blocked: () -> String? = { null },
+    /** On an attached session, the host that carries out the changes (D-114); null on this device's own. */
+    private val host: app.softfog.tbdm.remote.HostLink? = null,
 ) {
+    /** On an attached session, runs [a] on the host and returns true. */
+    private fun act(a: app.softfog.tbdm.remote.Act): Boolean {
+        val h = host ?: return false
+        h.send(scope, say, a)
+        return true
+    }
+
     val endpoints: StateFlow<List<EndpointEntity>> = repo.endpoints.stateIn(scope, SharingStarted.Eagerly, emptyList())
     val records: StateFlow<List<SavedFileEntity>> = repo.saved.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
@@ -107,11 +114,20 @@ class SavedController(
     init {
         // Records or endpoints changed: check what is visible again. Not for an attached session's
         // copy: those files are on the host, whose storage this device can't see (D-110).
-        if (blocked() == null) scope.launch { combine(repo.saved, repo.endpoints) { a, b -> a to b }.collectLatest { recheckNow() } }
+        if (host == null) scope.launch { combine(repo.saved, repo.endpoints) { a, b -> a to b }.collectLatest { recheckNow() } }
+        // An attached session: the host checks its own storage and reports here (D-114).
+        else scope.launch {
+            host.control.collect { c ->
+                _states.value = c?.saved.orEmpty()
+                _mounted.value = c?.mounted.orEmpty().associate { v -> v.volumeId to MountedVolume(v.volumeId, File(v.root), v.description, v.removable) }
+                _checking.value = c?.checking == true
+                _rebaseAsk.value = c?.rebase?.let { RebaseAsk(File(it.folder), it.torrentName, it.records) }
+            }
+        }
     }
 
     /** Re-checks every saved copy (the Saved view's refresh, on opening it, after a run). */
-    fun recheck() { blocked()?.let { say(it); return }; scope.launch { recheckNow() } }
+    fun recheck() { if (!act(app.softfog.tbdm.remote.Act.RecheckSaved)) scope.launch { recheckNow() } }
 
     private suspend fun recheckNow() = withContext(Dispatchers.IO) {
         _checking.value = true
@@ -187,23 +203,25 @@ class SavedController(
 
     // ---- endpoints
 
-    fun rename(e: EndpointEntity, name: String) { blocked()?.let { say(it); return }
+    fun rename(e: EndpointEntity, name: String) {
         val n = name.trim()
         if (n.isEmpty()) { say("A name can't be empty"); return }
+        if (act(app.softfog.tbdm.remote.Act.RenameEndpoint(e.id, n))) return
         scope.launch { repo.renameEndpoint(e.id, n) }
     }
 
     /** "Not now" on the naming prompt keeps the suggested name; the prompt doesn't come back. */
-    fun keepSuggestedName(e: EndpointEntity) { blocked()?.let { say(it); return }; scope.launch { repo.renameEndpoint(e.id, e.name) } }
+    fun keepSuggestedName(e: EndpointEntity) { if (act(app.softfog.tbdm.remote.Act.KeepSuggestedName(e.id))) return; scope.launch { repo.renameEndpoint(e.id, e.name) } }
 
-    fun addDevice(name: String) { blocked()?.let { say(it); return }
+    fun addDevice(name: String) {
         val n = name.trim()
         if (n.isEmpty()) { say("A name can't be empty"); return }
+        if (act(app.softfog.tbdm.remote.Act.AddDevice(n))) return
         scope.launch { repo.addDeviceEndpoint(n); say("Added $n") }
     }
 
     /** Removes an endpoint and its records (asked first in the UI); files are never touched. */
-    fun removeEndpoint(e: EndpointEntity) { blocked()?.let { say(it); return }
+    fun removeEndpoint(e: EndpointEntity) { if (act(app.softfog.tbdm.remote.Act.RemoveEndpoint(e.id))) return
         scope.launch {
             val recs = repo.savedNow().filter { it.endpointId == e.id }
             repo.deleteEndpoint(e.id)
@@ -216,8 +234,9 @@ class SavedController(
     // ---- records
 
     /** Forget: removes the records, never the files; Undo puts them back. */
-    fun forget(recs: List<SavedFileEntity>) { blocked()?.let { say(it); return }
+    fun forget(recs: List<SavedFileEntity>) {
         if (recs.isEmpty()) return
+        if (act(app.softfog.tbdm.remote.Act.ForgetSaved(recs))) return
         scope.launch {
             repo.forgetSaved(recs)
             AppLog.i("Saved") { "Forgot ${recs.size} record(s)" }
@@ -225,11 +244,12 @@ class SavedController(
         }
     }
 
-    fun openRelink(r: SavedFileEntity) { blocked()?.let { say(it); return }; _relinking.value = r }
+    fun openRelink(r: SavedFileEntity) { _relinking.value = r }
     fun closeRelink() { _relinking.value = null }
 
     /** "Moved to…" an endpoint: looks on that volume by name and size (same place first). */
-    fun relinkTo(r: SavedFileEntity, e: EndpointEntity) { blocked()?.let { say(it); return }
+    fun relinkTo(r: SavedFileEntity, e: EndpointEntity) {
+        if (host != null) { _relinking.value = null; act(app.softfog.tbdm.remote.Act.RelinkTo(r, e.id)); return }
         val root = e.volumeId?.let { _mounted.value[it]?.root }
         if (root == null) { say("${e.name} isn't mounted here, so its files can't be checked"); return }
         val same = File(root, r.relPath)
@@ -237,8 +257,9 @@ class SavedController(
     }
 
     /** "Find it…": looks in the folder the user picked (and below) by name and size. */
-    fun relinkIn(r: SavedFileEntity, folder: File, searchRoot: File = folder) { blocked()?.let { say(it); return }
+    fun relinkIn(r: SavedFileEntity, folder: File, searchRoot: File = folder) {
         _relinking.value = null
+        if (act(app.softfog.tbdm.remote.Act.RelinkIn(r, folder.path, searchRoot.path))) return
         scope.launch {
             val name = r.path.substringAfterLast('/')
             val hit = withContext(Dispatchers.IO) { SavedPaths.find(folder, name, r.size) ?: if (searchRoot != folder) SavedPaths.find(searchRoot, name, r.size) else null }
@@ -261,8 +282,9 @@ class SavedController(
      * "Somewhere this device can't see" (D-064): the copy now lives on another device or a card that is
      * out. The record moves there and shows as away; nothing is checked or downloaded.
      */
-    fun markElsewhere(r: SavedFileEntity, e: EndpointEntity) { blocked()?.let { say(it); return }
+    fun markElsewhere(r: SavedFileEntity, e: EndpointEntity) {
         _relinking.value = null
+        if (act(app.softfog.tbdm.remote.Act.MarkElsewhere(r, e.id))) return
         scope.launch {
             val moved = r.copy(endpointId = e.id, relPath = if (e.volumeId == null) r.path else r.relPath, source = "marked")
             repo.moveSaved(r, moved)
@@ -272,14 +294,15 @@ class SavedController(
     }
 
     /** Names a new device and marks [r] as saved there. */
-    fun addDeviceAndMark(r: SavedFileEntity, name: String) { blocked()?.let { say(it); return }
+    fun addDeviceAndMark(r: SavedFileEntity, name: String) {
         val n = name.trim()
         if (n.isEmpty()) { say("A name can't be empty"); return }
+        if (host != null) { _relinking.value = null; act(app.softfog.tbdm.remote.Act.AddDeviceAndMark(r, n)); return }
         scope.launch { markElsewhere(r, repo.addDeviceEndpoint(n)) }
     }
 
     /** Rebase: looks for each sibling in the same folder by name and size. */
-    fun confirmRebase() { blocked()?.let { say(it); return }
+    fun confirmRebase() { if (act(app.softfog.tbdm.remote.Act.ConfirmRebase)) { _rebaseAsk.value = null; return }
         val ask = _rebaseAsk.value ?: return
         _rebaseAsk.value = null
         scope.launch {
@@ -294,7 +317,7 @@ class SavedController(
         }
     }
 
-    fun cancelRebase() { _rebaseAsk.value = null }
+    fun cancelRebase() { _rebaseAsk.value = null; act(app.softfog.tbdm.remote.Act.CancelRebase) }
 
     private suspend fun moveRecord(r: SavedFileEntity, at: File): Boolean {
         val loc = SavedPaths.locate(at.path, app.softfog.tbdm.storage.SafBackend.primaryRoot.path) ?: return false
@@ -305,7 +328,7 @@ class SavedController(
 
     // ---- "Saved on…" (copies made outside TBxDM)
 
-    fun askMarkSaved(files: List<Node.File>) { blocked()?.let { say(it); return }; if (files.isNotEmpty()) _markAsk.value = MarkSavedAsk(files) }
+    fun askMarkSaved(files: List<Node.File>) { if (files.isNotEmpty()) _markAsk.value = MarkSavedAsk(files) }
     fun cancelMarkSaved() { _markAsk.value = null }
 
     /**
@@ -313,9 +336,10 @@ class SavedController(
      * size (its destination first) and only found ones are recorded; on another device or an
      * unmounted card they are recorded at their TorBox path, as "away".
      */
-    fun markSavedOn(e: EndpointEntity, defaultDestination: String) { blocked()?.let { say(it); return }
+    fun markSavedOn(e: EndpointEntity, defaultDestination: String) {
         val ask = _markAsk.value ?: return
         _markAsk.value = null
+        if (act(app.softfog.tbdm.remote.Act.MarkSavedOn(ask.files.map { it.ref() }, e.id))) return
         scope.launch {
             val keys = repo.torrentKeys()
             val now = Instant.now().truncatedTo(ChronoUnit.SECONDS).toString()
@@ -347,8 +371,9 @@ class SavedController(
 
     fun clearWatched(files: List<Node.File>) = changeWatched(files, watched = false)
 
-    private fun changeWatched(files: List<Node.File>, watched: Boolean) { blocked()?.let { say(it); return }
+    private fun changeWatched(files: List<Node.File>, watched: Boolean) {
         if (files.isEmpty()) return
+        if (act(app.softfog.tbdm.remote.Act.Watched(files.map { it.ref() }, watched))) return
         scope.launch {
             val keys = repo.torrentKeys()
             val now = Instant.now().truncatedTo(ChronoUnit.SECONDS).toString()
@@ -364,3 +389,7 @@ class SavedController(
         }
     }
 }
+
+/** A library file as an action names it (D-114), and back. */
+fun Node.File.ref() = app.softfog.tbdm.remote.FileRef(torrentId, fileId, name, path, size)
+fun app.softfog.tbdm.remote.FileRef.node() = Node.File(torrent, file, name, path, size)

@@ -73,4 +73,18 @@ class SessionParityTest {
         val unexplained = all.filter { (_, e) -> e.parity != Parity.Same && e.why.isBlank() }.keys
         assertTrue("Adapted and This device only entries need a reason: $unexplained", unexplained.isEmpty())
     }
+
+    /** The session controller's actions (D-114): each one is used by an entry, and each entry names a real one. */
+    @Test fun everySessionActionHasAnEntry() {
+        val sealed = Act.serializer().descriptor.getElementDescriptor(1)
+        val acts = (0 until sealed.elementsCount).mapTo(sortedSetOf()) { sealed.getElementName(it) }
+        val all = SessionParity.destinations + SessionParity.screens + SessionParity.viewModel + SessionParity.saved + SessionParity.torrents
+        val named = all.values.mapNotNullTo(HashSet()) { it.act }
+        val unused = acts - named - setOf("undo")
+        assertTrue("Session actions no entry uses (classify the operation that sends them): $unused", unused.isEmpty())
+        val unknown = named - acts
+        assertTrue("Entries name actions that don't exist: $unknown", unknown.isEmpty())
+        val wrongOp = all.filter { (_, e) -> e.act != null && e.op != Op.ACT }.keys
+        assertTrue("Entries with an action must use Op.ACT: $wrongOp", wrongOp.isEmpty())
+    }
 }

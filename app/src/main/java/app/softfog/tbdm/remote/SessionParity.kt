@@ -25,13 +25,18 @@ object SessionParity {
         Action,
     }
 
-    data class Entry(val parity: Parity, val kind: Kind, val op: String? = null, val why: String = "")
+    /** [act]: for [Op.ACT], the [Act] (by its serial name) the host's session controller runs (D-114). */
+    data class Entry(val parity: Parity, val kind: Kind, val op: String? = null, val why: String = "", val act: String? = null)
 
     private fun view() = Entry(Parity.Same, Kind.View)
     private fun read() = Entry(Parity.Same, Kind.Read)
     private fun same(op: String) = Entry(Parity.Same, Kind.Action, op)
-    private const val NEXT = "0.7.1, through the session controller (D-113); says so meanwhile"
-    private fun later() = Entry(Parity.Adapted, Kind.Action, why = NEXT)
+    /** Runs in the host's session controller (D-114). */
+    private fun act(name: String) = Entry(Parity.Same, Kind.Action, Op.ACT, act = name)
+    /** Asked here from the mirror; the answer goes to the host as [name]. */
+    private fun asks(name: String) = Entry(Parity.Same, Kind.View, Op.ACT, act = name)
+    /** The host's session controller calls it for an attached device; not called on one. */
+    private fun controller() = Entry(Parity.ThisDeviceOnly, Kind.Action, why = "the host's session controller runs it for an attached device (D-114)")
     private fun here(why: String) = Entry(Parity.ThisDeviceOnly, Kind.Action, why = why)
 
     /** Bottom navigation destinations (`Dest`). */
@@ -39,20 +44,21 @@ object SessionParity {
         "Library" to read(),
         "Transfers" to read(),
         "History" to read(),
-        "Saved" to Entry(Parity.Adapted, Kind.Read, why = "records from the host; whether each copy is visible is checked on the host in 0.7.1"),
+        "Saved" to Entry(Parity.Same, Kind.Read, Op.ACT, act = "recheckSaved"),
     )
 
     /** Other screens and controls reached from the main ones. */
     val screens: Map<String, Entry> = mapOf(
         "Diagnostics" to Entry(Parity.Adapted, Kind.Read, Op.LOG, "host's log and log detail; Clear and Share stay with the host"),
-        "Power" to Entry(Parity.Adapted, Kind.Read, Op.POWER, "host's battery saver and run summaries; test switches stay on the host until 0.7.1"),
+        "Power" to Entry(Parity.Adapted, Kind.Read, Op.POWER, "host's battery saver and run summaries; test switches are for testing on the host itself"),
         "SpeedLimit" to same(Op.SPEED_CAP),
         "BatterySaver" to same(Op.SAVER),
         "StartPause" to same(Op.START),
-        "Retries" to later(),
-        "DownloadLocation" to later(),
-        "StorageVolumes" to later(),
-        "AddTorrent" to later(),
+        "Retries" to Entry(Parity.Adapted, Kind.Action, Op.SETTING, "through the host's Settings (D-109)"),
+        "DownloadLocation" to act("relocate"),
+        "HostFolderBrowser" to Entry(Parity.Adapted, Kind.Read, Op.DIRS, "the host's folders, listed by the host: Android's picker sees only this device"),
+        "StorageVolumes" to here("granting a card needs the host's own system dialogs"),
+        "AddTorrent" to act("addTorrents"),
         "OfflineBanner" to here("this device's connection; the host's own connection is what counts"),
         "WhatDoesTheAppSee" to here("this device's own checks"),
         "SelfCheck" to Entry(Parity.Adapted, Kind.Read, Op.SELF_CHECK, "the host's checks; only fixes that need no screen apply from here"),
@@ -68,15 +74,15 @@ object SessionParity {
         "startOnHost" to same(Op.START),
         "dismissHostAsk" to view(),
         "pauseOnHost" to same(Op.PAUSE),
-        "setAutoSort" to later(),
+        "setAutoSort" to act("setAutoSort"),
         "categoryInfo" to read(),
-        "askRemoveTorrents" to later(),
+        "askRemoveTorrents" to asks("removeTorrents"),
         "setLibraryCategories" to view(),
         "setCompletedView" to view(),
         "setHideSaved" to view(),
         "setHideWatched" to view(),
         "preflight" to Entry(Parity.Adapted, Kind.Read, Op.START, "the host runs its own preflight when asked to start"),
-        "restartFromZero" to later(),
+        "restartFromZero" to act("restartFromZero"),
         "clearProblems" to Entry(Parity.Adapted, Kind.View, why = "the host's problem list stays on the host; its count shows in the strip"),
         "tapSort" to view(),
         "setQuery" to view(),
@@ -101,7 +107,7 @@ object SessionParity {
         "quickToggle" to same(Op.ADD),
         "confirmQueueAdd" to same(Op.ADD),
         "cancelQueueAdd" to view(),
-        "downloadAgain" to later(),
+        "downloadAgain" to act("downloadAgain"),
         "moveGroup" to same(Op.MOVE),
         "jobFor" to read(),
         "removeFromQueue" to same(Op.REMOVE),
@@ -109,53 +115,62 @@ object SessionParity {
         "confirmRemove" to same(Op.REMOVE),
         "cancelRemove" to view(),
         "moveInQueue" to same(Op.MOVE),
-        "chooseDestination" to later(),
-        "chooseCategory" to later(),
-        "previewRelocation" to later(),
-        "chooseDefaultDestination" to later(),
-        "moveSelectedJobsTo" to later(),
+        "chooseDestination" to asks("setDestination"),
+        "chooseCategory" to asks("setDestination"),
+        "applyFromSession" to controller(),
+        "previewRelocation" to read(),
+        "chooseDefaultDestination" to asks("relocate"),
+        "moveSelectedJobsTo" to asks("relocate"),
         "setRelocateTicks" to view(),
         "cancelRelocate" to view(),
-        "confirmRelocate" to later(),
-        "confirmDestination" to later(),
+        "confirmRelocate" to act("relocate"),
+        "relocateFromSession" to controller(),
+        "confirmDestination" to act("setDestination"),
         "cancelDestination" to view(),
-        "cancelMove" to here("moves run on the device that started them"),
+        "cancelMove" to act("cancelMove"),
         "tap" to view(),
         "expandAllBelow" to view(),
         "collapseAllBelow" to view(),
         "refreshAfterChange" to same(Op.REFRESH),
         "refresh" to same(Op.REFRESH),
-        "retryNow" to later(),
+        "retryNow" to act("retryNow"),
         "restoreJobs" to here("the queue backup is in the host's storage; the host offers it itself"),
         "dismissRestore" to view(),
         "queueInterrupted" to here("interrupted files are found by scanning the host's storage"),
         "say" to view(),
-        "rescanQueue" to here("rescans read the host's storage"),
+        "rescanQueue" to act("rescanQueue"),
         "diagnosticReport" to here("this device's own checks"),
         "keyReplaced" to here("API keys never leave the device"),
         "backupNow" to here("the queue backup is written to the host's storage by the host"),
+        "close" to controller(),
     )
 
     /** Public operations of `SavedController` (Saved view, relink, Watched). */
     val saved: Map<String, Entry> = mapOf(
-        "recheck" to here("visibility checks read storage; the host's in 0.7.1"),
-        "infer" to here("reads storage; runs on the host"),
-        "rename" to later(), "keepSuggestedName" to later(), "addDevice" to later(), "removeEndpoint" to later(),
-        "forget" to later(), "openRelink" to later(), "closeRelink" to view(), "relinkTo" to later(), "relinkIn" to later(),
-        "markElsewhere" to later(), "addDeviceAndMark" to later(), "confirmRebase" to later(), "cancelRebase" to view(),
-        "askMarkSaved" to later(), "cancelMarkSaved" to view(), "markSavedOn" to later(),
-        "markWatched" to later(), "clearWatched" to later(),
+        "recheck" to act("recheckSaved"),
+        "infer" to here("reads storage; runs on the host after its own refresh"),
+        "rename" to act("renameEndpoint"), "keepSuggestedName" to act("keepSuggestedName"), "addDevice" to act("addDevice"),
+        "removeEndpoint" to act("removeEndpoint"), "forget" to act("forgetSaved"),
+        "openRelink" to view(), "closeRelink" to view(), "relinkTo" to act("relinkTo"), "relinkIn" to act("relinkIn"),
+        "markElsewhere" to act("markElsewhere"), "addDeviceAndMark" to act("addDeviceAndMark"),
+        "confirmRebase" to act("confirmRebase"), "cancelRebase" to act("cancelRebase"),
+        "askMarkSaved" to view(), "cancelMarkSaved" to view(), "markSavedOn" to act("markSavedOn"),
+        "markWatched" to act("watched"), "clearWatched" to act("watched"),
     )
 
     /** Public operations of `TorrentsController` (add, remove, Archive, restore). */
     val torrents: Map<String, Entry> = mapOf(
-        "openAdd" to later(), "openFromIntent" to here("a link opened on this device is added here"),
-        "editText" to view(), "pickFile" to view(), "closeAdd" to view(), "add" to later(),
-        "askRemove" to later(), "cancelRemove" to view(), "confirmRemove" to later(),
+        "openAdd" to view(), "openFromIntent" to here("a link opened on this device is added to the session open here"),
+        "editText" to view(), "pickFile" to view(), "closeAdd" to view(), "add" to act("addTorrents"),
+        "addFromSession" to controller(),
+        "askRemove" to asks("removeTorrents"), "cancelRemove" to view(), "confirmRemove" to act("removeTorrents"),
+        "removeFromSession" to controller(),
         "tapSort" to view(), "setQuery" to view(),
-        "askRestore" to later(), "cancelRestore" to view(), "confirmRestore" to later(),
-        "askForget" to later(), "cancelForget" to view(), "confirmForget" to later(),
-        "checkImport" to here("the archive file is in the host's storage"), "importArchive" to here("the archive file is in the host's storage"),
+        "askRestore" to view(), "cancelRestore" to view(), "confirmRestore" to act("restoreTorrent"),
+        "restoreFromSession" to controller(),
+        "askForget" to view(), "cancelForget" to view(), "confirmForget" to act("forgetArchived"),
+        "checkImport" to here("the archive file is in the host's storage; the host offers it itself"),
+        "importArchive" to here("the archive file is in the host's storage"),
         "dismissImport" to view(), "archiveFilePath" to here("a path in this device's storage"),
     )
 
@@ -163,7 +178,7 @@ object SessionParity {
     val tables: Map<String, Entry> = mapOf(
         "torrent" to read(), "file" to read(), "queue_item" to read(), "download_journal" to read(),
         "destination_rule" to read(), "endpoint" to read(), "saved_file" to read(), "watched" to read(),
-        "torrent_category" to read(), "torrent_record" to Entry(Parity.Adapted, Kind.Read, why = "a .torrent file's bytes stay on the host"),
+        "torrent_category" to read(), "torrent_record" to Entry(Parity.Adapted, Kind.Read, why = "a .torrent file's bytes stay on the host, which restores from its own record"),
         "meta" to Entry(Parity.Adapted, Kind.Read, why = "only the refresh time and auto-sorting come from the host; the rest are the viewer's own view preferences"),
     )
 }

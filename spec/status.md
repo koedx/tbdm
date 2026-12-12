@@ -54,6 +54,8 @@ Spec version 0.4.15 · Revision date 2026-12-12. v0.6.14 adds Diagnostics → Se
 - TorBox offers no read-only or scoped API keys.
 - Bluetooth tethering between the phone and the tablet carries about 1 to 2 Mbit/s.
 - The first library sync of a session (deflated) takes under a minute over Bluetooth tethering for the user's library, and a Room mirror of it costs a few MB at most (D-111).
+- The host folder browser lists an SD card's folders on the Score 7T (Android 10, SAF writes): `File.listFiles` may return nothing there without All files access (D-114).
+- A session controller per attached device (a second view model on the host) costs little memory and battery on the Score 7T; its Saved check scans the host's storage once per attach (D-114).
 
 ## Confirmed
 - 2026-12-10, by the user: on Bluetooth tethering the phone sharing its connection is the tablet's gateway at `192.168.44.1`.
