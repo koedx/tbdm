@@ -4,7 +4,7 @@ import kotlinx.serialization.Serializable
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 
-/** A check's outcome, said in words (one glyph per state, D-088: none of these has a glyph). */
+/** A check's outcome. The screen shows its icon (spec 14-ui-conventions.md, Glyphs, D-106); the report says the word. */
 @Serializable
 enum class CheckStatus(val word: String) {
     Pass("OK"),

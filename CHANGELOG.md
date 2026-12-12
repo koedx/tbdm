@@ -82,6 +82,7 @@ starts with its highlights; changes land in Unreleased with the commit that make
 - Delta savings on the update card ("full APK 9.4 MiB · this update ≈ 1.3 MiB (86% less)"), during the download and in the "updated" notification.
 
 ### Changed
+- Glyph rule (D-106): icons are welcome when each has one meaning app-wide; the self-check shows OK, Check, Problem and Info as icons
 - Power records show the mode a run started with, flag changes during it, and add the network and average speed (D-101)
 - Sessions: the host's power records and battery saver; remote log-detail chips say they set what is recorded from now on (D-102)
 - Sessions: the strip shows the host's battery % and whether it is charging (D-103)

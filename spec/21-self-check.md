@@ -6,7 +6,7 @@ Diagnostics → **Self-check** finds the problems users actually hit and offers 
 The self-check is a feature that changes with the app. Every new decision either adds or updates a check, or says "no self-check" in its entry in `decisions.md`. Each check names the decisions it covers. The table below, the catalog in code (`diag/SelfCheckCatalog.kt`) and the implementations (`diag/SelfChecks.kt`) must list the same checks with the same decisions: the unit test `SelfCheckSyncTest` fails CI when they differ, or when a covered decision isn't in `decisions.md`.
 
 ## Checks
-Statuses, said in words (no glyphs, D-088): OK, Check, Problem, Info, Skipped. The word is coloured (primary, tertiary, error, muted), never colour alone.
+Statuses: OK (`check_circle`), Check (`warning`), Problem (`error`), Info (`info`), Skipped (in words); icons per `14-ui-conventions.md`, Glyphs (D-106), each with its word as the accessibility label. Copy report uses the words.
 
 | id | Section | Check | Covers | What it looks at | Fix |
 |---|---|---|---|---|---|
@@ -26,7 +26,7 @@ Statuses, said in words (no glyphs, D-088): OK, Check, Problem, Info, Skipped. T
 
 ## Screen
 - Diagnostics' top bar: **Self-check** beside Power. The checks run on open, and again after a Fix that opened an Android settings page when the user comes back.
-- Sections in the table's order; each check shows its title and status word, its details and its Fix button.
+- Sections in the table's order; each check shows its status icon and title, its details and its Fix button.
 - **Run again**, a summary ("11 OK, 1 Check, 1 Info"), and **Copy report**: plain text headed by the device name and the time in UTC with `Z`, each check with its status, the decisions it covers, its details and its fix.
 - Each run logs a summary and every Check or Problem to Diagnostics (filter "SelfCheck"); fixes are logged too.
 
