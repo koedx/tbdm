@@ -122,7 +122,7 @@ class MainActivity : ComponentActivity() {
                                         // Asked here too, when the default changes from this screen (D-069).
                                         app.softfog.tbdm.ui.tree.RelocateDialog(vm)
                                     }
-                                    showLog -> DiagnosticsScreen(onBack = { showLog = false })
+                                    showLog -> DiagnosticsScreen(graph, onBackupNow = vm::backupNow, onBack = { showLog = false })
                                     about == AboutPage.About -> AboutScreen(onBack = { about = AboutPage.None }, onLicenses = { about = AboutPage.Licenses })
                                     about == AboutPage.Licenses -> LicensesScreen(onBack = { about = AboutPage.About })
                                     dest == Dest.Transfers -> QueueScreen(vm, onBack = { dest = Dest.Library }, onNavigate = nav, onOpenLog = { showLog = true })

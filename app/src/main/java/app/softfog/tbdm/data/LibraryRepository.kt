@@ -445,6 +445,9 @@ class LibraryRepository(
 
     private val archiveLock = kotlinx.coroutines.sync.Mutex()
 
+    /** Rewrites the archive file from the database now (self-check's fix, D-105). */
+    suspend fun rewriteArchiveFile() = writeArchiveFile()
+
     /** Rewrites the archive file atomically (temp + fsync + rename); logged, never fatal. */
     private suspend fun writeArchiveFile() = archiveLock.withLock {
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
