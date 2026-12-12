@@ -12,7 +12,7 @@ Keeping current: `.gitmodules` follows softfog's `release` branch and Dependabot
 - Channel: tbdm has had only dev builds so far. On the first start after moving from tbdm's own updater (its DataStore file `datastore/updates.preferences_pb` still exists), the Dev channel and Developer options are turned on, the old state file is deleted and the old notification channels (`update_progress`, `updates`) are removed. New installs start on Stable, softfog's default: About → tap the version 7 times → Developer options → Dev.
 
 ## Where it shows
-- ⋮ → About: version and build, the update card (Check now, Update, delta savings, What's new ⓘ), the schedule, What's new in this version, Full changelog, Open-source licences, and Developer options when unlocked.
+- Settings → About TBxDM: version and build, the update card (Check now, Update, delta savings, What's new ⓘ), the schedule, What's new in this version, Full changelog, Open-source licences, and Developer options when unlocked.
 - Library: softfog's update banner below the filter when a newer build is offered; it opens About.
 
 ## Releases

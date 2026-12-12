@@ -133,6 +133,7 @@ fun QueueScreen(vm: LibraryViewModel, onBack: () -> Unit, onNavigate: (Dest) -> 
                         // Completed's Sort (D-090): the Library's pattern, before Select all.
                         if (tab == 1 && completed.isNotEmpty()) CompletedSortAction(vm)
                         if (tabJobs.isNotEmpty()) IconAction(R.drawable.ic_select_all, "Select all in this tab", onClick = { vm.toggleAllJobs(tabJobs) })
+                        app.softfog.tbdm.ui.settings.SettingsOverflow()
                     },
                 )
                 app.softfog.tbdm.ui.common.OfflineBanner()

@@ -892,7 +892,7 @@ class LibraryViewModel(
         backend.writeAtomically(probe, "tbdm")
         backend.delete(probe)
         null
-    }.getOrElse { "Can't write to ${dir.path}: ${it.message ?: it.javaClass.simpleName}. Check ⋮ → Storage volumes." }
+    }.getOrElse { "Can't write to ${dir.path}: ${it.message ?: it.javaClass.simpleName}. Check Settings → Storage volumes." }
 
     private fun runRelocation(ask: RelocateAsk, plan: app.softfog.tbdm.data.Relocation.Plan, newDefault: String, folder: File) {
         moveJob = viewModelScope.launch {
@@ -1071,6 +1071,12 @@ class LibraryViewModel(
     /** True after TorBox rejected the key: the screen shows a persistent banner. */
     private val _keyRejected = MutableStateFlow(false)
     val keyRejected: StateFlow<Boolean> = _keyRejected.asStateFlow()
+
+    /** The key was replaced or tested fine in Settings (D-108): the banner goes and the library refreshes. */
+    fun keyReplaced() {
+        _keyRejected.value = false
+        refresh(bypassCache = true)
+    }
 
     private var job: Job? = null
 
@@ -1281,7 +1287,7 @@ class LibraryViewModel(
                     withTimeoutOrNull(5_000) { destination.first { File(it).path == File(elsewhere).path } }
                 } else {
                     AppLog.i("Destination") { "Restore: the backup's default folder $elsewhere isn't mounted; keeping ${destination.value}" }
-                    _messages.send("The backup's download folder $elsewhere isn't available (is the SD card in?). Kept ${destination.value}; change it in ⋮ → Download location once the card is back.")
+                    _messages.send("The backup's download folder $elsewhere isn't available (is the SD card in?). Kept ${destination.value}; change it in Settings → Download location once the card is back.")
                 }
             }
             backup.rules.forEach { repo.setRule(it.torrentId, it.relPath, it.destination) }
@@ -1355,7 +1361,7 @@ class LibraryViewModel(
                 }
                 // Said once per session and reason, not after every queue change (D-079); each failure is in the log.
                 if (failed.size == files.size) failed.firstOrNull()?.let { (file, e) ->
-                    val text = "Couldn't write the queue backup ${file.path}: ${e.message}. Details: ⋮ → Diagnostics, filter Backup."
+                    val text = "Couldn't write the queue backup ${file.path}: ${e.message}. Details: Settings → Diagnostics, filter Backup."
                     if (reportedBackupErrors.add(e.message ?: "")) _messages.send(text)
                 }
                 // No copy left behind at an old default (no cruft).

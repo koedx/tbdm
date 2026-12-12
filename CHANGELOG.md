@@ -8,9 +8,11 @@ starts with its highlights; changes land in Unreleased with the commit that make
 ## [Unreleased]
 
 ### Highlights
+- Settings: ⋮ → Settings on every main view gathers speed limit, retries, sorting, battery saver, download location, storage access, notifications, remote access, Diagnostics and About on one page. Library's ⋮ is down to Speed limit and Settings
+- Settings → TorBox accounts: test your API key, or replace it with a new one for the same account; the cache and queue stay. The "key rejected" banner opens Settings
 - Hosting comes back on its own after the phone restarts or TBxDM updates, if it was on, so the tablet can attach without anyone opening the app on the phone. Stop hosting in the notification keeps it off
 - Diagnostics → Self-check: 13 checks find what usually goes wrong (storage access, notifications, battery limits, update installs, folders that can't be written or renamed, free space, stale backups, leftover files, the API key, the connection, the queue, hosting) and offer a fix where Android allows one. Copy report gives a text you can paste. From another device in a session, remote Diagnostics → Self-check runs it on the host
-- Downloads retry by themselves: a lost connection or a busy server waits a few seconds and resumes, up to 5 times with longer waits each time (⋮ → Retries… to change). A file that keeps failing is skipped for now and comes back as soon as another file downloads fine, so your queue order holds
+- Downloads retry by themselves: a lost connection or a busy server waits a few seconds and resumes, up to 5 times with longer waits each time (Settings → Retries to change). A file that keeps failing is skipped for now and comes back as soon as another file downloads fine, so your queue order holds
 - Offline? TBxDM notices at once, shows "You're offline" at the top and waits without wasting retries or battery, then carries on by itself when the connection is back. A library refresh that failed offline runs again too
 - From another device in a session: the host's battery level in the session strip, its power records (Diagnostics → Power) and its battery saver icon
 - Add torrents from TBxDM: + Add torrent takes magnet links, info hashes (several at once) or a .torrent file, and tapping a magnet link or opening a .torrent anywhere opens it too

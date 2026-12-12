@@ -127,6 +127,7 @@ fun SavedScreen(vm: LibraryViewModel, destination: String, onNavigate: (Dest) ->
                         IconAction(R.drawable.ic_more_vert, "More options", onClick = { menu = true })
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                             DropdownMenuItem(text = { Text("Add another device") }, onClick = { menu = false; addDevice = true })
+                            app.softfog.tbdm.ui.settings.SettingsMenuItem { menu = false }
                         }
                     }
                 },
