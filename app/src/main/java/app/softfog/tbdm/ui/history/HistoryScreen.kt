@@ -95,7 +95,7 @@ fun HistoryScreen(vm: LibraryViewModel, onNavigate: (Dest) -> Unit, onOpenLog: (
                     Text("History")
                     Text("${all.size} downloads · ${formatBytes(all.sumOf { it.size })} in all", style = MaterialTheme.typography.labelMedium)
                 }
-            })
+            }, actions = { app.softfog.tbdm.ui.settings.SettingsOverflow() })
             app.softfog.tbdm.ui.common.OfflineBanner()
             }
         },

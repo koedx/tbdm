@@ -1,7 +1,7 @@
 package app.softfog.tbdm.remote
 
 /**
- * The drift guard for sessions (D-111, spec 18-sessions.md, Drift guard): what an attached
+ * The drift guard for sessions (D-112, spec 18-sessions.md, Drift guard): what an attached
  * session does with each screen, view model operation and table. `SessionParityTest` fails the
  * build when something is missing here, so every new feature decides its remote behaviour when it
  * is built.
@@ -30,7 +30,7 @@ object SessionParity {
     private fun view() = Entry(Parity.Same, Kind.View)
     private fun read() = Entry(Parity.Same, Kind.Read)
     private fun same(op: String) = Entry(Parity.Same, Kind.Action, op)
-    private const val NEXT = "0.7.1, through the session controller (D-112); says so meanwhile"
+    private const val NEXT = "0.7.1, through the session controller (D-113); says so meanwhile"
     private fun later() = Entry(Parity.Adapted, Kind.Action, why = NEXT)
     private fun here(why: String) = Entry(Parity.ThisDeviceOnly, Kind.Action, why = why)
 
@@ -55,6 +55,9 @@ object SessionParity {
         "AddTorrent" to later(),
         "OfflineBanner" to here("this device's connection; the host's own connection is what counts"),
         "WhatDoesTheAppSee" to here("this device's own checks"),
+        "SelfCheck" to Entry(Parity.Adapted, Kind.Read, Op.SELF_CHECK, "the host's checks; only fixes that need no screen apply from here"),
+        "Settings" to Entry(Parity.Adapted, Kind.Read, why = "this device's settings; session settings that act on the host (speed limit, battery saver) reach it, the others come with remote settings"),
+        "Accounts" to here("API keys never leave the device"),
         "Onboarding" to here("needs this device's API key"),
         "About" to here("this install's version and updater"),
         "RemoteAccess" to here("pairing and hosting need this device's own prompts"),
@@ -129,6 +132,8 @@ object SessionParity {
         "say" to view(),
         "rescanQueue" to here("rescans read the host's storage"),
         "diagnosticReport" to here("this device's own checks"),
+        "keyReplaced" to here("API keys never leave the device"),
+        "backupNow" to here("the queue backup is written to the host's storage by the host"),
     )
 
     /** Public operations of `SavedController` (Saved view, relink, Watched). */

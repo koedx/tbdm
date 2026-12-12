@@ -144,7 +144,7 @@ fun StorageScreen(defaultDestination: String, onBack: () -> Unit, onChangeDefaul
             Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // The default download folder (D-069), changed here or from Library ⋮ → Download location.
+            // The default download folder (D-069), changed here or from Settings → Download location.
             item {
                 var changing by remember { mutableStateOf(false) }
                 if (changing) app.softfog.tbdm.ui.common.DefaultLocationDialog(defaultDestination, onChoose = onChangeDefault, onDismiss = { changing = false })

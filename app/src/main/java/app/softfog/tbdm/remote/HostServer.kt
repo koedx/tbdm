@@ -91,7 +91,7 @@ class HostServer(private val context: Context, private val graph: AppGraph, priv
 
     private inner class Conn(val link: Link, val fp: String, val name: String, val since: String, val proto: Int = 1) {
         val device get() = AttachedDevice(fp, name, link.ip, since)
-        /** Stream groups the device wants now and the versions it holds (D-110). */
+        /** Stream groups the device wants now and the versions it holds (D-111). */
         val groups = MutableStateFlow(setOf(Sync.Group.CORE))
         @Volatile var have: Map<String, String> = emptyMap()
     }
@@ -238,7 +238,7 @@ class HostServer(private val context: Context, private val graph: AppGraph, priv
     }
 
     /**
-     * Sends each synced table to [c] while its group is wanted (D-110): whole when the device
+     * Sends each synced table to [c] while its group is wanted (D-111): whole when the device
      * doesn't hold this version, then only what changed, at most once a second (10 s in battery
      * saver), always the latest.
      */
@@ -412,6 +412,17 @@ class HostServer(private val context: Context, private val graph: AppGraph, priv
                 graph.power.setSaver(on)
                 changed(c, if (on) "turned battery saver on" else "turned battery saver off")
                 Reply(r.id, true, if (on) "Battery saver on, on ${store.deviceName.value}" else "Battery saver off, on ${store.deviceName.value}")
+            }
+            Op.SELF_CHECK -> {
+                val checks = app.softfog.tbdm.diag.SelfChecks(context, graph)
+                // Only fixes that need no screen can be applied from another device.
+                val fix = r.text?.let { t -> app.softfog.tbdm.diag.FixKind.entries.firstOrNull { it.name == t } }
+                val said = when {
+                    r.text == null -> null
+                    fix == null || !fix.headless -> "That fix opens on ${store.deviceName.value} itself"
+                    else -> checks.fix(fix).also { changed(c, "applied the self-check fix ${fix.label}") }
+                }
+                Reply(r.id, true, said, checks = checks.run())
             }
             else -> Reply(r.id, false, "Unknown request ${r.op}; update TBxDM on both devices")
         }

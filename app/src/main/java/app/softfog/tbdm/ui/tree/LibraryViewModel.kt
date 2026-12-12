@@ -173,8 +173,8 @@ class LibraryViewModel(
     /** Android's view of the connection (D-104): a refresh that failed offline runs again when it's back. */
     private val network: app.softfog.tbdm.net.NetworkMonitor? = null,
     /**
-     * The attached host whose mirror [repo] reads (D-109), or null for this device's own session.
-     * Reads are the same either way; actions go to the host (D-112), never into the mirror.
+     * The attached host whose mirror [repo] reads (D-110), or null for this device's own session.
+     * Reads are the same either way; actions go to the host (D-113), never into the mirror.
      */
     val remote: app.softfog.tbdm.remote.RemoteClient? = null,
 ) : ViewModel() {
@@ -182,7 +182,7 @@ class LibraryViewModel(
     /** The host's name, for messages on an attached session. */
     private val host: String get() = remote?.peer?.value?.display ?: "the host"
 
-    /** On an attached session, says the action isn't in sessions yet (D-112) and returns true. */
+    /** On an attached session, says the action isn't in sessions yet (D-113) and returns true. */
     private fun later(): Boolean {
         if (remote == null) return false
         say(app.softfog.tbdm.remote.comingIn071(host))
@@ -197,7 +197,7 @@ class LibraryViewModel(
     }
 
     /**
-     * Sends [op] to the attached host (D-109). Its answer shows in the snackbar; the screens update
+     * Sends [op] to the attached host (D-110). Its answer shows in the snackbar; the screens update
      * when the host's change arrives in the mirror. [then] gets the reply.
      */
     private fun send(op: String, keys: Collection<Pair<Long, Long>>? = null, position: Int? = null, torrent: Long? = null, files: List<Long>? = null, then: suspend (app.softfog.tbdm.remote.Reply) -> Unit = {}) {
@@ -1009,7 +1009,7 @@ class LibraryViewModel(
         backend.writeAtomically(probe, "tbdm")
         backend.delete(probe)
         null
-    }.getOrElse { "Can't write to ${dir.path}: ${it.message ?: it.javaClass.simpleName}. Check ⋮ → Storage volumes." }
+    }.getOrElse { "Can't write to ${dir.path}: ${it.message ?: it.javaClass.simpleName}. Check Settings → Storage volumes." }
 
     private fun runRelocation(ask: RelocateAsk, plan: app.softfog.tbdm.data.Relocation.Plan, newDefault: String, folder: File) {
         moveJob = viewModelScope.launch {
@@ -1190,6 +1190,12 @@ class LibraryViewModel(
     private val _keyRejected = MutableStateFlow(false)
     val keyRejected: StateFlow<Boolean> = _keyRejected.asStateFlow()
 
+    /** The key was replaced or tested fine in Settings (D-108): the banner goes and the library refreshes. */
+    fun keyReplaced() {
+        _keyRejected.value = false
+        refresh(bypassCache = true)
+    }
+
     private var job: Job? = null
 
     /** True after the last refresh failed for lack of network: the footer says "offline". */
@@ -1210,7 +1216,7 @@ class LibraryViewModel(
      */
     fun refresh(bypassCache: Boolean, launch: Boolean = false) {
         if (job?.isActive == true) return
-        // An attached session: the host refreshes its own library; the mirror follows (D-109).
+        // An attached session: the host refreshes its own library; the mirror follows (D-110).
         if (remote != null) {
             _refresh.value = RefreshState.Running(0, 0)
             send(app.softfog.tbdm.remote.Op.REFRESH) { _refresh.value = RefreshState.Idle }
@@ -1254,7 +1260,7 @@ class LibraryViewModel(
      * After the fields above: the refresh may touch them before its first suspension.
      */
     init {
-        // Not for an attached session: the host refreshes and tidies its own queue (D-109).
+        // Not for an attached session: the host refreshes and tidies its own queue (D-110).
         if (remote == null) initLocal()
     }
 
@@ -1287,7 +1293,7 @@ class LibraryViewModel(
     val interrupted: StateFlow<Interrupted> = _interrupted.asStateFlow()
 
     init {
-        // Storage scans look at this device's files: an attached session's are on the host (D-109).
+        // Storage scans look at this device's files: an attached session's are on the host (D-110).
         if (remote == null) viewModelScope.launch {
             val placement = combine(repo.rules, repo.categories, repo.autoSort) { r, c, a -> Triple(r, c, a) }
             combine(destination, run.map { it.running }.distinctUntilChanged(), placement, _moveState) { d, r, _, m -> Triple(d, r, m) }
@@ -1338,6 +1344,10 @@ class LibraryViewModel(
             repo.setJob(item.torrentId, item.fileId, n.state, n.reason, n.bytes)
         }
     }
+
+    /** Writes the queue backup again now, unchanged queue or not (self-check's fix, D-105). */
+    private val backupKick = MutableStateFlow(0)
+    fun backupNow() { backupKick.update { it + 1 } }
 
     /** Backup errors already shown this session (D-079). */
     private val reportedBackupErrors = HashSet<String>()
@@ -1408,7 +1418,7 @@ class LibraryViewModel(
                     withTimeoutOrNull(5_000) { destination.first { File(it).path == File(elsewhere).path } }
                 } else {
                     AppLog.i("Destination") { "Restore: the backup's default folder $elsewhere isn't mounted; keeping ${destination.value}" }
-                    _messages.send("The backup's download folder $elsewhere isn't available (is the SD card in?). Kept ${destination.value}; change it in ⋮ → Download location once the card is back.")
+                    _messages.send("The backup's download folder $elsewhere isn't available (is the SD card in?). Kept ${destination.value}; change it in Settings → Download location once the card is back.")
                 }
             }
             backup.rules.forEach { repo.setRule(it.torrentId, it.relPath, it.destination) }
@@ -1450,6 +1460,7 @@ class LibraryViewModel(
         var written: Set<File> = backupFiles(destinationFlow.first()).toSet()
         val records = combine(repo.saved, repo.watched, repo.categories) { sv, w, c -> Triple(sv, w, c) }
         combine(repo.queue, repo.rules, repo.endpoints, records, destination) { q, rules, eps, (sv, w, c), d -> Marks(q, rules, eps, sv, w, c, d) }
+            .combine(backupKick) { m, _ -> m }
             .debounce(BACKUP_DEBOUNCE_MS).collectLatest { (q, rules, eps, sv, w, cats, d) ->
             if (q.isNotEmpty() || sv.isNotEmpty() || w.isNotEmpty()) sawJobs = true
             if (!sawJobs || _restore.value != null) return@collectLatest
@@ -1481,7 +1492,7 @@ class LibraryViewModel(
                 }
                 // Said once per session and reason, not after every queue change (D-079); each failure is in the log.
                 if (failed.size == files.size) failed.firstOrNull()?.let { (file, e) ->
-                    val text = "Couldn't write the queue backup ${file.path}: ${e.message}. Details: ⋮ → Diagnostics, filter Backup."
+                    val text = "Couldn't write the queue backup ${file.path}: ${e.message}. Details: Settings → Diagnostics, filter Backup."
                     if (reportedBackupErrors.add(e.message ?: "")) _messages.send(text)
                 }
                 // No copy left behind at an old default (no cruft).

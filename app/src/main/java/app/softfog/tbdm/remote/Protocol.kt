@@ -9,7 +9,7 @@ import kotlinx.serialization.json.Json
  * its type in "t". Version [PROTOCOL]; unknown fields are ignored so either side can add some.
  */
 const val PROTOCOL = 3
-/** Hosts on protocol 3 and later send `rows` (the mirror, D-110). */
+/** Hosts on protocol 3 and later send `rows` (the mirror, D-111). */
 const val SYNC_PROTOCOL = 3
 /** Pairing needs protocol 2 (commitment step, D-085); paired devices on protocol 1 still attach. */
 const val PAIRING_PROTOCOL = 2
@@ -107,7 +107,7 @@ data class Req(
 
 /**
  * The stream groups the attaching device wants now and the version of each stream it holds
- * (D-110). Sent after `welcome` and whenever the open screen changes. Protocol 3.
+ * (D-111). Sent after `welcome` and whenever the open screen changes. Protocol 3.
  */
 @Serializable @SerialName("sub")
 data class Sub(val groups: List<String>, val have: Map<String, String> = emptyMap()) : Frame
@@ -153,10 +153,12 @@ data class Reply(
     val torrents: List<TorrentRow>? = null,
     val files: List<FileRow>? = null,
     val log: String? = null,
+    /** Self-check results (D-105). */
+    val checks: List<app.softfog.tbdm.diag.CheckResult>? = null,
 ) : Frame
 
 /**
- * Rows of one synced stream (D-110): a full snapshot, or what changed since the last `rows` of this
+ * Rows of one synced stream (D-111): a full snapshot, or what changed since the last `rows` of this
  * stream on this connection ([rows] upserted, [gone] removed, both as JSON objects). A body over
  * [Sync.DEFLATE_OVER] bytes travels in [z] instead: deflated, base64, of a [RowsBody]. Protocol 3.
  */
@@ -202,6 +204,8 @@ object Op {
     const val POWER = "power"
     /** Battery saver on the host: text "on" or "off" (D-102). */
     const val SAVER = "saver"
+    /** Runs the host's self-check; text = a headless fix's name applies it first (D-105). */
+    const val SELF_CHECK = "selfCheck"
 }
 
 object Wire {

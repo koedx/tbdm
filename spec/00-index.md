@@ -29,6 +29,8 @@ TBxDM is the Android successor to tbx (fish function + Python Textual TUI). It b
 | `18-sessions.md` | Sessions: hosting, pairing, attaching from another TBxDM, Sessions drawer, the same screens for a host, sync, drift guard |
 | `19-private-jobs.md` | Private jobs: link mode and lent keys, encrypted blobs, unpacking, the bundle key (decided, not built) |
 | `20-power.md` | Battery use: 1 MiB writes, update pace by screen state, battery saver, per-run power records |
+| `21-self-check.md` | Self-check: the checks, what each covers, fixes, remote run, the co-evolution rule |
+| `22-settings.md` | Settings screen: sections and rows, setting scopes (session or device), the registry and its sync test, attached sessions |
 | `14-ui-conventions.md` | Standard icon, placement and feedback patterns used on every screen |
 | `decisions.md` | Append-only dated decision log |
 | `status.md` | UNVERIFIED claims and open questions |
@@ -43,5 +45,5 @@ TBxDM is the Android successor to tbx (fish function + Python Textual TUI). It b
 - v0.4.2: fix for the 0.4.0/0.4.1 startup crash.
 - Next, in this order (version numbers are given when built): destination rules, picker, info panel fields, moving files; the Library | Queue dashboard, command bar, long press, swipe, drag, speed cap; add and delete torrents, accounts in Settings; then polish. The in-app updater (`12-updates.md`) comes first, as 0.4.3.
 - v0.6.0: sessions (D-074..D-077): host this session, pair and attach from another TBxDM, Sessions drawer, remote Transfers, Library and Diagnostics. Built before the multi-account work at the user's request.
-- v0.7.0: an attached session shows the same screens as this device, from a synced mirror (D-109..D-112); v0.7.1 brings the remaining actions.
+- v0.7.0: an attached session shows the same screens as this device, from a synced mirror (D-110..D-113); v0.7.1 brings the remaining actions.
 - Next, in this order (D-084): one queue for all accounts with the account switcher and markers (`03-accounts-onboarding.md`); then Guest and Viewer roles with private jobs (`19-private-jobs.md`); then polish (outbox for adds made while detached, pulling private blobs over the session).

@@ -9,7 +9,7 @@ The destination is normally a storage's TBxDM root, `<volume>/Download/torbox` (
 The destination is the default folder or the folder of a destination rule (`09-storage.md`); the sorting folder is added below either. Every place that works out a file's location (download run, preflight, reconcile scan, inference, Saved on…, moves) goes through the same resolver, so they always agree.
 
 ## Setting
-- Library ⋮ → **Sort into Shows, Movies…**, a checkable menu item. On by default (user answer, 2026-12-07). Stored per library in the `meta` table (`auto_sort`, absent = on).
+- Settings → **Sort into Shows, Movies, Audiobooks**, a switch. On by default (user answer, 2026-12-07). Stored per library in the `meta` table (`auto_sort`, absent = on).
 - The setting only affects torrents whose category is not decided yet. Turning it off or on never moves a file.
 
 ## When the category is decided

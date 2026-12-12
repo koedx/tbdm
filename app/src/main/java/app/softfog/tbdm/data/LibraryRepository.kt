@@ -40,7 +40,7 @@ class LibraryRepository(
     private val db = LibraryDb.open(context, profile.id)
     private val dao = db.dao()
 
-    /** Whole-table access for session sync (D-110): the host reads it, a mirror is written through it. */
+    /** Whole-table access for session sync (D-111): the host reads it, a mirror is written through it. */
     val mirror: MirrorDao get() = db.mirror()
     val database: LibraryDb get() = db
 
@@ -448,6 +448,9 @@ class LibraryRepository(
     }
 
     private val archiveLock = kotlinx.coroutines.sync.Mutex()
+
+    /** Rewrites the archive file from the database now (self-check's fix, D-105). */
+    suspend fun rewriteArchiveFile() = writeArchiveFile()
 
     /** Rewrites the archive file atomically (temp + fsync + rename); logged, never fatal. */
     private suspend fun writeArchiveFile() = archiveLock.withLock {

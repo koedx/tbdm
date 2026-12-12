@@ -53,7 +53,16 @@ import java.time.Instant
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DiagnosticsScreen(onBack: () -> Unit) {
+fun DiagnosticsScreen(graph: app.softfog.tbdm.AppGraph, onBackupNow: () -> Unit, onBack: () -> Unit) {
+    // Diagnostics → Self-check (D-105): finds and fixes common problems.
+    var showSelfCheck by remember { mutableStateOf(false) }
+    if (showSelfCheck) {
+        // On an attached session, the host's self-check (D-110).
+        val host = app.softfog.tbdm.ui.remote.LocalRemote.current
+        if (host != null) app.softfog.tbdm.ui.diag.HostSelfCheckScreen(host, onBack = { showSelfCheck = false })
+        else app.softfog.tbdm.ui.diag.SelfCheckScreen(graph, onBackupNow, onBack = { showSelfCheck = false })
+        return
+    }
     // Diagnostics → Power (D-095): battery saver, test switches and per-run power records.
     var showPower by remember { mutableStateOf(false) }
     if (showPower) {
@@ -62,7 +71,7 @@ fun DiagnosticsScreen(onBack: () -> Unit) {
     }
     BackHandler(onBack = onBack)
     val context = LocalContext.current
-    // An attached session shows the host's log and sets the host's detail (D-109).
+    // An attached session shows the host's log and sets the host's detail (D-110).
     val remote = app.softfog.tbdm.ui.remote.LocalRemote.current
     val hostInfo = remote?.info?.collectAsStateWithLifecycle()?.value
     val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -99,7 +108,10 @@ fun DiagnosticsScreen(onBack: () -> Unit) {
         TopAppBar(
             title = { Text(remote?.let { "Diagnostics on ${it.peer.value.display}" } ?: "Diagnostics") },
             navigationIcon = { BackAction(onBack) },
-            actions = { androidx.compose.material3.TextButton(onClick = { showPower = true }) { Text("Power") } },
+            actions = {
+                TextButton(onClick = { showSelfCheck = true }) { Text("Self-check") }
+                TextButton(onClick = { showPower = true }) { Text("Power") }
+            },
         )
     }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -114,7 +126,7 @@ fun DiagnosticsScreen(onBack: () -> Unit) {
                 OutlinedButton(onClick = { reload++ }) { Text("Refresh") }
                 OutlinedButton(onClick = { copy(context, shown) }) { Text("Copy") }
                 OutlinedButton(onClick = { share(context, shown) }) { Text("Share") }
-                // Clearing the host's log stays on the host (D-112).
+                // Clearing the host's log stays on the host (D-113).
                 if (remote == null) OutlinedButton(onClick = { AppLog.clear(); reload++ }) { Text("Clear") }
             }
             problem?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }

@@ -49,7 +49,7 @@ class SavedController(
     private val volumes: () -> List<MountedVolume>,
     private val say: (String) -> Unit,
     private val offerUndo: (LibraryViewModel.Undoable) -> Unit,
-    /** Why changes can't be made here (an attached session before 0.7.1, D-112); null when they can. */
+    /** Why changes can't be made here (an attached session before 0.7.1, D-113); null when they can. */
     private val blocked: () -> String? = { null },
 ) {
     val endpoints: StateFlow<List<EndpointEntity>> = repo.endpoints.stateIn(scope, SharingStarted.Eagerly, emptyList())
@@ -106,7 +106,7 @@ class SavedController(
 
     init {
         // Records or endpoints changed: check what is visible again. Not for an attached session's
-        // copy: those files are on the host, whose storage this device can't see (D-109).
+        // copy: those files are on the host, whose storage this device can't see (D-110).
         if (blocked() == null) scope.launch { combine(repo.saved, repo.endpoints) { a, b -> a to b }.collectLatest { recheckNow() } }
     }
 

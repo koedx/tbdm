@@ -9,7 +9,11 @@ starts with its highlights; changes land in Unreleased with the commit that make
 
 ### Highlights
 - Sessions look like this device: open the phone from ☰ and you get the same Library, Transfers (Active and Completed, with sort, folders and categories), History, Saved, Diagnostics and Power screens, showing the phone's data. A strip at the top says whose data it is; tap it for the speed limit, Reconnect or Disconnect. The phone's data is kept on the tablet too, so it stays readable while the connection is down. Update both devices. Changing destinations, sorting folders, adding or removing torrents and Saved actions from a session come in 0.7.1
-- Downloads retry by themselves: a lost connection or a busy server waits a few seconds and resumes, up to 5 times with longer waits each time (⋮ → Retries… to change). A file that keeps failing is skipped for now and comes back as soon as another file downloads fine, so your queue order holds
+- Settings: ⋮ → Settings on every main view gathers speed limit, retries, sorting, battery saver, download location, storage access, notifications, remote access, Diagnostics and About on one page. Library's ⋮ is down to Speed limit and Settings
+- Settings → TorBox accounts: test your API key, or replace it with a new one for the same account; the cache and queue stay. The "key rejected" banner opens Settings
+- Hosting comes back on its own after the phone restarts or TBxDM updates, if it was on, so the tablet can attach without anyone opening the app on the phone. Stop hosting in the notification keeps it off
+- Diagnostics → Self-check: 13 checks find what usually goes wrong (storage access, notifications, battery limits, update installs, folders that can't be written or renamed, free space, stale backups, leftover files, the API key, the connection, the queue, hosting) and offer a fix where Android allows one. Copy report gives a text you can paste. From another device in a session, remote Diagnostics → Self-check runs it on the host
+- Downloads retry by themselves: a lost connection or a busy server waits a few seconds and resumes, up to 5 times with longer waits each time (Settings → Retries to change). A file that keeps failing is skipped for now and comes back as soon as another file downloads fine, so your queue order holds
 - Offline? TBxDM notices at once, shows "You're offline" at the top and waits without wasting retries or battery, then carries on by itself when the connection is back. A library refresh that failed offline runs again too
 - From another device in a session: the host's battery level in the session strip, its power records (Diagnostics → Power) and its battery saver icon
 - Add torrents from TBxDM: + Add torrent takes magnet links, info hashes (several at once) or a .torrent file, and tapping a magnet link or opening a .torrent anywhere opens it too
@@ -46,6 +50,7 @@ starts with its highlights; changes land in Unreleased with the commit that make
 - Folders show whether they are open or closed with standard › and ⌄ arrows
 
 ### Added
+- Self-check (spec 21-self-check.md, D-105): checks with the decisions they cover, Fix buttons, Copy report, remote run (`selfCheck` request); a unit test keeps the checks, their spec table and the decision log in step
 - + Add torrent sheet: magnets and info hashes (hex or base32) one per line, Paste, .torrent file picker, optional name, seeding Auto/Yes/No, i/N progress and a result per item; failed items stay for a retry (D-097)
 - Magnet links, .torrent files and shares from other apps open the Add sheet (D-097)
 - Remove from TorBox… (info panel, or the selection bar for whole torrents) with Keep a copy in Archive ticked by default; unticked it removes permanently and says so (D-097)
@@ -81,6 +86,7 @@ starts with its highlights; changes land in Unreleased with the commit that make
 - Delta savings on the update card ("full APK 9.4 MiB · this update ≈ 1.3 MiB (86% less)"), during the download and in the "updated" notification.
 
 ### Changed
+- Glyph rule (D-106): icons are welcome when each has one meaning app-wide; the self-check shows OK, Check, Problem and Info as icons
 - Power records show the mode a run started with, flag changes during it, and add the network and average speed (D-101)
 - Sessions: the host's power records and battery saver; remote log-detail chips say they set what is recorded from now on (D-102)
 - Sessions: the strip shows the host's battery % and whether it is charging (D-103)

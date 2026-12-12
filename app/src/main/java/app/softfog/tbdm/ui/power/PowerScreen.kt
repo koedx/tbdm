@@ -70,7 +70,7 @@ fun SaverAction(say: (String) -> Unit) {
     )
 }
 
-/** The battery icon on an attached session: the host's battery saver (D-102, D-109). */
+/** The battery icon on an attached session: the host's battery saver (D-102, D-110). */
 @Composable
 private fun HostSaverAction(remote: app.softfog.tbdm.remote.RemoteClient, say: (String) -> Unit) {
     val info by remote.info.collectAsStateWithLifecycle()
@@ -90,8 +90,8 @@ private fun HostSaverAction(remote: app.softfog.tbdm.remote.RemoteClient, say: (
 }
 
 /**
- * The host's power records on an attached session (D-102, D-109): its battery saver, and one
- * summary line per run, newest first. The test switches stay on the host for now (D-112).
+ * The host's power records on an attached session (D-102, D-110): its battery saver, and one
+ * summary line per run, newest first. The test switches stay on the host for now (D-113).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

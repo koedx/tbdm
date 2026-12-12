@@ -63,7 +63,7 @@ fun rememberDownloadStarter(vm: LibraryViewModel, snackbar: SnackbarHostState): 
 
     // Launched from the tap, not from an effect keyed on a flag: resetting the flag restarted the effect and cancelled the preflight (0.4.7-0.4.9).
     fun begin() = scope.launch {
-        // An attached session: the host runs its own checks and preflight (D-109).
+        // An attached session: the host runs its own checks and preflight (D-110).
         if (vm.remote != null) { vm.startOnHost(); return@launch }
         AppLog.i("Start") { "Start/Resume requested: move=${vm.moveState.value != null}, running=${vm.run.value.running}, paused=${vm.run.value.paused}" }
         if (vm.moveState.value != null) {
@@ -194,7 +194,7 @@ fun DownloadStrip(vm: LibraryViewModel, onStart: () -> Unit, onOpenQueue: () -> 
                             if (vm.remote != null) vm.startOnHost(confirm = true) else DownloadService.start(context)
                         })
                         DropdownMenuItem(text = { Text("Rescan the queue") }, onClick = { menu = false; vm.rescanQueue() })
-                        // This device's own checks: not meaningful for an attached session (D-109).
+                        // This device's own checks: not meaningful for an attached session (D-110).
                         if (vm.remote == null) DropdownMenuItem(text = { Text("What does the app see?") }, onClick = {
                             menu = false
                             scope.launch { report = vm.diagnosticReport(context) }

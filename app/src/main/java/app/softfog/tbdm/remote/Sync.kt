@@ -29,7 +29,7 @@ import java.util.zip.Deflater
 import java.util.zip.Inflater
 
 /**
- * Session sync (D-110, spec 18-sessions.md, Sync): the host's tables, sent as streams of rows to
+ * Session sync (D-111, spec 18-sessions.md, Sync): the host's tables, sent as streams of rows to
  * attached devices, which keep them in a mirror database with the app's own schema so the same
  * screens can read them.
  */

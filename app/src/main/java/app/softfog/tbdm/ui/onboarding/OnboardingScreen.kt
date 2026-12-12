@@ -185,7 +185,7 @@ private fun StorageStep(vm: OnboardingViewModel, onDone: () -> Unit) {
     OutlinedButton(onClick = chooser.pickAny, modifier = Modifier.fillMaxWidth()) { Text("Choose folder…") }
     pickError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
     Text(
-        "You can change it later in ⋮ → Download location.",
+        "You can change it later in Settings → Download location.",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )

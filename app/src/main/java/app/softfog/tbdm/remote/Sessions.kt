@@ -44,7 +44,7 @@ class Sessions(context: Context, private val store: PeerStore) {
     fun forget(peer: Peer) {
         if (_current.value?.peer?.value?.id == peer.id) openLocal()
         store.remove(peer.id)
-        // Its mirror goes with it (D-110).
+        // Its mirror goes with it (D-111).
         if (peer.fp.isNotEmpty()) app.softfog.tbdm.data.LibraryDb.delete(appContext, RemoteClient.mirrorIdFor(peer.fp))
     }
 }

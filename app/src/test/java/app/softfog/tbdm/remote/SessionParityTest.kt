@@ -17,7 +17,7 @@ import java.io.File
 import java.lang.reflect.Modifier
 
 /**
- * The drift guard for sessions (D-111): every screen, public view model operation and Room table
+ * The drift guard for sessions (D-112): every screen, public view model operation and Room table
  * has a parity entry, and what is marked as working on an attached session has the protocol
  * operation or sync stream it needs. A failure here means: decide what the new thing does on an
  * attached session and add it to `SessionParity.kt` (spec 18-sessions.md, Parity).

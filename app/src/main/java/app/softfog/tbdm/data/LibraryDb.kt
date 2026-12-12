@@ -518,7 +518,7 @@ interface LibraryDao {
 )
 abstract class LibraryDb : RoomDatabase() {
     abstract fun dao(): LibraryDao
-    /** Whole-table reads and writes for session sync (D-110); same schema, no migration. */
+    /** Whole-table reads and writes for session sync (D-111); same schema, no migration. */
     abstract fun mirror(): MirrorDao
 
     companion object {
@@ -535,7 +535,7 @@ abstract class LibraryDb : RoomDatabase() {
                 Room.databaseBuilder(context.applicationContext, LibraryDb::class.java, "library-$profileId.db").build()
             }
 
-        /** Closes and deletes a database (a forgotten host's mirror, D-110). */
+        /** Closes and deletes a database (a forgotten host's mirror, D-111). */
         @Synchronized
         fun delete(context: Context, profileId: String) {
             open.remove(profileId)?.close()
@@ -545,7 +545,7 @@ abstract class LibraryDb : RoomDatabase() {
 }
 
 /**
- * Whole tables, for session sync (D-110, spec 18-sessions.md, Sync): the host observes them and
+ * Whole tables, for session sync (D-111, spec 18-sessions.md, Sync): the host observes them and
  * an attaching device writes them into its mirror of that host. Nothing else writes a mirror.
  */
 @Dao

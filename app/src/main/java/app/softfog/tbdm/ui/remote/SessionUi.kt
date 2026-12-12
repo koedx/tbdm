@@ -33,7 +33,7 @@ import app.softfog.tbdm.remote.SYNC_PROTOCOL
 import app.softfog.tbdm.ui.LocalTime
 
 /**
- * The attached session the screens show, or null for this device (D-109). Screens that read
+ * The attached session the screens show, or null for this device (D-110). Screens that read
  * something outside the view model (speed limit, battery saver, Diagnostics, Power) ask the host
  * through it instead of this device.
  */
@@ -80,7 +80,7 @@ fun SessionStrip(client: RemoteClient, onSpeed: () -> Unit, onDisconnect: () -> 
     }
 }
 
-/** The stream groups each screen reads (D-110); core (queue, refresh time) always comes. */
+/** The stream groups each screen reads (D-111); core (queue, refresh time) always comes. */
 fun groupsFor(dest: app.softfog.tbdm.ui.tree.Dest): Set<String> = when (dest) {
     app.softfog.tbdm.ui.tree.Dest.Library, app.softfog.tbdm.ui.tree.Dest.Transfers, app.softfog.tbdm.ui.tree.Dest.Saved ->
         setOf(app.softfog.tbdm.remote.Sync.Group.LIBRARY, app.softfog.tbdm.remote.Sync.Group.SAVED)
@@ -88,7 +88,7 @@ fun groupsFor(dest: app.softfog.tbdm.ui.tree.Dest): Set<String> = when (dest) {
 }
 
 /**
- * An attached session (D-109): the strip, then this device's own screens, given a view model
+ * An attached session (D-110): the strip, then this device's own screens, given a view model
  * that reads the host's mirror and sends actions to the host.
  */
 @Composable

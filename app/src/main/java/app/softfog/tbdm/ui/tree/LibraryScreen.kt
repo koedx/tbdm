@@ -79,7 +79,6 @@ fun LibraryScreen(
     profile: Profile,
     destination: String,
     onOpenQueue: () -> Unit,
-    onOpenStorage: () -> Unit,
     onOpenAbout: () -> Unit,
     onOpenLog: () -> Unit,
     onNavigate: (Dest) -> Unit,
@@ -102,7 +101,6 @@ fun LibraryScreen(
     val restore by vm.restore.collectAsStateWithLifecycle()
     val restoreDir by vm.restoreDir.collectAsStateWithLifecycle()
     val rules by vm.rules.collectAsStateWithLifecycle()
-    val autoSort by vm.autoSort.collectAsStateWithLifecycle()
     val hideSaved by vm.hideSaved.collectAsStateWithLifecycle()
     val hideWatched by vm.hideWatched.collectAsStateWithLifecycle()
     val byCategory by vm.libraryCategories.collectAsStateWithLifecycle()
@@ -176,26 +174,12 @@ fun LibraryScreen(
                         var menu by remember { mutableStateOf(false) }
                         var speedDialog by remember { mutableStateOf(false) }
                         if (speedDialog) SpeedLimitDialog(onDismiss = { speedDialog = false })
-                        var retryDialog by remember { mutableStateOf(false) }
-                        if (retryDialog) RetriesDialog(onDismiss = { retryDialog = false })
-                        var locationDialog by remember { mutableStateOf(false) }
-                        if (locationDialog) app.softfog.tbdm.ui.common.DefaultLocationDialog(destination, onChoose = vm::chooseDefaultDestination, onDismiss = { locationDialog = false })
                         Box {
                             IconAction(R.drawable.ic_more_vert, "More options", onClick = { menu = true })
                             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                // Quick actions only; everything else is in Settings, the last item (D-108).
                                 DropdownMenuItem(text = { Text("Speed limit") }, onClick = { menu = false; speedDialog = true })
-                                // The host's retry settings come with 0.7.1 (D-112); these are this device's.
-                                if (vm.remote == null) DropdownMenuItem(text = { Text("Retries…") }, onClick = { menu = false; retryDialog = true })
-                                // Auto-sorting (D-066): a checkable item, on by default.
-                                DropdownMenuItem(
-                                    text = { Text("Sort into Shows, Movies…") },
-                                    trailingIcon = { androidx.compose.material3.Checkbox(checked = autoSort, onCheckedChange = null) },
-                                    onClick = { menu = false; vm.setAutoSort(!autoSort) },
-                                )
-                                DropdownMenuItem(text = { Text("Download location…") }, onClick = { menu = false; if (vm.remote != null) vm.chooseDefaultDestination("") else locationDialog = true })
-                                DropdownMenuItem(text = { Text("Storage volumes") }, onClick = { menu = false; onOpenStorage() })
-                                DropdownMenuItem(text = { Text("Diagnostics") }, onClick = { menu = false; onOpenLog() })
-                                DropdownMenuItem(text = { Text("About") }, onClick = { menu = false; onOpenAbout() })
+                                app.softfog.tbdm.ui.settings.SettingsMenuItem { menu = false }
                             }
                         }
                     },
@@ -270,11 +254,14 @@ fun LibraryScreen(
                 }
                 if (keyRejected) {
                     Surface(color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth()) {
-                        Text(
-                            "TorBox rejected the API key. Replacing it in Settings arrives in a later build.",
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                            modifier = Modifier.padding(16.dp),
-                        )
+                        Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                "TorBox rejected the API key. Downloads and refresh need a working key.",
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.weight(1f),
+                            )
+                            app.softfog.tbdm.ui.settings.LocalOpenSettings.current?.let { open -> TextButton(onClick = open) { Text("Open Settings") } }
+                        }
                     }
                 }
             }

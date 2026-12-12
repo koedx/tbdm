@@ -33,7 +33,7 @@ import app.softfog.tbdm.download.formatBytes
 @Composable
 fun rememberSpeedCap(): SpeedCap = (LocalContext.current.applicationContext as TbdmApp).graph.speedCap
 
-/** The speed limit in force for the open session: this device's, or the attached host's (D-109). */
+/** The speed limit in force for the open session: this device's, or the attached host's (D-110). */
 @Composable
 fun rememberSpeedLimit(): Long {
     val remote = app.softfog.tbdm.ui.remote.LocalRemote.current
@@ -55,7 +55,7 @@ fun SpeedLimitDialog(onDismiss: () -> Unit) {
     val remote = app.softfog.tbdm.ui.remote.LocalRemote.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val current = rememberSpeedLimit()
-    // On an attached session the host's limit is set (D-109).
+    // On an attached session the host's limit is set (D-110).
     val set: (Long) -> Unit = { v -> if (remote != null) scope.launch { remote.op(app.softfog.tbdm.remote.Op.SPEED_CAP, value = v) } else cap.set(v) }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -79,7 +79,7 @@ fun SpeedLimitDialog(onDismiss: () -> Unit) {
 }
 
 /**
- * ⋮ → Retries… (D-104): retries in place per file, the longest wait between them, and the
+ * Settings → Retries (D-104, D-108): retries in place per file, the longest wait between them, and the
  * lazy rounds a skipped file gets. Applies at once, also to the run in progress.
  */
 @Composable

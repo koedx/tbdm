@@ -88,6 +88,28 @@ class ProfileStore(context: Context, private val cipher: KeyCipher = KeyCipher()
         return saved!!
     }
 
+    /**
+     * Settings → TorBox accounts → Replace key (D-108): swaps the key of profile [profileId] in
+     * place, keeping its id, cache and queue. [me] is TorBox's answer for the new key, or null
+     * when it was saved unchecked (offline); the first refresh then checks it.
+     */
+    suspend fun replaceKey(profileId: String, apiKey: String, me: app.softfog.tbdm.api.UserMe?) {
+        val sealed = cipher.seal(apiKey)
+        store.edit { prefs ->
+            prefs[PROFILES] = encode(decode(prefs[PROFILES]).map {
+                if (it.id != profileId) it else it.copy(
+                    accountId = me?.id ?: it.accountId,
+                    email = me?.email ?: it.email,
+                    plan = me?.plan ?: it.plan,
+                    last4 = apiKey.takeLast(4),
+                    keyIv = b64(sealed.iv),
+                    keyCiphertext = b64(sealed.ciphertext),
+                    checkedAt = if (me != null) Instant.now().toString() else null,
+                )
+            })
+        }
+    }
+
     /** Records a successful key check for an existing profile (first refresh after an offline save). */
     suspend fun markChecked(profileId: String, accountId: Long, email: String, plan: Int?) {
         store.edit { prefs ->

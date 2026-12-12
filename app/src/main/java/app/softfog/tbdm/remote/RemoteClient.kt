@@ -66,7 +66,7 @@ class RemoteClient(initial: Peer, private val store: PeerStore, private val disc
     /** The host's protocol, once welcomed; below [SYNC_PROTOCOL] there is no mirror view. */
     private val _hostProto = MutableStateFlow<Int?>(null)
     val hostProto: StateFlow<Int?> = _hostProto.asStateFlow()
-    /** The mirror's profile id (D-110), known once the host's fingerprint is. */
+    /** The mirror's profile id (D-111), known once the host's fingerprint is. */
     private val _mirrorId = MutableStateFlow(initial.fp.takeIf { it.isNotEmpty() }?.let(::mirrorIdFor))
     val mirrorId: StateFlow<String?> = _mirrorId.asStateFlow()
     /** The stream groups the open screen needs; sent to the host as `sub`. */
@@ -201,7 +201,7 @@ class RemoteClient(initial: Peer, private val store: PeerStore, private val disc
         }
     }
 
-    /** The stream groups the open screen needs (D-110); core is always sent. */
+    /** The stream groups the open screen needs (D-111); core is always sent. */
     fun want(g: Set<String>) { groups.value = g + Sync.Group.CORE }
 
     private suspend fun versions(db: app.softfog.tbdm.data.LibraryDb): Map<String, String> =
@@ -223,7 +223,7 @@ class RemoteClient(initial: Peer, private val store: PeerStore, private val disc
         request({ Req(it, op, keys, torrent, files, position, value, text, confirm) }, timeoutMs)
 
     companion object {
-        /** The mirror database's profile id for a host fingerprint (D-110). */
+        /** The mirror database's profile id for a host fingerprint (D-111). */
         fun mirrorIdFor(fp: String) = "remote-" + fp.take(16).lowercase()
 
         /** Asks [address]:[port] for its name without pairing (the network scan). Null if it isn't a TBxDM. */

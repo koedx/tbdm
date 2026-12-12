@@ -66,7 +66,7 @@ class TorrentsController(
     private val offerUndo: (LibraryViewModel.Undoable) -> Unit,
     /** A forced library refresh, once, after a change (TorBox's list changes only by the user's actions). */
     private val refreshLibrary: () -> Unit,
-    /** Why changes can't be made here (an attached session before 0.7.1, D-112); null when they can. */
+    /** Why changes can't be made here (an attached session before 0.7.1, D-113); null when they can. */
     private val blocked: () -> String? = { null },
 ) {
     // ---- add ----
