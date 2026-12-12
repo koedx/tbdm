@@ -1,0 +1,39 @@
+# Self-check
+
+Diagnostics → **Self-check** finds the problems users actually hit and offers a fix where Android allows one (D-105). It runs on this device, or on a host from an attached device (`18-sessions.md`).
+
+## Co-evolution rule
+The self-check is a feature that changes with the app. Every new decision either adds or updates a check, or says "no self-check" in its entry in `decisions.md`. Each check names the decisions it covers. The table below, the catalog in code (`diag/SelfCheckCatalog.kt`) and the implementations (`diag/SelfChecks.kt`) must list the same checks with the same decisions: the unit test `SelfCheckSyncTest` fails CI when they differ, or when a covered decision isn't in `decisions.md`.
+
+## Checks
+Statuses: OK (✓), Check (!), Problem (✕), Info (i), Skipped (–). The UI always pairs the glyph with the word.
+
+| id | Section | Check | Covers | What it looks at | Fix |
+|---|---|---|---|---|---|
+| `version` | App | Version and device | D-022, D-078 | HUD version and build run, Android version and API level, maker, model, ABI | – |
+| `storage-permission` | Permissions | Storage access | D-031, D-040 | All files access (Android 11+) or the storage permission (Android 10) | Opens the setting or asks for the permission |
+| `notifications` | Permissions | Notifications | D-028, D-048 | App notifications on, no channel turned off | Opens the app's notification settings |
+| `battery` | Permissions | Battery and background | D-002, D-093, D-095, D-096 | Background use Restricted, battery optimization, Android's Battery Saver, TBxDM's battery saver, the last power record | Restricted: app settings; optimization: Android's "Don't optimize" prompt |
+| `install-updates` | Permissions | Installing updates | D-043, D-056 | Install unknown apps allowed for TBxDM | Opens the setting |
+| `write-test` | Storage | Download folders: write, rename, free space | D-040, D-069, D-079 | The volumes check (write, read, rename, delete, clean up) at the default folder, every rule folder and each SD card's `Download/torbox` (at the nearest folder that exists; cards not in use are informational); the queue's need against free space; how many backup writes fell back to writing in place (D-079) | – |
+| `sd-grants` | Storage | SD card grants (Android 10) | D-031, D-038, D-067 | On Android 10, a folder grant covers every download folder on an SD card. Skipped on Android 11+ | Opens the folder picker |
+| `backups` | Data | Queue backup and archive file | D-032, D-039, D-071, D-099 | Both queue backup copies (internal and default folder) exist, decode and hold as many jobs as the queue; the archive file matches the Archive | Write backup now; Rewrite archive file |
+| `leftovers` | Data | Leftover temporary files | D-003, D-079 | `.tmp` files of TBxDM's own (queue backup, archive file, sidecar) older than 2 minutes beside their finished file, and the volumes check's folder | Remove leftovers (refused during a run) |
+| `api-key` | Network and account | API key | D-007 | The key unseals from Android Keystore, offline. The key is never shown or logged | – |
+| `network` | Network and account | Connection and TorBox | D-009, D-104 | Android's network status, a run's waiting reason, TorBox's `user/me` answering (20 s limit) | – |
+| `queue-health` | Queue | Queue health | D-033, D-064, D-104 | Jobs per state, the commonest needs-attention reasons, Retrying files, finished files missing from disk, waiting jobs of torrents gone from the cached library | – |
+| `hosting` | Sessions | Hosting | D-074, D-075, D-076, D-085 | Hosting on or off, listening port and protocol, local addresses, paired and attached devices | – |
+
+## Screen
+- Diagnostics' top bar: **Self-check** beside Power. The checks run on open, and again after a Fix that opened an Android settings page when the user comes back.
+- Sections in the table's order; each check shows its glyph, title and status word, its details and its Fix button.
+- **Run again**, a summary ("11 OK, 1 Check, 1 Info"), and **Copy report**: plain text headed by the device name and the time in UTC with `Z`, each check with its status, the decisions it covers, its details and its fix.
+- Each run logs a summary and every Check or Problem to Diagnostics (filter "SelfCheck"); fixes are logged too.
+
+## Remote run
+- Remote Diagnostics has a **Self-check** button: request `selfCheck` runs the host's checks and returns them (`Reply.checks`). Copy report works the same.
+- From another device only fixes that need no screen apply (Rewrite archive file, Remove leftovers): `selfCheck` with the fix's name in `text`. Fixes that open an Android page are done on the host.
+
+## Safety
+- Read-only, except the volumes check's own folder (`.tbdm-check`, removed again) and the fixes the user taps.
+- Removing leftovers never touches a sidecar's `.tmp` whose sidecar is missing (it is then the only copy), nor any file during a download run.

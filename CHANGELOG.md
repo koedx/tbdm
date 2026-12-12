@@ -8,6 +8,7 @@ starts with its highlights; changes land in Unreleased with the commit that make
 ## [Unreleased]
 
 ### Highlights
+- Diagnostics → Self-check: 13 checks find what usually goes wrong (storage access, notifications, battery limits, update installs, folders that can't be written or renamed, free space, stale backups, leftover files, the API key, the connection, the queue, hosting) and offer a fix where Android allows one. Copy report gives a text you can paste. From another device in a session, remote Diagnostics → Self-check runs it on the host
 - Downloads retry by themselves: a lost connection or a busy server waits a few seconds and resumes, up to 5 times with longer waits each time (⋮ → Retries… to change). A file that keeps failing is skipped for now and comes back as soon as another file downloads fine, so your queue order holds
 - Offline? TBxDM notices at once, shows "You're offline" at the top and waits without wasting retries or battery, then carries on by itself when the connection is back. A library refresh that failed offline runs again too
 - From another device in a session: the host's battery level in the session strip, its power records (Diagnostics → Power) and its battery saver icon
@@ -45,6 +46,7 @@ starts with its highlights; changes land in Unreleased with the commit that make
 - Folders show whether they are open or closed with standard › and ⌄ arrows
 
 ### Added
+- Self-check (spec 21-self-check.md, D-105): checks with the decisions they cover, Fix buttons, Copy report, remote run (`selfCheck` request); a unit test keeps the checks, their spec table and the decision log in step
 - + Add torrent sheet: magnets and info hashes (hex or base32) one per line, Paste, .torrent file picker, optional name, seeding Auto/Yes/No, i/N progress and a result per item; failed items stay for a retry (D-097)
 - Magnet links, .torrent files and shares from other apps open the Add sheet (D-097)
 - Remove from TorBox… (info panel, or the selection bar for whole torrents) with Keep a copy in Archive ticked by default; unticked it removes permanently and says so (D-097)
