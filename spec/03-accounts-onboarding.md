@@ -16,7 +16,7 @@ Shown only when no profile exists. Each step can be revisited from Settings.
    - Success saves the profile under its email and continues.
    - A 401 says "TorBox rejected this key" and keeps the field.
    - Offline: **Save without checking**, with a note that the key is checked on the first refresh.
-3. **Storage access and download folder.** Grant storage access (`09-storage.md`), then confirm `Download/torbox` on internal storage or pick another with the default-folder chooser (each storage's `Download/torbox`, or Choose folder…, D-069), showing the free space. It can be changed later in ⋮ → Download location.
+3. **Storage access and download folder.** Grant storage access (`09-storage.md`), then confirm `Download/torbox` on internal storage or pick another with the default-folder chooser (each storage's `Download/torbox`, or Choose folder…, D-069), showing the free space. It can be changed later in Settings → Download location.
 After the last step the library screen opens and runs the first refresh with its usual progress bar ("Refreshing library… page i, N torrents"). Offline, it says "No cached library yet. Refresh when online."
 
 ## Key storage
@@ -26,7 +26,8 @@ After the last step the library screen opens and runs the first refresh with its
 - `EncryptedSharedPreferences` is not used, because androidx security-crypto is deprecated.
 
 ## Settings → TorBox accounts
-- A list of profiles: email, "key …last 4", plan, last successful check (shown in local time).
-- Per profile: **Replace key** (same screen as onboarding), **Test key**, **Remove** (asks first, then clears the key, cache and queue of that profile).
-- **Add account** runs the key step of onboarding.
-- Anywhere in the app, a 401 shows a persistent banner, "API key rejected, open Settings", and pauses downloads.
+- A card per profile: email, "key …last 4", plan, last successful check (shown in local time).
+- **Test key** (built, D-107) calls `user/me` with the saved key: "Key works · email" (recorded as the last check), "TorBox rejected this key: replace it", or why it couldn't check.
+- **Replace key** (built, D-107) opens the key step in a dialog (masked field, Paste, Show/Hide, **Check & save**). The new key must pass `user/me` and belong to the same account; then it replaces the old one in place and the profile keeps its id, cache and queue. Offline it says a connection is needed to check it. A key for another account is refused, since adding accounts isn't built yet.
+- **Remove** (asks first, then clears the key, cache and queue of that profile) and **Add account** (the key step of onboarding) come with multi-account support (D-080).
+- A 401 shows a persistent banner in Library, "TorBox rejected the API key", with **Open Settings**. A key that passes Test or Replace clears it and refreshes the library.

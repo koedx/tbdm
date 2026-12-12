@@ -1,0 +1,74 @@
+package app.softfog.tbdm.ui.settings
+
+/**
+ * Every user setting, declared once (spec 22-settings.md, D-107). The Settings screen draws its
+ * rows from this list, and later the session protocol and the host's supported-settings list come
+ * from it too, so a setting can't exist in one place and not the others. `SettingsSyncTest` keeps
+ * it, the code that stores values, the ⋮ menus and the spec's table in step.
+ */
+enum class SettingScope {
+    /** Belongs to the device that runs the queue: the host's value while attached to a session. */
+    Session,
+
+    /** Always this device's own, also while attached to a session. */
+    Device,
+}
+
+enum class SettingSection(val title: String) {
+    Account("TorBox account"),
+    Downloads("Downloads"),
+    Storage("Storage"),
+    Notifications("Notifications"),
+    Remote("Remote access"),
+    Troubleshooting("Troubleshooting"),
+    About("About"),
+}
+
+data class SettingDef(
+    /** Stable id: used by the screen, the spec table and (later) the session protocol. */
+    val id: String,
+    val section: SettingSection,
+    val scope: SettingScope,
+    /** The row's title in Settings, word for word. */
+    val title: String,
+    /**
+     * Where its value lives: `prefs:<file>/<key>` (shared preferences), `datastore:<key>` (the
+     * `settings` DataStore) or `meta:<key>` (the account's library database). Empty for rows that
+     * only show a state or open a screen.
+     */
+    val stores: List<String> = emptyList(),
+    /** An Owner attached to a session may change it on the host (0.6.17). */
+    val remote: Boolean = false,
+    /** Also offered as a quick action in an ⋮ menu (the only settings allowed there). */
+    val quickAction: Boolean = false,
+)
+
+object SettingsRegistry {
+    val all: List<SettingDef> = listOf(
+        SettingDef("accounts", SettingSection.Account, SettingScope.Device, "TorBox accounts", listOf("datastore:profiles", "datastore:active_profile")),
+        SettingDef("speedLimit", SettingSection.Downloads, SettingScope.Session, "Speed limit", listOf("prefs:downloads/speedCap"), remote = true, quickAction = true),
+        SettingDef("retries", SettingSection.Downloads, SettingScope.Session, "Retries", listOf("prefs:downloads/retries", "prefs:downloads/retryMaxWait", "prefs:downloads/lazyRounds"), remote = true),
+        SettingDef("autoSort", SettingSection.Downloads, SettingScope.Session, "Sort into Shows, Movies, Audiobooks", listOf("meta:auto_sort"), remote = true),
+        SettingDef("batterySaver", SettingSection.Downloads, SettingScope.Session, "Battery saver", listOf("prefs:power/saver"), remote = true),
+        SettingDef("downloadLocation", SettingSection.Storage, SettingScope.Session, "Download location", listOf("datastore:destination"), remote = true),
+        SettingDef("storageAccess", SettingSection.Storage, SettingScope.Session, "Storage access"),
+        SettingDef("storageVolumes", SettingSection.Storage, SettingScope.Session, "Storage volumes"),
+        SettingDef("notifications", SettingSection.Notifications, SettingScope.Device, "Notifications"),
+        SettingDef("remoteAccess", SettingSection.Remote, SettingScope.Device, "Remote access", listOf("prefs:remote/hosting", "prefs:remote/port", "prefs:remote/name")),
+        SettingDef("diagnostics", SettingSection.Troubleshooting, SettingScope.Session, "Diagnostics", listOf("prefs:diagnostics/level", "prefs:power/batch_writes", "prefs:power/calm_screen_off"), remote = true),
+        SettingDef("about", SettingSection.About, SettingScope.Device, "About TBxDM"),
+    )
+
+    /** Stored values that are not settings, and why: they never show in Settings. */
+    val internal: Map<String, String> = mapOf(
+        "datastore:onboarded" to "first-run state",
+        "prefs:tbdm_update_busy/resume_after_update" to "resume downloads after an update (D-060)",
+        "prefs:remote/askedBattery" to "asked once about battery optimisation",
+        "meta:refreshed_at" to "library cache state",
+        "meta:categories_seeded" to "library cache state",
+        "meta:completed_view" to "view preference, chosen on the view itself",
+        "meta:library_categories" to "view preference, chosen on the view itself",
+    )
+
+    fun byId(id: String): SettingDef = all.first { it.id == id }
+}

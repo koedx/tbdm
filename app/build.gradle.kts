@@ -18,8 +18,8 @@ plugins {
 
 // Version constants. APP_VERSION is semantic; REVISION_DATE is the ISO date of the
 // revision. They are separate on purpose and are shown together in the HUD, with the CI run (D-078).
-val appVersion = "0.6.13"
-val revisionDate = "2026-12-11"
+val appVersion = "0.6.16"
+val revisionDate = "2026-12-12"
 
 // CI's run number and commit: the in-app updater (softfog spec 02-updates.md) orders dev builds by
 // the run, and About shows both. 0 and empty for local builds.

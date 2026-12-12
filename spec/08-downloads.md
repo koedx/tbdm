@@ -31,7 +31,7 @@
 - **The network's problem.** When a file fails for a network reason without progress and another file was skipped for a network reason since the last progress, the run holds: the file goes back to Paused or Queued, and the run waits 5 s, doubling up to 5 min, or until the network changes, then tries the earliest skipped file again. While holding, a skipped file that still fails goes back to its timer without using a round, and the next file probes. One outage therefore never marks the whole queue skipped.
 - **Only skipped files left.** The run doesn't end: it waits for the first timer, a network change or Retry now.
 - Skipped-for-now lasts one run: pause, the end of a run or an error turn Retrying jobs back into Paused or Queued, and each Start begins fresh, in queue order (user's choice, 2026-12-11).
-- ⋮ → Retries…: retries per file (None, 1, 2, 3, 5, 8, 10; default 5), longest wait (30 s, 1, 2 or 5 min; default 1 min), later tries for a skipped file (None, 1, 2, 3, 5, 10; default 3). Applies at once.
+- Settings → Retries: retries per file (None, 1, 2, 3, 5, 8, 10; default 5), longest wait (30 s, 1, 2 or 5 min; default 1 min), later tries for a skipped file (None, 1, 2, 3, 5, 10; default 3). Applies at once.
 - Every wait shows in the download strip and the notification ("Connection lost at 1.2 GiB of 3.4 GiB. Retry 2 of 5 in 10 s"; skipped-file and hold waits add the time in the device's time zone) with **Retry now**, and each retry, skip, hold and switch is a Diagnostics line under "Run".
 
 ## Offline: suspend and resume (D-104)
@@ -74,5 +74,5 @@
 - Each file checks free space before it starts. If space runs short, the current file stops cleanly (resumable) and the run ends with an explanation.
 
 ## Speed limit (D-054)
-- ⋮ → Speed limit: No limit (default), 256 KiB/s, 512 KiB/s, 1, 2 or 5 MiB/s. Kept across restarts. Applies at once, also to the file downloading now; the strip shows "limit X" while one is set.
+- ⋮ → Speed limit (a quick action, also in Settings → Speed limit): No limit (default), 256 KiB/s, 512 KiB/s, 1, 2 or 5 MiB/s. Kept across restarts. Applies at once, also to the file downloading now; the strip shows "limit X" while one is set.
 - The downloader pauses after each read so the average over a window of at most 2 s stays at the limit; a slow stretch never turns into a burst afterwards.
