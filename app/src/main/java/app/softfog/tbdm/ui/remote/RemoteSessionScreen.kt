@@ -442,6 +442,40 @@ private fun RemoteDiagnostics(client: RemoteClient, act: Act) {
             dismissButton = { TextButton(onClick = { power = null }) { Text("Close") } },
         )
     }
+    // The host's self-check (D-105): its results here; only fixes that need no screen apply from this device.
+    var checks by remember { mutableStateOf<List<app.softfog.tbdm.diag.CheckResult>?>(null) }
+    var checking by remember { mutableStateOf(false) }
+    val runCheck: (String?) -> Unit = { fix ->
+        checking = true
+        act({
+            val r = client.op(Op.SELF_CHECK, text = fix, timeoutMs = 120_000)
+            checking = false
+            if (r.ok) checks = r.checks.orEmpty()
+            if (r.ok && fix == null) r.copy(message = null) else r
+        }, null)
+    }
+    checks?.let { list ->
+        AlertDialog(
+            onDismissRequest = { checks = null },
+            title = { Text("${info?.name ?: "Host"}: self-check") },
+            text = {
+                Column {
+                    Text(app.softfog.tbdm.ui.diag.summary(list, checking), style = MaterialTheme.typography.bodyMedium)
+                    if (checking) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    app.softfog.tbdm.ui.diag.SelfCheckList(list, canFix = { it.headless }, onFix = { runCheck(it.name) }, modifier = Modifier.weight(1f, fill = false))
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { app.softfog.tbdm.ui.diag.copyReport(context, info?.name ?: "host", list) }, enabled = list.isNotEmpty()) { Text("Copy report") }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = { runCheck(null) }, enabled = !checking) { Text("Run again") }
+                    TextButton(onClick = { checks = null }) { Text("Close") }
+                }
+            },
+        )
+    }
     Column(Modifier.padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         // The chips set how much the host records from now on; they don't filter lines already logged.
         Text("${info?.name ?: "Host"}'s log detail: what it records from now on (use Filter to search)", style = MaterialTheme.typography.labelMedium)
@@ -461,11 +495,12 @@ private fun RemoteDiagnostics(client: RemoteClient, act: Act) {
                     if (r.ok) r.copy(message = null) else r
                 }, null)
             }) { Text("Power") }
+            OutlinedButton(onClick = { runCheck(null) }, enabled = !checking) { Text("Self-check") }
             OutlinedButton(onClick = {
                 context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("TBxDM log (${info?.name})", shown.joinToString("\n")))
             }) { Text("Copy") }
         }
-        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (loading || checking) LinearProgressIndicator(Modifier.fillMaxWidth())
         Text("${shown.size} of ${lines.size} lines (newest 100,000 characters)", style = MaterialTheme.typography.bodySmall)
     }
     LazyColumn(state = listState, modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp)) {

@@ -14,15 +14,18 @@ Standard Material 3 patterns ("bspp": best practice, standard patterns) for icon
 - Short help, option lists and forms (Add torrent) open in a bottom sheet; questions that need an answer open a dialog. A screen's main creating action is an extended floating action button at the bottom right (Library: + Add torrent).
 - Times shown are in the device's time zone and locale (D-045).
 
-## Glyphs (D-088)
-A state has exactly one glyph and a glyph means exactly one state, on every screen. A new glyph is added to this table first. Text glyphs that once doubled for states (✓, ↓, ✗) are kept out of UI strings by a unit test (`GlyphRuleTest`); progress and states without a glyph are said in words ("queued", "finished: Dec 7", "pass").
+## Glyphs (D-088, D-106)
+Glyphs are welcome where they make a screen quicker to scan or save space (glanceability, information density), as long as each is consistent and unambiguous: a glyph means one thing everywhere, and a thing has one glyph everywhere. A new glyph, or a new use of one, goes into this table first. Words are used where a glyph would be ambiguous or where no glyph fits ("queued", "finished: Dec 7"). Icons carry their word as the accessibility label. The text glyphs whose download-state meanings were retired (✓ saved or finished, ↓ queued, ✗ failed) are kept out of UI strings by `GlyphRuleTest` until the table gives them a new, single meaning.
 
-| State | Glyph | Where |
+| Meaning | Glyph | Where |
 |---|---|---|
 | Saved (offline copy, every file) | `offline_pin`, filled, tertiary | Library, Completed, Saved |
 | Partly saved | `offline_pin`, outlined, small | Library |
 | Saved, not on this device now | small `cloud_off` on the badge | Library, Completed, Saved |
-| Missing | `error` (!), error colour | Library, Completed, Saved |
+| Problem that needs you: a missing file, a failed self-check | `error` (!), error colour | Library, Completed, Saved, Self-check |
+| Self-check passed | `check_circle`, primary | Self-check |
+| Self-check: worth a look | `warning`, tertiary | Self-check |
+| Information only | `info`, muted | Self-check |
 | Watched / partly watched | `visibility` / outlined | Library |
 | Queued, finished, paused, skipped | none: words | everywhere |
 

@@ -51,7 +51,13 @@ import java.time.Instant
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DiagnosticsScreen(onBack: () -> Unit) {
+fun DiagnosticsScreen(graph: app.softfog.tbdm.AppGraph, onBackupNow: () -> Unit, onBack: () -> Unit) {
+    // Diagnostics → Self-check (D-105): finds and fixes common problems.
+    var showSelfCheck by remember { mutableStateOf(false) }
+    if (showSelfCheck) {
+        app.softfog.tbdm.ui.diag.SelfCheckScreen(graph, onBackupNow, onBack = { showSelfCheck = false })
+        return
+    }
     // Diagnostics → Power (D-095): battery saver, test switches and per-run power records.
     var showPower by remember { mutableStateOf(false) }
     if (showPower) {
@@ -83,7 +89,10 @@ fun DiagnosticsScreen(onBack: () -> Unit) {
         TopAppBar(
             title = { Text("Diagnostics") },
             navigationIcon = { BackAction(onBack) },
-            actions = { androidx.compose.material3.TextButton(onClick = { showPower = true }) { Text("Power") } },
+            actions = {
+                TextButton(onClick = { showSelfCheck = true }) { Text("Self-check") }
+                TextButton(onClick = { showPower = true }) { Text("Power") }
+            },
         )
     }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

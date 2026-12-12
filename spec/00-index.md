@@ -1,6 +1,6 @@
 # tbdm (TBxDM) — spec index
 
-Spec version: 0.4.13 · Revision date: 2026-12-12
+Spec version: 0.4.14 · Revision date: 2026-12-12
 
 The app tracks `APP_VERSION` (semantic) and `REVISION_DATE` (ISO date) as two separate constants and shows both together in the HUD, with the CI run number (D-078). The line above is the spec's own version, not the app's.
 
@@ -29,6 +29,7 @@ TBxDM is the Android successor to tbx (fish function + Python Textual TUI). It b
 | `18-sessions.md` | Sessions: hosting, pairing, attaching from another TBxDM, Sessions drawer, remote views |
 | `19-private-jobs.md` | Private jobs: link mode and lent keys, encrypted blobs, unpacking, the bundle key (decided, not built) |
 | `20-power.md` | Battery use: 1 MiB writes, update pace by screen state, battery saver, per-run power records |
+| `21-self-check.md` | Self-check: the checks, what each covers, fixes, remote run, the co-evolution rule |
 | `22-settings.md` | Settings screen: sections and rows, setting scopes (session or device), the registry and its sync test, attached sessions |
 | `14-ui-conventions.md` | Standard icon, placement and feedback patterns used on every screen |
 | `decisions.md` | Append-only dated decision log |

@@ -3,6 +3,7 @@
 Principles and invariants only. Details live in `spec/`.
 
 - Spec workflow: small topic files in `spec/`, edited in place, each stating the current design only. Every decision gets one dated entry appended to `spec/decisions.md` (what, why, what it supersedes), never edited afterwards. Mark unverified claims (TorBox API fields, Android behaviours) UNVERIFIED where stated and list them in `spec/status.md`. No dated addenda.
+- Self-check co-evolves with the app (`spec/21-self-check.md`): every new decision adds or updates a self-check, or its entry in `decisions.md` says "no self-check" and why. A change is not done until its check and the check table agree; `SelfCheckSyncTest` enforces the table.
 - Settings co-evolve with the app (`spec/22-settings.md`): every user setting is declared once in `SettingsRegistry` with its scope (session or device) and shown in Settings; stored values that aren't settings are listed there as internal. ⋮ menus hold actions on the view, plus registered quick actions only. The registry, the Settings screen, the spec's table and `SettingsSyncTest` change together.
 - Versioning: `APP_VERSION` (semantic) and `REVISION_DATE` (ISO date) are separate constants, shown together in the HUD with the CI run number (`v0.6.1 (70) · 2026-12-10`), so the main UI identifies the install without opening About.
 - Timestamps that are stored or written (database, files, logs, sidecars, backups, docs, spec) are UTC with a `Z` suffix. Times shown in the app's UI use the device's time zone and locale. No rolling "-current" filenames.

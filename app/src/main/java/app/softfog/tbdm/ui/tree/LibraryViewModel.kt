@@ -1215,6 +1215,10 @@ class LibraryViewModel(
         }
     }
 
+    /** Writes the queue backup again now, unchanged queue or not (self-check's fix, D-105). */
+    private val backupKick = MutableStateFlow(0)
+    fun backupNow() { backupKick.update { it + 1 } }
+
     /** Backup errors already shown this session (D-079). */
     private val reportedBackupErrors = HashSet<String>()
 
@@ -1325,6 +1329,7 @@ class LibraryViewModel(
         var written: Set<File> = backupFiles(destinationFlow.first()).toSet()
         val records = combine(repo.saved, repo.watched, repo.categories) { sv, w, c -> Triple(sv, w, c) }
         combine(repo.queue, repo.rules, repo.endpoints, records, destination) { q, rules, eps, (sv, w, c), d -> Marks(q, rules, eps, sv, w, c, d) }
+            .combine(backupKick) { m, _ -> m }
             .debounce(BACKUP_DEBOUNCE_MS).collectLatest { (q, rules, eps, sv, w, cats, d) ->
             if (q.isNotEmpty() || sv.isNotEmpty() || w.isNotEmpty()) sawJobs = true
             if (!sawJobs || _restore.value != null) return@collectLatest
