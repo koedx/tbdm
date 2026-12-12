@@ -63,6 +63,8 @@ fun rememberDownloadStarter(vm: LibraryViewModel, snackbar: SnackbarHostState): 
 
     // Launched from the tap, not from an effect keyed on a flag: resetting the flag restarted the effect and cancelled the preflight (0.4.7-0.4.9).
     fun begin() = scope.launch {
+        // An attached session: the host runs its own checks and preflight (D-109).
+        if (vm.remote != null) { vm.startOnHost(); return@launch }
         AppLog.i("Start") { "Start/Resume requested: move=${vm.moveState.value != null}, running=${vm.run.value.running}, paused=${vm.run.value.paused}" }
         if (vm.moveState.value != null) {
             AppLog.i("Start") { "Refused: a move is running" }
@@ -78,6 +80,17 @@ fun rememberDownloadStarter(vm: LibraryViewModel, snackbar: SnackbarHostState): 
         val p = try { vm.checking.value = true; vm.preflight() } catch (e: kotlinx.coroutines.CancellationException) { AppLog.e("Start", e) { "Preflight cancelled" }; throw e } catch (e: Exception) { AppLog.e("Start", e) { "Preflight failed" }; snackbar.showSnackbar("Couldn't check free space: ${e.message}. Long-press Start for 'Start anyway'."); return@launch } finally { vm.checking.value = false }
         AppLog.i("Start") { "Preflight: need ${p.need} B on ${p.where}, free ${p.free}, total ${p.total}, fits=${p.fits}, large=${p.large}" }
         if (!p.fits || p.large) preflight = p else { AppLog.i("Start") { "Starting the service" }; DownloadService.start(context) }
+    }
+
+    val hostAsk by vm.hostAsk.collectAsStateWithLifecycle()
+    hostAsk?.let { q ->
+        AlertDialog(
+            onDismissRequest = vm::dismissHostAsk,
+            title = { Text("Start downloads?") },
+            text = { Text(q) },
+            confirmButton = { TextButton(onClick = { vm.startOnHost(confirm = true) }) { Text("Start") } },
+            dismissButton = { TextButton(onClick = vm::dismissHostAsk) { Text("Cancel") } },
+        )
     }
 
     preflight?.let { p ->
@@ -115,7 +128,7 @@ fun DownloadStrip(vm: LibraryViewModel, onStart: () -> Unit, onOpenQueue: () -> 
     if (pending.isEmpty() && !run.running && run.problems.isEmpty()) return
     val cur = run.current
     val checking by vm.checking.collectAsStateWithLifecycle()
-    val cap by rememberSpeedCap().limit.collectAsStateWithLifecycle()
+    val cap = rememberSpeedLimit()
     var menu by remember { mutableStateOf(false) }
     var report by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -161,7 +174,7 @@ fun DownloadStrip(vm: LibraryViewModel, onStart: () -> Unit, onOpenQueue: () -> 
                     if (run.waiting != null && run.waiting?.kind != app.softfog.tbdm.download.Waiting.Kind.Offline) {
                         TextButton(onClick = { vm.retryNow() }) { Text("Retry now") }
                     }
-                    OutlinedButton(onClick = { DownloadService.pause(context) }) { Text("Pause") }
+                    OutlinedButton(onClick = { if (vm.remote != null) vm.pauseOnHost() else DownloadService.pause(context) }) { Text("Pause") }
                 } else {
                     // Never disabled: a tap that can't act says why (spec 13-diagnostics.md).
                     Button(
@@ -178,10 +191,11 @@ fun DownloadStrip(vm: LibraryViewModel, onStart: () -> Unit, onOpenQueue: () -> 
                         DropdownMenuItem(text = { Text("Start anyway (skip checks)") }, onClick = {
                             menu = false
                             AppLog.i("Start") { "Start anyway chosen: preflight and move check skipped" }
-                            DownloadService.start(context)
+                            if (vm.remote != null) vm.startOnHost(confirm = true) else DownloadService.start(context)
                         })
                         DropdownMenuItem(text = { Text("Rescan the queue") }, onClick = { menu = false; vm.rescanQueue() })
-                        DropdownMenuItem(text = { Text("What does the app see?") }, onClick = {
+                        // This device's own checks: not meaningful for an attached session (D-109).
+                        if (vm.remote == null) DropdownMenuItem(text = { Text("What does the app see?") }, onClick = {
                             menu = false
                             scope.launch { report = vm.diagnosticReport(context) }
                         })

@@ -8,7 +8,9 @@ import kotlinx.serialization.json.Json
  * The session protocol (spec 18-sessions.md, Connection; D-076): one JSON object per line,
  * its type in "t". Version [PROTOCOL]; unknown fields are ignored so either side can add some.
  */
-const val PROTOCOL = 2
+const val PROTOCOL = 3
+/** Hosts on protocol 3 and later send `rows` (the mirror, D-110). */
+const val SYNC_PROTOCOL = 3
 /** Pairing needs protocol 2 (commitment step, D-085); paired devices on protocol 1 still attach. */
 const val PAIRING_PROTOCOL = 2
 const val DEFAULT_PORT = 47811
@@ -52,6 +54,9 @@ data class RemoteRun(
     val message: String? = null,
     val finished: Int = 0,
     val problems: Int = 0,
+    /** What the run waits for, in words (D-104); null when it isn't waiting. Protocol 3. */
+    val waiting: String? = null,
+    val waitingUntil: Long? = null,
 ) {
     val fraction: Float get() = if (total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else 0f
 }
@@ -100,6 +105,13 @@ data class Req(
     val confirm: Boolean = false,
 ) : Frame
 
+/**
+ * The stream groups the attaching device wants now and the version of each stream it holds
+ * (D-110). Sent after `welcome` and whenever the open screen changes. Protocol 3.
+ */
+@Serializable @SerialName("sub")
+data class Sub(val groups: List<String>, val have: Map<String, String> = emptyMap()) : Frame
+
 @Serializable @SerialName("ping")
 data object Ping : Frame
 
@@ -114,7 +126,7 @@ data class PairReveal(val nonce: String) : Frame
 // Host → attaching device
 
 @Serializable @SerialName("welcome")
-data class Welcome(val name: String, val status: String, val version: String? = null, val commit: String? = null) : Frame {
+data class Welcome(val name: String, val status: String, val version: String? = null, val commit: String? = null, val proto: Int = 2) : Frame {
     companion object {
         const val OK = "ok"
         const val PAIRING = "pairing"
@@ -142,6 +154,24 @@ data class Reply(
     val files: List<FileRow>? = null,
     val log: String? = null,
 ) : Frame
+
+/**
+ * Rows of one synced stream (D-110): a full snapshot, or what changed since the last `rows` of this
+ * stream on this connection ([rows] upserted, [gone] removed, both as JSON objects). A body over
+ * [Sync.DEFLATE_OVER] bytes travels in [z] instead: deflated, base64, of a [RowsBody]. Protocol 3.
+ */
+@Serializable @SerialName("rows")
+data class Rows(
+    val stream: String,
+    val version: String,
+    val full: Boolean,
+    val rows: List<kotlinx.serialization.json.JsonObject>? = null,
+    val gone: List<kotlinx.serialization.json.JsonObject>? = null,
+    val z: String? = null,
+) : Frame
+
+@Serializable
+data class RowsBody(val rows: List<kotlinx.serialization.json.JsonObject> = emptyList(), val gone: List<kotlinx.serialization.json.JsonObject> = emptyList())
 
 @Serializable @SerialName("notice")
 data class Notice(val text: String) : Frame

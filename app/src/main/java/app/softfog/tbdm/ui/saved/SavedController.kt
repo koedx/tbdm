@@ -49,6 +49,8 @@ class SavedController(
     private val volumes: () -> List<MountedVolume>,
     private val say: (String) -> Unit,
     private val offerUndo: (LibraryViewModel.Undoable) -> Unit,
+    /** Why changes can't be made here (an attached session before 0.7.1, D-112); null when they can. */
+    private val blocked: () -> String? = { null },
 ) {
     val endpoints: StateFlow<List<EndpointEntity>> = repo.endpoints.stateIn(scope, SharingStarted.Eagerly, emptyList())
     val records: StateFlow<List<SavedFileEntity>> = repo.saved.stateIn(scope, SharingStarted.Eagerly, emptyList())
@@ -103,12 +105,13 @@ class SavedController(
     val relinking: StateFlow<SavedFileEntity?> = _relinking.asStateFlow()
 
     init {
-        // Records or endpoints changed: check what is visible again.
-        scope.launch { combine(repo.saved, repo.endpoints) { a, b -> a to b }.collectLatest { recheckNow() } }
+        // Records or endpoints changed: check what is visible again. Not for an attached session's
+        // copy: those files are on the host, whose storage this device can't see (D-109).
+        if (blocked() == null) scope.launch { combine(repo.saved, repo.endpoints) { a, b -> a to b }.collectLatest { recheckNow() } }
     }
 
     /** Re-checks every saved copy (the Saved view's refresh, on opening it, after a run). */
-    fun recheck() { scope.launch { recheckNow() } }
+    fun recheck() { blocked()?.let { say(it); return }; scope.launch { recheckNow() } }
 
     private suspend fun recheckNow() = withContext(Dispatchers.IO) {
         _checking.value = true
@@ -184,23 +187,23 @@ class SavedController(
 
     // ---- endpoints
 
-    fun rename(e: EndpointEntity, name: String) {
+    fun rename(e: EndpointEntity, name: String) { blocked()?.let { say(it); return }
         val n = name.trim()
         if (n.isEmpty()) { say("A name can't be empty"); return }
         scope.launch { repo.renameEndpoint(e.id, n) }
     }
 
     /** "Not now" on the naming prompt keeps the suggested name; the prompt doesn't come back. */
-    fun keepSuggestedName(e: EndpointEntity) { scope.launch { repo.renameEndpoint(e.id, e.name) } }
+    fun keepSuggestedName(e: EndpointEntity) { blocked()?.let { say(it); return }; scope.launch { repo.renameEndpoint(e.id, e.name) } }
 
-    fun addDevice(name: String) {
+    fun addDevice(name: String) { blocked()?.let { say(it); return }
         val n = name.trim()
         if (n.isEmpty()) { say("A name can't be empty"); return }
         scope.launch { repo.addDeviceEndpoint(n); say("Added $n") }
     }
 
     /** Removes an endpoint and its records (asked first in the UI); files are never touched. */
-    fun removeEndpoint(e: EndpointEntity) {
+    fun removeEndpoint(e: EndpointEntity) { blocked()?.let { say(it); return }
         scope.launch {
             val recs = repo.savedNow().filter { it.endpointId == e.id }
             repo.deleteEndpoint(e.id)
@@ -213,7 +216,7 @@ class SavedController(
     // ---- records
 
     /** Forget: removes the records, never the files; Undo puts them back. */
-    fun forget(recs: List<SavedFileEntity>) {
+    fun forget(recs: List<SavedFileEntity>) { blocked()?.let { say(it); return }
         if (recs.isEmpty()) return
         scope.launch {
             repo.forgetSaved(recs)
@@ -222,11 +225,11 @@ class SavedController(
         }
     }
 
-    fun openRelink(r: SavedFileEntity) { _relinking.value = r }
+    fun openRelink(r: SavedFileEntity) { blocked()?.let { say(it); return }; _relinking.value = r }
     fun closeRelink() { _relinking.value = null }
 
     /** "Moved to…" an endpoint: looks on that volume by name and size (same place first). */
-    fun relinkTo(r: SavedFileEntity, e: EndpointEntity) {
+    fun relinkTo(r: SavedFileEntity, e: EndpointEntity) { blocked()?.let { say(it); return }
         val root = e.volumeId?.let { _mounted.value[it]?.root }
         if (root == null) { say("${e.name} isn't mounted here, so its files can't be checked"); return }
         val same = File(root, r.relPath)
@@ -234,7 +237,7 @@ class SavedController(
     }
 
     /** "Find it…": looks in the folder the user picked (and below) by name and size. */
-    fun relinkIn(r: SavedFileEntity, folder: File, searchRoot: File = folder) {
+    fun relinkIn(r: SavedFileEntity, folder: File, searchRoot: File = folder) { blocked()?.let { say(it); return }
         _relinking.value = null
         scope.launch {
             val name = r.path.substringAfterLast('/')
@@ -258,7 +261,7 @@ class SavedController(
      * "Somewhere this device can't see" (D-064): the copy now lives on another device or a card that is
      * out. The record moves there and shows as away; nothing is checked or downloaded.
      */
-    fun markElsewhere(r: SavedFileEntity, e: EndpointEntity) {
+    fun markElsewhere(r: SavedFileEntity, e: EndpointEntity) { blocked()?.let { say(it); return }
         _relinking.value = null
         scope.launch {
             val moved = r.copy(endpointId = e.id, relPath = if (e.volumeId == null) r.path else r.relPath, source = "marked")
@@ -269,14 +272,14 @@ class SavedController(
     }
 
     /** Names a new device and marks [r] as saved there. */
-    fun addDeviceAndMark(r: SavedFileEntity, name: String) {
+    fun addDeviceAndMark(r: SavedFileEntity, name: String) { blocked()?.let { say(it); return }
         val n = name.trim()
         if (n.isEmpty()) { say("A name can't be empty"); return }
         scope.launch { markElsewhere(r, repo.addDeviceEndpoint(n)) }
     }
 
     /** Rebase: looks for each sibling in the same folder by name and size. */
-    fun confirmRebase() {
+    fun confirmRebase() { blocked()?.let { say(it); return }
         val ask = _rebaseAsk.value ?: return
         _rebaseAsk.value = null
         scope.launch {
@@ -302,7 +305,7 @@ class SavedController(
 
     // ---- "Saved on…" (copies made outside TBxDM)
 
-    fun askMarkSaved(files: List<Node.File>) { if (files.isNotEmpty()) _markAsk.value = MarkSavedAsk(files) }
+    fun askMarkSaved(files: List<Node.File>) { blocked()?.let { say(it); return }; if (files.isNotEmpty()) _markAsk.value = MarkSavedAsk(files) }
     fun cancelMarkSaved() { _markAsk.value = null }
 
     /**
@@ -310,7 +313,7 @@ class SavedController(
      * size (its destination first) and only found ones are recorded; on another device or an
      * unmounted card they are recorded at their TorBox path, as "away".
      */
-    fun markSavedOn(e: EndpointEntity, defaultDestination: String) {
+    fun markSavedOn(e: EndpointEntity, defaultDestination: String) { blocked()?.let { say(it); return }
         val ask = _markAsk.value ?: return
         _markAsk.value = null
         scope.launch {
@@ -344,7 +347,7 @@ class SavedController(
 
     fun clearWatched(files: List<Node.File>) = changeWatched(files, watched = false)
 
-    private fun changeWatched(files: List<Node.File>, watched: Boolean) {
+    private fun changeWatched(files: List<Node.File>, watched: Boolean) { blocked()?.let { say(it); return }
         if (files.isEmpty()) return
         scope.launch {
             val keys = repo.torrentKeys()

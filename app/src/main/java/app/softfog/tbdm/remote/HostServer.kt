@@ -34,6 +34,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -88,8 +89,11 @@ class HostServer(private val context: Context, private val graph: AppGraph, priv
     @Volatile private var lastInfo: HostInfo? = null
     private lateinit var repo: StateFlow<LibraryRepository?>
 
-    private inner class Conn(val link: Link, val fp: String, val name: String, val since: String) {
+    private inner class Conn(val link: Link, val fp: String, val name: String, val since: String, val proto: Int = 1) {
         val device get() = AttachedDevice(fp, name, link.ip, since)
+        /** Stream groups the device wants now and the versions it holds (D-110). */
+        val groups = MutableStateFlow(setOf(Sync.Group.CORE))
+        @Volatile var have: Map<String, String> = emptyMap()
     }
 
     @Synchronized
@@ -196,10 +200,10 @@ class HostServer(private val context: Context, private val graph: AppGraph, priv
                 if (!pair(link, fp, name)) return
             }
             store.update { all -> all.map { if (it.kind == Peer.Kind.Client && it.fp == fp) it.copy(advertised = name, lastSeen = PeerStore.now(), lastIp = link.ip) else it } }
-            val c = Conn(link, fp, name, PeerStore.now())
+            val c = Conn(link, fp, name, PeerStore.now(), hello.proto)
             conns.put(fp, c)?.let { old -> old.link.trySend(Bye("Attached again from ${link.ip}")); old.link.close() }
             conn = c
-            link.send(Welcome(hostName, Welcome.OK, AppInfo.APP_VERSION))
+            link.send(Welcome(hostName, Welcome.OK, AppInfo.APP_VERSION, proto = PROTOCOL))
             lastInfo?.let { link.send(InfoFrame(it)) }
             link.send(QueueFrame(lastQueue))
             link.send(RunFrame(lastRun))
@@ -207,14 +211,18 @@ class HostServer(private val context: Context, private val graph: AppGraph, priv
             AppLog.i("Remote") { "$name attached from ${link.ip}" }
             onAttach(c.device)
             broadcast(Notice("$name attached"), except = fp)
+            val sync = if (hello.proto >= SYNC_PROTOCOL) scope?.let { startSync(c, it) } else null
+            try {
             while (true) {
                 val f = try { link.receive() } catch (_: SocketTimeoutException) { AppLog.i("Remote") { "$name: no ping for 60 s" }; null } ?: break
                 when (f) {
                     is Ping -> link.trySend(Pong)
                     is Req -> scope?.launch { link.trySend(runCatching { serve(c, f) }.getOrElse { e -> AppLog.e("Remote", e) { "${c.name}: ${f.op} failed" }; Reply(f.id, false, e.message ?: e.toString()) }) }
+                    is Sub -> { c.have = f.have; c.groups.value = f.groups.toSet() + Sync.Group.CORE }
                     else -> Unit
                 }
             }
+            } finally { sync?.forEach { it.cancel() } }
         } catch (e: Exception) {
             AppLog.d("Remote") { "Connection from ${link.ip} ended: ${e.message}" }
         } finally {
@@ -225,6 +233,34 @@ class HostServer(private val context: Context, private val graph: AppGraph, priv
                     AppLog.i("Remote") { "${c.name} detached" }
                     broadcast(Notice("${c.name} detached"))
                 }
+            }
+        }
+    }
+
+    /**
+     * Sends each synced table to [c] while its group is wanted (D-110): whole when the device
+     * doesn't hold this version, then only what changed, at most once a second (10 s in battery
+     * saver), always the latest.
+     */
+    private fun startSync(c: Conn, s: CoroutineScope): List<Job> = Sync.streams.map { spec ->
+        s.launch {
+            c.groups.map { spec.group == Sync.Group.CORE || spec.group in it }.distinctUntilChanged().collectLatest { on ->
+                if (!on) return@collectLatest
+                var last: Sync.Snapshot? = null
+                repo.flatMapLatest { r -> r?.let { spec.snapshots(it.mirror) } ?: flowOf(Sync.Snapshot.EMPTY) }
+                    .conflate()
+                    .collect { snap ->
+                        val prev = last
+                        val sent = when {
+                            prev == null -> c.have[spec.id] == snap.version ||
+                                c.link.trySend(Sync.frame(spec.id, snap.version, true, snap.rows.values.toList(), emptyList()))
+                            prev.version == snap.version -> true
+                            else -> snap.since(prev).let { (rows, gone) -> c.link.trySend(Sync.frame(spec.id, snap.version, false, rows, gone)) }
+                        }
+                        if (!sent) { c.link.close(); return@collect }
+                        last = snap
+                        delay(if (graph.power.saver.value) 10_000 else 1000)
+                    }
             }
         }
     }
@@ -388,6 +424,7 @@ class HostServer(private val context: Context, private val graph: AppGraph, priv
     private fun RunState.toRemote() = RemoteRun(
         running, paused, index, count, current?.let { JobKey(it.torrentId, it.fileId) }, current?.path,
         done, total, bytesPerSecond, etaSeconds, message, finished, problems.size,
+        waiting?.text, waiting?.untilEpochMillis,
     )
 
     companion object {

@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.Flow
 
 /** A torrent as cached for offline browsing (spec 04-library-cache.md). */
 @Entity(tableName = "torrent")
+@kotlinx.serialization.Serializable
 data class TorrentEntity(
     @PrimaryKey val id: Long,
     val name: String,
@@ -41,6 +42,7 @@ data class TorrentEntity(
     primaryKeys = ["torrentId", "fileId"],
     indices = [Index("path")],
 )
+@kotlinx.serialization.Serializable
 data class FileEntity(
     val torrentId: Long,
     val fileId: Long,
@@ -62,6 +64,7 @@ fun queueOrder(items: List<QueueItemEntity>): List<QueueItemEntity> {
 }
 
 @Entity(tableName = "queue_item", primaryKeys = ["torrentId", "fileId"], indices = [Index("position")])
+@kotlinx.serialization.Serializable
 data class QueueItemEntity(
     val torrentId: Long,
     val fileId: Long,
@@ -94,6 +97,7 @@ data class QueueItemEntity(
  * schema 4.
  */
 @Entity(tableName = "download_journal", indices = [Index("torrentId", "fileId")])
+@kotlinx.serialization.Serializable
 data class JournalEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val torrentId: Long,
@@ -118,6 +122,7 @@ data class JournalEntity(
  * folder or file, or "" for the whole torrent. Used from 0.4.1. Added in schema 3.
  */
 @Entity(tableName = "destination_rule", primaryKeys = ["torrentId", "relPath"])
+@kotlinx.serialization.Serializable
 data class DestinationRuleEntity(
     override val torrentId: Long,
     override val relPath: String,
@@ -132,6 +137,7 @@ data class DestinationRuleEntity(
  * found by a download gets a suggested name and is offered for naming once). Added in schema 5.
  */
 @Entity(tableName = "endpoint")
+@kotlinx.serialization.Serializable
 data class EndpointEntity(
     @PrimaryKey val id: String,
     val name: String,
@@ -153,6 +159,7 @@ data class EndpointEntity(
  * schema 5.
  */
 @Entity(tableName = "saved_file", primaryKeys = ["endpointId", "relPath"], indices = [Index("torrentKey", "path")])
+@kotlinx.serialization.Serializable
 data class SavedFileEntity(
     val endpointId: String,
     val relPath: String,
@@ -172,6 +179,7 @@ data class SavedFileEntity(
  * survives deleting the file or re-adding the torrent. Added in schema 5.
  */
 @Entity(tableName = "watched", primaryKeys = ["torrentKey", "path"])
+@kotlinx.serialization.Serializable
 data class WatchedEntity(
     val torrentKey: String,
     val path: String,
@@ -187,6 +195,7 @@ data class WatchedEntity(
  * [Category] name. Added in schema 6.
  */
 @Entity(tableName = "torrent_category")
+@kotlinx.serialization.Serializable
 data class TorrentCategoryEntity(
     @PrimaryKey val torrentKey: String,
     val category: String,
@@ -203,6 +212,7 @@ data class TorrentHash(val id: Long, val hash: String?)
 
 /** Small key/value facts about the cache: last refresh time, account id. */
 @Entity(tableName = "meta")
+@kotlinx.serialization.Serializable
 data class MetaEntity(@PrimaryKey val key: String, val value: String)
 
 @Dao
@@ -508,6 +518,8 @@ interface LibraryDao {
 )
 abstract class LibraryDb : RoomDatabase() {
     abstract fun dao(): LibraryDao
+    /** Whole-table reads and writes for session sync (D-110); same schema, no migration. */
+    abstract fun mirror(): MirrorDao
 
     companion object {
         private val open = HashMap<String, LibraryDb>()
@@ -522,6 +534,67 @@ abstract class LibraryDb : RoomDatabase() {
             open.getOrPut(profileId) {
                 Room.databaseBuilder(context.applicationContext, LibraryDb::class.java, "library-$profileId.db").build()
             }
+
+        /** Closes and deletes a database (a forgotten host's mirror, D-110). */
+        @Synchronized
+        fun delete(context: Context, profileId: String) {
+            open.remove(profileId)?.close()
+            context.applicationContext.deleteDatabase("library-$profileId.db")
+        }
     }
 }
 
+/**
+ * Whole tables, for session sync (D-110, spec 18-sessions.md, Sync): the host observes them and
+ * an attaching device writes them into its mirror of that host. Nothing else writes a mirror.
+ */
+@Dao
+interface MirrorDao {
+    @Query("SELECT * FROM queue_item") fun queue(): Flow<List<QueueItemEntity>>
+    @Query("SELECT * FROM meta WHERE `key` IN (:keys)") fun meta(keys: List<String>): Flow<List<MetaEntity>>
+    @Query("SELECT * FROM torrent") fun torrents(): Flow<List<TorrentEntity>>
+    @Query("SELECT * FROM file") fun files(): Flow<List<FileEntity>>
+    @Query("SELECT * FROM torrent_record") fun records(): Flow<List<TorrentRecordEntity>>
+    @Query("SELECT * FROM torrent_category") fun categories(): Flow<List<TorrentCategoryEntity>>
+    @Query("SELECT * FROM destination_rule") fun rules(): Flow<List<DestinationRuleEntity>>
+    @Query("SELECT * FROM download_journal") fun journal(): Flow<List<JournalEntity>>
+    @Query("SELECT * FROM endpoint") fun endpoints(): Flow<List<EndpointEntity>>
+    @Query("SELECT * FROM saved_file") fun saved(): Flow<List<SavedFileEntity>>
+    @Query("SELECT * FROM watched") fun watched(): Flow<List<WatchedEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putQueue(rows: List<QueueItemEntity>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putMeta(rows: List<MetaEntity>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putTorrents(rows: List<TorrentEntity>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putFiles(rows: List<FileEntity>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putRecords(rows: List<TorrentRecordEntity>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putCategories(rows: List<TorrentCategoryEntity>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putRules(rows: List<DestinationRuleEntity>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putJournal(rows: List<JournalEntity>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putEndpoints(rows: List<EndpointEntity>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putSaved(rows: List<SavedFileEntity>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putWatched(rows: List<WatchedEntity>)
+
+    @androidx.room.Delete suspend fun dropQueue(rows: List<QueueItemEntity>)
+    @androidx.room.Delete suspend fun dropMeta(rows: List<MetaEntity>)
+    @androidx.room.Delete suspend fun dropTorrents(rows: List<TorrentEntity>)
+    @androidx.room.Delete suspend fun dropFiles(rows: List<FileEntity>)
+    @androidx.room.Delete suspend fun dropRecords(rows: List<TorrentRecordEntity>)
+    @androidx.room.Delete suspend fun dropCategories(rows: List<TorrentCategoryEntity>)
+    @androidx.room.Delete suspend fun dropRules(rows: List<DestinationRuleEntity>)
+    @androidx.room.Delete suspend fun dropJournal(rows: List<JournalEntity>)
+    @androidx.room.Delete suspend fun dropEndpoints(rows: List<EndpointEntity>)
+    @androidx.room.Delete suspend fun dropSaved(rows: List<SavedFileEntity>)
+    @androidx.room.Delete suspend fun dropWatched(rows: List<WatchedEntity>)
+
+    @Query("DELETE FROM queue_item") suspend fun clearQueue()
+    @Query("DELETE FROM meta WHERE `key` IN (:keys)") suspend fun clearMeta(keys: List<String>)
+    @Query("DELETE FROM torrent") suspend fun clearTorrents()
+    @Query("DELETE FROM file") suspend fun clearFiles()
+    @Query("DELETE FROM torrent_record") suspend fun clearRecords()
+    @Query("DELETE FROM torrent_category") suspend fun clearCategories()
+    @Query("DELETE FROM destination_rule") suspend fun clearRules()
+    @Query("DELETE FROM download_journal") suspend fun clearJournal()
+    @Query("DELETE FROM endpoint") suspend fun clearEndpoints()
+    @Query("DELETE FROM saved_file") suspend fun clearSaved()
+    @Query("DELETE FROM watched") suspend fun clearWatched()
+}

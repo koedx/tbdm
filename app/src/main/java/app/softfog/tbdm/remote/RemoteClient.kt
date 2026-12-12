@@ -43,7 +43,7 @@ private class Refused(message: String) : Exception(message)
  * by itself while open, keeping the host's last queue, run and info so the screen shows them
  * even while the connection is down.
  */
-class RemoteClient(initial: Peer, private val store: PeerStore, private val discovery: Discovery) {
+class RemoteClient(initial: Peer, private val store: PeerStore, private val discovery: Discovery, private val context: android.content.Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var loop: Job? = null
     @Volatile private var link: Link? = null
@@ -63,6 +63,14 @@ class RemoteClient(initial: Peer, private val store: PeerStore, private val disc
     /** When the last frame arrived (epoch ms), for "last seen". */
     private val _receivedAt = MutableStateFlow<Long?>(null)
     val receivedAt: StateFlow<Long?> = _receivedAt.asStateFlow()
+    /** The host's protocol, once welcomed; below [SYNC_PROTOCOL] there is no mirror view. */
+    private val _hostProto = MutableStateFlow<Int?>(null)
+    val hostProto: StateFlow<Int?> = _hostProto.asStateFlow()
+    /** The mirror's profile id (D-110), known once the host's fingerprint is. */
+    private val _mirrorId = MutableStateFlow(initial.fp.takeIf { it.isNotEmpty() }?.let(::mirrorIdFor))
+    val mirrorId: StateFlow<String?> = _mirrorId.asStateFlow()
+    /** The stream groups the open screen needs; sent to the host as `sub`. */
+    private val groups = MutableStateFlow(Sync.Group.ALL.toSet())
     private val _notices = MutableSharedFlow<String>(extraBufferCapacity = 16, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     val notices: SharedFlow<String> = _notices.asSharedFlow()
 
@@ -154,6 +162,8 @@ class RemoteClient(initial: Peer, private val store: PeerStore, private val disc
         val welcome = w as? Welcome
         if (welcome == null || welcome.status != Welcome.OK) throw Exception("Unexpected answer from ${p.address}")
         val now = PeerStore.now()
+        _hostProto.value = welcome.proto
+        _mirrorId.value = mirrorIdFor(hostFp)
         val updated = _peer.value.copy(fp = hostFp, advertised = welcome.name, lastSeen = now, lastIp = p.address, pairedAt = _peer.value.pairedAt ?: now)
         _peer.value = updated
         store.upsert(updated)
@@ -161,12 +171,17 @@ class RemoteClient(initial: Peer, private val store: PeerStore, private val disc
         onConnected()
         AppLog.i("Remote") { "Attached to ${updated.display} at ${p.address}:${p.port}" }
         val pinger = scope.launch { while (true) { delay(20_000); if (!l.trySend(Ping)) break } }
+        val db = if (welcome.proto >= SYNC_PROTOCOL) app.softfog.tbdm.data.LibraryDb.open(context, mirrorIdFor(hostFp)) else null
+        val subs = db?.let { d -> scope.launch { groups.collect { g -> l.trySend(Sub(g.toList(), versions(d))) } } }
         try {
             while (true) {
                 val f = l.receive() ?: break
                 _receivedAt.value = System.currentTimeMillis()
                 when (f) {
                     is QueueFrame -> _queue.value = f.jobs
+                    is Rows -> if (db != null) {
+                        runCatching { Sync.applyTo(db, f) }.onFailure { e -> AppLog.e("Remote", e) { "Sync of ${f.stream} failed" } }
+                    }
                     is RunFrame -> _run.value = f.run
                     is InfoFrame -> _info.value = f.info
                     is Reply -> pending.remove(f.id)?.complete(f)
@@ -181,9 +196,16 @@ class RemoteClient(initial: Peer, private val store: PeerStore, private val disc
             }
         } finally {
             pinger.cancel()
+            subs?.cancel()
             store.upsert(_peer.value.copy(lastSeen = PeerStore.now()))
         }
     }
+
+    /** The stream groups the open screen needs (D-110); core is always sent. */
+    fun want(g: Set<String>) { groups.value = g + Sync.Group.CORE }
+
+    private suspend fun versions(db: app.softfog.tbdm.data.LibraryDb): Map<String, String> =
+        Sync.streams.mapNotNull { s -> db.dao().metaNow(Sync.versionKey(s.id))?.let { s.id to it } }.toMap()
 
     /** Sends a request and waits for its reply; a reply with ok=false says why. */
     suspend fun request(r: (id: Int) -> Req, timeoutMs: Long = 30_000): Reply {
@@ -201,6 +223,9 @@ class RemoteClient(initial: Peer, private val store: PeerStore, private val disc
         request({ Req(it, op, keys, torrent, files, position, value, text, confirm) }, timeoutMs)
 
     companion object {
+        /** The mirror database's profile id for a host fingerprint (D-110). */
+        fun mirrorIdFor(fp: String) = "remote-" + fp.take(16).lowercase()
+
         /** Asks [address]:[port] for its name without pairing (the network scan). Null if it isn't a TBxDM. */
         suspend fun probe(store: PeerStore, discovery: Discovery, address: String, port: Int): String? = withContext(Dispatchers.IO) {
             runCatching {

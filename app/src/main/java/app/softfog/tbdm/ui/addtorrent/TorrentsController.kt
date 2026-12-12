@@ -66,6 +66,8 @@ class TorrentsController(
     private val offerUndo: (LibraryViewModel.Undoable) -> Unit,
     /** A forced library refresh, once, after a change (TorBox's list changes only by the user's actions). */
     private val refreshLibrary: () -> Unit,
+    /** Why changes can't be made here (an attached session before 0.7.1, D-112); null when they can. */
+    private val blocked: () -> String? = { null },
 ) {
     // ---- add ----
 
@@ -74,14 +76,14 @@ class TorrentsController(
     private val _run = MutableStateFlow<AddRun?>(null)
     val addRun: StateFlow<AddRun?> = _run.asStateFlow()
 
-    fun openAdd(text: String = "", file: PickedFile? = null) {
+    fun openAdd(text: String = "", file: PickedFile? = null) { blocked()?.let { say(it); return }
         if (_run.value?.running == true) { _sheet.value = _sheet.value ?: AddSheet(); return }
         _run.value = null
         _sheet.value = AddSheet(text, file)
     }
 
     /** A magnet link or `.torrent` opened from another app: the sheet opens with it filled in. */
-    fun openFromIntent(text: String?, file: PickedFile?) {
+    fun openFromIntent(text: String?, file: PickedFile?) { blocked()?.let { say(it); return }
         if (text.isNullOrBlank() && file == null) return
         val current = _sheet.value
         if (current != null && _run.value?.running != true) {
@@ -97,7 +99,7 @@ class TorrentsController(
      * Adds everything in the sheet, one by one (i/N). Items that worked leave the text; what
      * failed stays, so a retry sends only those.
      */
-    fun add(name: String?, seed: Int?) {
+    fun add(name: String?, seed: Int?) { blocked()?.let { say(it); return }
         val sheet = _sheet.value ?: return
         val parsed = TorrentInput.parse(sheet.text)
         val sources = buildList<AddSource> {
@@ -138,7 +140,7 @@ class TorrentsController(
     private val _removing = MutableStateFlow(false)
     val removing: StateFlow<Boolean> = _removing.asStateFlow()
 
-    fun askRemove(torrents: List<TorrentEntity>, files: Int) {
+    fun askRemove(torrents: List<TorrentEntity>, files: Int) { blocked()?.let { say(it); return }
         if (torrents.isEmpty()) return
         val ids = torrents.map { it.id }.toSet()
         val current = run.value.current?.takeIf { run.value.running }
@@ -154,7 +156,7 @@ class TorrentsController(
     fun cancelRemove() { if (!_removing.value) _remove.value = null }
 
     /** Removes the asked torrents from TorBox, one by one; [archive] keeps each in the Archive. */
-    fun confirmRemove(archive: Boolean) {
+    fun confirmRemove(archive: Boolean) { blocked()?.let { say(it); return }
         val ask = _remove.value ?: return
         if (ask.downloadingNow != null || _removing.value) return
         _removing.value = true
@@ -230,11 +232,11 @@ class TorrentsController(
     /** Key of the entry being restored now. */
     val restoring: StateFlow<String?> = _restoring.asStateFlow()
 
-    fun askRestore(r: TorrentRecordEntity) { _restoreAsk.value = r }
+    fun askRestore(r: TorrentRecordEntity) { blocked()?.let { say(it); return }; _restoreAsk.value = r }
     fun cancelRestore() { _restoreAsk.value = null }
 
     /** Adds an archived torrent back through the add flow; on success it leaves the Archive. */
-    fun confirmRestore() {
+    fun confirmRestore() { blocked()?.let { say(it); return }
         val r = _restoreAsk.value ?: return
         _restoreAsk.value = null
         if (_restoring.value != null) return
@@ -252,10 +254,10 @@ class TorrentsController(
 
     private val _forgetAsk = MutableStateFlow<TorrentRecordEntity?>(null)
     val forgetAsk: StateFlow<TorrentRecordEntity?> = _forgetAsk.asStateFlow()
-    fun askForget(r: TorrentRecordEntity) { _forgetAsk.value = r }
+    fun askForget(r: TorrentRecordEntity) { blocked()?.let { say(it); return }; _forgetAsk.value = r }
     fun cancelForget() { _forgetAsk.value = null }
 
-    fun confirmForget() {
+    fun confirmForget() { blocked()?.let { say(it); return }
         val r = _forgetAsk.value ?: return
         _forgetAsk.value = null
         scope.launch {
@@ -270,9 +272,9 @@ class TorrentsController(
     val importOffer: StateFlow<ArchiveFileDoc?> = _importOffer.asStateFlow()
 
     /** Looks for an archive file to offer when the Archive is empty (start, and when the tab opens). */
-    fun checkImport() { scope.launch { _importOffer.value = runCatching { repo.archiveFileOffer() }.getOrNull() } }
+    fun checkImport() { blocked()?.let { say(it); return }; scope.launch { _importOffer.value = runCatching { repo.archiveFileOffer() }.getOrNull() } }
 
-    fun importArchive() {
+    fun importArchive() { blocked()?.let { say(it); return }
         val doc = _importOffer.value ?: return
         _importOffer.value = null
         scope.launch {
