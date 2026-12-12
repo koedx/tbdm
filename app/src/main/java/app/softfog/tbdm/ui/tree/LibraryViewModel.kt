@@ -1072,7 +1072,7 @@ class LibraryViewModel(
     private val _keyRejected = MutableStateFlow(false)
     val keyRejected: StateFlow<Boolean> = _keyRejected.asStateFlow()
 
-    /** The key was replaced or tested fine in Settings (D-107): the banner goes and the library refreshes. */
+    /** The key was replaced or tested fine in Settings (D-108): the banner goes and the library refreshes. */
     fun keyReplaced() {
         _keyRejected.value = false
         refresh(bypassCache = true)

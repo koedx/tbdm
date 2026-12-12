@@ -14,7 +14,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import app.softfog.tbdm.R
 import app.softfog.tbdm.ui.common.IconAction
 
-/** Opens Settings from any main view's ⋮ (D-107), without passing a callback through every screen. */
+/** Opens Settings from any main view's ⋮ (D-108), without passing a callback through every screen. */
 val LocalOpenSettings = staticCompositionLocalOf<(() -> Unit)?> { null }
 
 @Composable

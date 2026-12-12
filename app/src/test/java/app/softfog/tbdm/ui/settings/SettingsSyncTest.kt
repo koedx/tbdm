@@ -6,7 +6,7 @@ import org.junit.Test
 import java.io.File
 
 /**
- * Keeps Settings in step with the app (D-107, spec 22-settings.md): every value the app stores is
+ * Keeps Settings in step with the app (D-108, spec 22-settings.md): every value the app stores is
  * a registered setting or listed as internal state, every registered setting has a row on the
  * Settings screen, only quick actions appear in ⋮ menus, and the spec's table matches the registry.
  */
@@ -65,7 +65,7 @@ class SettingsSyncTest {
 
     @Test fun onlyQuickActionsInOverflowMenus() {
         val notQuick = SettingsRegistry.all.filter { !it.quickAction }.map { it.title } +
-            // Old menu labels of settings that moved into Settings (D-107).
+            // Old menu labels of settings that moved into Settings (D-108).
             listOf("Retries…", "Sort into Shows, Movies…", "Download location…", "About")
         val item = Regex("""DropdownMenuItem\(\s*text = \{ Text\("([^"]+)"\)""")
         val offenders = sources.filter { it.name != "SettingsNav.kt" }.flatMap { f ->

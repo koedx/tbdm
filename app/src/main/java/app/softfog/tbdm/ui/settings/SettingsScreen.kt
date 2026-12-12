@@ -44,7 +44,7 @@ import app.softfog.tbdm.ui.tree.SpeedLimitDialog
 import app.softfog.tbdm.ui.tree.speedLabel
 
 /**
- * Settings (spec 22-settings.md, D-107): one scrolling page of Material 3 list rows under section
+ * Settings (spec 22-settings.md, D-108): one scrolling page of Material 3 list rows under section
  * headers, drawn from [SettingsRegistry] in its order. Small choices open the same dialogs as
  * before; tools of their own (accounts, storage volumes, remote access, Diagnostics, About) open
  * their screens. This is this device's own session; an attached session's Settings comes in 0.6.17.

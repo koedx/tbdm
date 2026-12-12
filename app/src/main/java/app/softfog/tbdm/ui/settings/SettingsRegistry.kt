@@ -1,7 +1,7 @@
 package app.softfog.tbdm.ui.settings
 
 /**
- * Every user setting, declared once (spec 22-settings.md, D-107). The Settings screen draws its
+ * Every user setting, declared once (spec 22-settings.md, D-108). The Settings screen draws its
  * rows from this list, and later the session protocol and the host's supported-settings list come
  * from it too, so a setting can't exist in one place and not the others. `SettingsSyncTest` keeps
  * it, the code that stores values, the ⋮ menus and the spec's table in step.

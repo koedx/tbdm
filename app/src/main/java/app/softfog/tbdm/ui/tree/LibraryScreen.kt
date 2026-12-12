@@ -177,7 +177,7 @@ fun LibraryScreen(
                         Box {
                             IconAction(R.drawable.ic_more_vert, "More options", onClick = { menu = true })
                             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                                // Quick actions only; everything else is in Settings, the last item (D-107).
+                                // Quick actions only; everything else is in Settings, the last item (D-108).
                                 DropdownMenuItem(text = { Text("Speed limit") }, onClick = { menu = false; speedDialog = true })
                                 app.softfog.tbdm.ui.settings.SettingsMenuItem { menu = false }
                             }

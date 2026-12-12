@@ -78,7 +78,7 @@ class MainActivity : ComponentActivity() {
                         var showStorage by rememberSaveable { mutableStateOf(false) }
                         var about by rememberSaveable { mutableStateOf(AboutPage.None) }
                         var showLog by rememberSaveable { mutableStateOf(false) }
-                        // Settings (D-107) and its TorBox accounts page; sub-screens opened from it return to it.
+                        // Settings (D-108) and its TorBox accounts page; sub-screens opened from it return to it.
                         var showSettings by rememberSaveable { mutableStateOf(false) }
                         var showAccounts by rememberSaveable { mutableStateOf(false) }
                         val nav: (Dest) -> Unit = { dest = it }

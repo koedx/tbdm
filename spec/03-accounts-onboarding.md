@@ -27,7 +27,7 @@ After the last step the library screen opens and runs the first refresh with its
 
 ## Settings → TorBox accounts
 - A card per profile: email, "key …last 4", plan, last successful check (shown in local time).
-- **Test key** (built, D-107) calls `user/me` with the saved key: "Key works · email" (recorded as the last check), "TorBox rejected this key: replace it", or why it couldn't check.
-- **Replace key** (built, D-107) opens the key step in a dialog (masked field, Paste, Show/Hide, **Check & save**). The new key must pass `user/me` and belong to the same account; then it replaces the old one in place and the profile keeps its id, cache and queue. Offline it says a connection is needed to check it. A key for another account is refused, since adding accounts isn't built yet.
+- **Test key** (built, D-108) calls `user/me` with the saved key: "Key works · email" (recorded as the last check), "TorBox rejected this key: replace it", or why it couldn't check.
+- **Replace key** (built, D-108) opens the key step in a dialog (masked field, Paste, Show/Hide, **Check & save**). The new key must pass `user/me` and belong to the same account; then it replaces the old one in place and the profile keeps its id, cache and queue. Offline it says a connection is needed to check it. A key for another account is refused, since adding accounts isn't built yet.
 - **Remove** (asks first, then clears the key, cache and queue of that profile) and **Add account** (the key step of onboarding) come with multi-account support (D-080).
 - A 401 shows a persistent banner in Library, "TorBox rejected the API key", with **Open Settings**. A key that passes Test or Replace clears it and refreshes the library.

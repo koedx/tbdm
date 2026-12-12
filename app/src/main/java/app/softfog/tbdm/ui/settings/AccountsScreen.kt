@@ -49,7 +49,7 @@ import app.softfog.tbdm.ui.common.BackAction
 import kotlinx.coroutines.launch
 
 /**
- * Settings → TorBox accounts (spec 03-accounts-onboarding.md, D-107): each saved account with its
+ * Settings → TorBox accounts (spec 03-accounts-onboarding.md, D-108): each saved account with its
  * key's last 4 characters, plan and last successful check, and **Test key** and **Replace key**.
  * Add account and Remove come with multi-account support (D-080). The key is never shown or logged.
  */
@@ -190,7 +190,7 @@ private fun ReplaceKeyDialog(graph: AppGraph, profile: Profile, onDismiss: () ->
                     }
                     when {
                         me == null -> Unit
-                        // A key for another account would mix two libraries in one cache (D-107).
+                        // A key for another account would mix two libraries in one cache (D-108).
                         profile.accountId != null && me.id != profile.accountId ->
                             error = "This key belongs to ${me.email}, not ${profile.label}. Adding a second account comes with multi-account support."
                         else -> {

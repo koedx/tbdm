@@ -1,6 +1,6 @@
 # Settings
 
-The Settings screen (D-107) holds every user setting of the app. It is reached from **⋮ → Settings**, the last item of the overflow menu on Library, Transfers, History and Saved, and from the Library's "TorBox rejected the API key" banner. An ⋮ menu holds actions on the view it belongs to; a setting appears there only as a registered quick action (today only Speed limit, which is changed mid-run).
+The Settings screen (D-108) holds every user setting of the app. It is reached from **⋮ → Settings**, the last item of the overflow menu on Library, Transfers, History and Saved, and from the Library's "TorBox rejected the API key" banner. An ⋮ menu holds actions on the view it belongs to; a setting appears there only as a registered quick action (today only Speed limit, which is changed mid-run).
 
 ## Screen
 - Top app bar: ← and "Settings". One scrolling page of Material 3 list rows under section headers (no nested pages, no search: the list is short). Each row has its title and a one-line summary showing the current value; on/off settings have a switch at the end and the whole row toggles it.
@@ -32,7 +32,7 @@ Kept equal to `SettingsRegistry` (`ui/settings/SettingsRegistry.kt`) by `Setting
 - **Device:** always this device's own: accounts and keys, notifications, Remote access (hosting, pairing), About and updates, and view preferences (sort, filters and chips, chosen on the views themselves and not shown in Settings).
 - **Remote** marks session settings an Owner may change on the host. Rows that need the host's own screen (Android permission prompts, the system folder picker) show the host's state and say "Change this on <host>".
 
-## Keeping Settings in step (D-107)
+## Keeping Settings in step (D-108)
 - Each setting is declared once in `SettingsRegistry`: id, section, scope, title, where its value is stored, remote flag, quick-action flag. Stored values that are not settings (first-run state, cache state, view preferences, update handshake) are listed in `SettingsRegistry.internal` with the reason.
 - `SettingsSyncTest` fails when: the code stores a shared-preferences, DataStore or library-meta value that is neither a setting nor listed as internal; the registry names a store the code no longer uses; a setting has no row on the Settings screen; a setting that isn't a quick action appears as an ⋮ menu item; or this file's table differs from the registry.
 - A new setting therefore changes the registry, the screen, this table and, if it moves, the old menu, in the same commit.

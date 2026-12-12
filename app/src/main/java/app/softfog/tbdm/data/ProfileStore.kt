@@ -89,7 +89,7 @@ class ProfileStore(context: Context, private val cipher: KeyCipher = KeyCipher()
     }
 
     /**
-     * Settings → TorBox accounts → Replace key (D-107): swaps the key of profile [profileId] in
+     * Settings → TorBox accounts → Replace key (D-108): swaps the key of profile [profileId] in
      * place, keeping its id, cache and queue. [me] is TorBox's answer for the new key, or null
      * when it was saved unchecked (offline); the first refresh then checks it.
      */

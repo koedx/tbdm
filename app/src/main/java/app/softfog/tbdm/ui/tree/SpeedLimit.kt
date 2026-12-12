@@ -61,7 +61,7 @@ fun SpeedLimitDialog(onDismiss: () -> Unit) {
 }
 
 /**
- * Settings → Retries (D-104, D-107): retries in place per file, the longest wait between them, and the
+ * Settings → Retries (D-104, D-108): retries in place per file, the longest wait between them, and the
  * lazy rounds a skipped file gets. Applies at once, also to the run in progress.
  */
 @Composable
