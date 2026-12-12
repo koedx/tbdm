@@ -10,6 +10,7 @@ starts with its highlights; changes land in Unreleased with the commit that make
 ### Highlights
 - Downloads retry by themselves: a lost connection or a busy server waits a few seconds and resumes, up to 5 times with longer waits each time (⋮ → Retries… to change). A file that keeps failing is skipped for now and comes back as soon as another file downloads fine, so your queue order holds
 - Offline? TBxDM notices at once, shows "You're offline" at the top and waits without wasting retries or battery, then carries on by itself when the connection is back. A library refresh that failed offline runs again too
+- From another device in a session: the host's battery level in the session strip, its power records (Diagnostics → Power) and its battery saver icon
 - Add torrents from TBxDM: + Add torrent takes magnet links, info hashes (several at once) or a .torrent file, and tapping a magnet link or opening a .torrent anywhere opens it too
 - Remove torrents from TorBox, keeping a copy in the new Archive tab: its files, info hash and dates, so you can restore it later in one tap. TBxDM remembers when you first added each torrent, even after a restore
 - Downloads use less battery: data is written to storage 1 MiB at a time, and with the screen off the notification and progress update far less often
@@ -79,6 +80,9 @@ starts with its highlights; changes land in Unreleased with the commit that make
 - Delta savings on the update card ("full APK 9.4 MiB · this update ≈ 1.3 MiB (86% less)"), during the download and in the "updated" notification.
 
 ### Changed
+- Power records show the mode a run started with, flag changes during it, and add the network and average speed (D-101)
+- Sessions: the host's power records and battery saver; remote log-detail chips say they set what is recorded from now on (D-102)
+- Sessions: the strip shows the host's battery % and whether it is charging (D-103)
 - A torrent's "added" date is when you first added it, kept across removal, restore and re-adding; the info panel also shows TorBox's date for the current copy (D-098)
 - Downloads write 1 MiB at a time instead of every network read (D-093)
 - With the screen off, the download notification updates every 15 s and the Library updates only the row that is downloading (D-094)

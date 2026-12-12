@@ -491,6 +491,21 @@ What: Library gets a Material primary tab row: **TorBox** and **Archive (N)**. A
 Why: User request for an archive view mirroring the library, and approval of `unarchive` instead of ⊕ (⊕ already means Add to queue; the user asked that glyphs never mean two things).
 Supersedes: nothing.
 
+## D-101 · 2026-12-11
+What: A power record reports the mode its run started with (saver and the test switches, read at the start) and flags a change during the run; it adds the network at the start (Wi-Fi, mobile data, Bluetooth, Ethernet, VPN, other) and the average speed.
+Why: The first record from the phone was labelled "saver" because the mode was read at the end, after the user turned saver on mid-run. It also ran at 0.46 MB/s with the screen off against 1.4 to 1.7 MB/s in earlier runs; the phone only uses mobile data (and shares it with the tablet over Bluetooth), so network and speed are needed to tell signal from app cost. A Wi-Fi lock was considered and dropped: the phone never uses Wi-Fi.
+Supersedes: reading the mode at the end of the run (D-095).
+
+## D-102 · 2026-12-11
+What: Sessions carry power: the host's info frame includes its battery saver state; new requests `power` (records as summary lines) and `saver` (on/off). The remote top bar has the host's battery icon, and remote Diagnostics a Power button listing the records with Copy all. The remote log-detail chips are labelled as setting what the host records from now on.
+Why: The user reads the phone's Diagnostics from the tablet through a session and found no Power there; they also read the chips as a filter, which they are not. Full remote/local parity (same screens for both) is designed separately.
+Supersedes: nothing.
+
+## D-103 · 2026-12-11
+What: The host sends its battery level (whole %) and charging state in the info frame whenever either changes, read from Android's battery broadcast while hosting; the remote session strip shows "battery N%" (", charging").
+Why: User request (2026-12-11): watching the phone's battery from the tablet makes a run that drains it too quickly obvious. Sending only on change keeps Bluetooth traffic and wake-ups to a few a hour.
+Supersedes: nothing.
+
 ## D-104 · 2026-12-11
 What: Automatic retry (spec 08-downloads.md, Retry). Failures are temporary or permanent; temporary ones retry in place with capped exponential backoff and jitter (default 5 retries, 5 s doubling to 60 s, Retry-After honoured up to 5 min; 8 MiB or 60 s of progress resets the count), then the file becomes Retrying (new job state, one run only) and the run goes on. It switches back at once, pausing the current file cleanly, when another file makes progress or the network changes (network skips) or the file's lazy timer ends (15, 30, 60 min; default 3 rounds, then needs attention). A recovery try that fails at once while others work marks the file's own problem; two network failures in a row with no progress between hold the run in place (5 s doubling to 5 min) instead of skipping down the queue. Offline: `NetworkMonitor` on Android's default-network callback (INTERNET + VALIDATED = online; no polling); runs wait without spending retries and release the wake lock, a banner under every top bar says so, and a failed refresh runs again when the connection returns. Settings in ⋮ → Retries… (the app has no Settings screen yet).
 Why: User request (2026-12-11): retry after a beat following standard practice, configurable with sensible defaults, respect queue order, lazily retry skipped files and switch back when something shows the cause is fixed, don't waste retries when it can't be, and suspend network work gracefully like browsers and chat apps. Design doc "TBxDM: automatic download retry" approved ("rest of design lgtm"); the user chose switching back at once and starting each run fresh.

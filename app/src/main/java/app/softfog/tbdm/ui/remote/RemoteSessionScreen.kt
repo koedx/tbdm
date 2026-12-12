@@ -131,11 +131,18 @@ fun RemoteSessionScreen(client: RemoteClient, onDisconnect: () -> Unit) {
                         }
                     },
                     actions = {
+                        // The host's battery saver (D-102): the same icon as on the host itself.
+                        val saver = info?.saver == true
+                        IconAction(
+                            if (saver) R.drawable.ic_battery_saver else R.drawable.ic_battery_outline,
+                            if (saver) "Battery saver is on on the host (tap to turn off)" else "Battery saver is off on the host (tap to turn on)",
+                            onClick = { act({ client.op(Op.SAVER, text = if (saver) "off" else "on") }, null) },
+                        )
                         IconAction(R.drawable.ic_refresh, "Reconnect", onClick = client::reconnect)
                         OverflowMenu(listOf("Speed limit…" to { speed = true }, "Disconnect" to onDisconnect))
                     },
                 )
-                SessionStrip(peer.display, state, info?.attached?.size ?: 0, receivedAt)
+                SessionStrip(peer.display, state, info?.attached?.size ?: 0, receivedAt, info?.battery, info?.charging == true)
             }
         },
         snackbarHost = { SnackbarHost(snackbar) },
@@ -169,12 +176,14 @@ fun RemoteSessionScreen(client: RemoteClient, onDisconnect: () -> Unit) {
 
 /** "On Phone · Connected · 2 attached", in the tertiary container colour, so it's always clear whose queue this is. */
 @Composable
-private fun SessionStrip(name: String, state: ConnState, attached: Int, receivedAt: Long?) {
+private fun SessionStrip(name: String, state: ConnState, attached: Int, receivedAt: Long?, battery: Int? = null, charging: Boolean = false) {
+    // The host's battery (D-103), so a run that drains it too fast shows at a glance.
+    val power = battery?.let { " · battery $it%" + if (charging) ", charging" else "" } ?: ""
     val seen = receivedAt?.let { " (last seen ${LocalTime.dateTime(it)})" } ?: ""
     val text = when (state) {
         ConnState.Connecting -> "On $name · Connecting…$seen"
         is ConnState.Pairing -> "Pairing: accept on $name if it shows ${Pairing.spaced(state.code)}"
-        ConnState.Connected -> "On $name · Connected · $attached attached"
+        ConnState.Connected -> "On $name · Connected$power · $attached attached"
         is ConnState.Reconnecting -> "On $name · Reconnecting in ${state.inSeconds} s$seen · ${state.why}"
         is ConnState.Failed -> state.why
     }
@@ -414,8 +423,28 @@ private fun RemoteDiagnostics(client: RemoteClient, act: Act) {
     }
     val listState = rememberLazyListState()
     LaunchedEffect(shown.size) { if (shown.isNotEmpty()) listState.scrollToItem(shown.size - 1) }
+    var power by remember { mutableStateOf<List<String>?>(null) }
+    power?.let { recs ->
+        AlertDialog(
+            onDismissRequest = { power = null },
+            title = { Text("${info?.name ?: "Host"}: power records") },
+            text = {
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (recs.isEmpty()) item { Text("No runs recorded yet. The host's next download run adds one.") }
+                    items(recs) { Text(it, style = MaterialTheme.typography.bodySmall) }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("TBxDM power (${info?.name})", recs.joinToString("\n")))
+                }, enabled = recs.isNotEmpty()) { Text("Copy all") }
+            },
+            dismissButton = { TextButton(onClick = { power = null }) { Text("Close") } },
+        )
+    }
     Column(Modifier.padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("${info?.name ?: "Host"}'s log detail", style = MaterialTheme.typography.labelMedium)
+        // The chips set how much the host records from now on; they don't filter lines already logged.
+        Text("${info?.name ?: "Host"}'s log detail: what it records from now on (use Filter to search)", style = MaterialTheme.typography.labelMedium)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             LogLevel.entries.forEach { l ->
                 FilterChip(selected = info?.logLevel == l.name, onClick = { act({ client.op(Op.LOG_LEVEL, text = l.name) }, null) }, label = { Text(l.label) })
@@ -424,6 +453,14 @@ private fun RemoteDiagnostics(client: RemoteClient, act: Act) {
         OutlinedTextField(filter, { filter = it }, singleLine = true, label = { Text("Filter") }, modifier = Modifier.fillMaxWidth())
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = { reload++ }, enabled = !loading) { Text("Refresh") }
+            // Power records (D-102): newest first, one line each, the same as Copy all on the host.
+            OutlinedButton(onClick = {
+                act({
+                    val r = client.op(Op.POWER)
+                    if (r.ok) power = r.log.orEmpty().lines().filter { it.isNotBlank() }
+                    if (r.ok) r.copy(message = null) else r
+                }, null)
+            }) { Text("Power") }
             OutlinedButton(onClick = {
                 context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("TBxDM log (${info?.name})", shown.joinToString("\n")))
             }) { Text("Copy") }

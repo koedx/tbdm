@@ -3,6 +3,8 @@ package app.softfog.tbdm.power
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.BatteryManager
 import android.os.Process
 import android.os.SystemClock
@@ -48,7 +50,12 @@ data class PowerRecord(
     val writes: Long,
     val notifications: Long,
     val uiUpdates: Long,
+    /** The network at the start: Wi-Fi, mobile data, Bluetooth, Ethernet, VPN or other (D-101). */
+    val network: String? = null,
+    /** Saver or a test switch changed during the run: the mode shown is the one it started with. */
+    val modeChanged: Boolean = false,
 ) {
+    val bytesPerSecond: Long get() = if (seconds > 0) bytes / seconds else 0
     val gib: Double get() = bytes / GIB
     val mahUsed: Double? get() = if (chargeStartUah != null && chargeEndUah != null && chargeStartUah > chargeEndUah) (chargeStartUah - chargeEndUah) / 1000.0 else null
     val percentUsed: Int? get() = if (batteryStart != null && batteryEnd != null) batteryStart - batteryEnd else null
@@ -64,7 +71,7 @@ data class PowerRecord(
             if (saver) "saver" else "normal",
             if (batchWrites) "1 MiB writes" else "small writes",
             if (calmScreenOff) "calm notification" else "notification 1/s",
-        ).plus(if (hosting) listOf("hosting") else emptyList()).joinToString(" · ")
+        ).plus(listOfNotNull(network, if (hosting) "hosting" else null)).joinToString(" · ")
 
     companion object {
         const val GIB = 1024.0 * 1024 * 1024
@@ -89,6 +96,9 @@ class PowerMonitor(private val context: Context, private val power: Power) {
     private var screenOnMs = 0L
     private var screenSince = 0L
     private var hosting = false
+    /** The mode the run started with (saver, batch writes, calm notification): the record reports this one (D-101). */
+    private var mode = listOf(false, true, true)
+    private var network: String? = null
     private var watch: Job? = null
 
     fun reading(): BatteryReading {
@@ -111,6 +121,8 @@ class PowerMonitor(private val context: Context, private val power: Power) {
         screenOnMs = 0
         screenSince = if (power.interactive.value) startMs else 0
         this.hosting = hosting
+        mode = modeFlags()
+        network = networkNow()
         AppLog.i("Power") { "Run starts: ${describe(start!!)}; ${modeNow()}" }
         watch = scope.launch {
             launch { power.interactive.collect { on -> screenChanged(on) } }
@@ -145,11 +157,12 @@ class PowerMonitor(private val context: Context, private val power: Power) {
             endedAt = Instant.now().truncatedTo(ChronoUnit.SECONDS).toString(),
             seconds = (now - startMs) / 1000,
             bytes = c.bytes.get(), files = files,
-            saver = power.saver.value, batchWrites = power.batchWrites.value, calmScreenOff = power.calmScreenOff.value, hosting = hosting,
+            saver = mode[0], batchWrites = mode[1], calmScreenOff = mode[2], hosting = hosting,
             screenOnSeconds = screenOnMs / 1000, cpuMs = Process.getElapsedCpuTime() - startCpu,
             batteryStart = s.percent, batteryEnd = end.percent, chargeStartUah = s.chargeUah, chargeEndUah = end.chargeUah,
             charging = charging || end.plugged, tempStart = s.tempTenthsC, tempEnd = end.tempTenthsC,
             writes = c.writes.get(), notifications = c.notifications.get(), uiUpdates = c.uiUpdates.get(),
+            network = network, modeChanged = modeFlags() != mode,
         )
         startedAt = null
         AppLog.i("Power") { "Run ends: ${summary(rec)}" }
@@ -172,7 +185,23 @@ class PowerMonitor(private val context: Context, private val power: Power) {
         if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
     }
 
-    private fun modeNow() = "saver=${power.saver.value} batchWrites=${power.batchWrites.value} calmScreenOff=${power.calmScreenOff.value} hosting=$hosting"
+    private fun modeFlags() = listOf(power.saver.value, power.batchWrites.value, power.calmScreenOff.value)
+
+    /** The active network's kind, for the record; null if none or unknown. */
+    private fun networkNow(): String? = runCatching {
+        val cm = context.getSystemService(ConnectivityManager::class.java)
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return@runCatching null
+        when {
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) -> "VPN"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "mobile data"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_BLUETOOTH) -> "Bluetooth"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "Ethernet"
+            else -> "other network"
+        }
+    }.getOrNull()
+
+    private fun modeNow() = "saver=${power.saver.value} batchWrites=${power.batchWrites.value} calmScreenOff=${power.calmScreenOff.value} network=${network ?: "?"} hosting=$hosting"
 
     private fun progressLine(): String {
         val c = power.counters
@@ -194,13 +223,14 @@ class PowerMonitor(private val context: Context, private val power: Power) {
 
         /** One line for the log and for Copy: everything needed to compare runs. */
         fun summary(r: PowerRecord) = buildString {
-            append("${r.startedAt} ${r.modeLine}; ${r.files} file(s), ${"%.2f".format(r.gib)} GiB in ${r.seconds} s")
+            append("${r.startedAt} ${r.modeLine}; ${r.files} file(s), ${"%.2f".format(r.gib)} GiB in ${r.seconds} s (${"%.2f".format(r.bytesPerSecond / 1048576.0)} MiB/s)")
             append("; battery ${r.batteryStart ?: "?"}→${r.batteryEnd ?: "?"}%")
             r.mahUsed?.let { append(", ${"%.0f".format(it)} mAh") }
             r.mahPerGib?.let { append(" (${"%.0f".format(it)} mAh/GiB)") } ?: r.percentPerGib?.let { append(" (${"%.1f".format(it)} %/GiB)") }
             append("; cpu ${r.cpuMs / 1000} s")
             r.cpuSecondsPerGib?.let { append(" (${"%.0f".format(it)} s/GiB)") }
             append("; screen on ${r.screenOnShare}%; ${r.writes} writes, ${r.notifications} notifications, ${r.uiUpdates} UI updates")
+            if (r.modeChanged) append("; MODE CHANGED during the run (shown: the mode at the start)")
             if (r.charging) append("; CHARGING (battery figures not comparable)")
         }
     }
