@@ -22,7 +22,7 @@ Statuses: OK (`check_circle`), Check (`warning`), Problem (`error`), Info (`info
 | `api-key` | Network and account | API key | D-007 | The key unseals from Android Keystore, offline. The key is never shown or logged | – |
 | `network` | Network and account | Connection and TorBox | D-009, D-104 | Android's network status, a run's waiting reason, TorBox's `user/me` answering (20 s limit) | – |
 | `queue-health` | Queue | Queue health | D-033, D-064, D-104 | Jobs per state, the commonest needs-attention reasons, Retrying files, finished files missing from disk, waiting jobs of torrents gone from the cached library | – |
-| `hosting` | Sessions | Hosting | D-074, D-075, D-076, D-085 | Hosting on or off, listening port and protocol, local addresses, paired and attached devices | – |
+| `hosting` | Sessions | Hosting | D-074, D-075, D-076, D-085, D-107 | Hosting on or off, listening port and protocol, local addresses, paired and attached devices | – |
 
 ## Screen
 - Diagnostics' top bar: **Self-check** beside Power. The checks run on open, and again after a Fix that opened an Android settings page when the user comes back.

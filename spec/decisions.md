@@ -521,3 +521,7 @@ What: The glyph rule welcomes glyphs where they aid scanning or save space, prov
 Why: User clarification (2026-12-12): the objection behind D-088 was ambiguity (filled and open check marks both meaning save states), not glyphs as such; glyphs are welcome when their use is consistent.
 Supersedes: D-088's reading that states without an existing glyph are said in words by default. Self-check: no new check (a UI rule, enforced by GlyphRuleTest).
 
+## D-107 · 2026-12-12
+What: Hosting that is on starts again after the device restarts or TBxDM is updated, without opening the app: a receiver for `BOOT_COMPLETED` and `MY_PACKAGE_REPLACED` (permission `RECEIVE_BOOT_COMPLETED`) starts `HostingService` when the hosting setting is on, and does nothing when it is off. There is no separate start-at-boot setting. `HostingService` ignores a second start, since the app's own start-up also starts it.
+Why: The user asked whether hosting should survive restarts and chose "Yes, follow the setting": hosting is already opt-in, and a phone managed from the tablet should be reachable after a reboot without being touched. On Android 12+ both broadcasts are exempt from the background foreground-service start limits, and Android 15's boot-start limits don't cover `connectedDevice`. Self-check: no new check; the `hosting` check now also covers D-107 (it shows whether hosting runs after a restart).
+Supersedes: "Hosting restarts when the app starts if it was on" as the only restart (D-076).
