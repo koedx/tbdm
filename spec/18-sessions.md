@@ -19,7 +19,7 @@ Built in 0.6.0: hosting, pairing, the Owner role and the Sessions drawer. Since 
 
 ## Connection (D-076)
 - One TLS connection per attached device, to the host's port (default **47811**, changeable in Remote access). Frames are single lines of JSON (UTF-8), each at most 8 MiB; a longer line closes the connection. No HTTP server library: `SSLServerSocket` and `SSLSocket` from the platform.
-- Frames from the attaching device: `hello` (name, app version, protocol 1, probe flag), `req` (id, operation, arguments), `ping`. From the host: `welcome` (host name, status: `ok`, `pairing`, `probe`), `queue` (the whole job list, on every change), `run` (the run state, at most once a second; every 10 s in battery saver, `20-power.md`), `info` (host name, active account, default folder, speed cap, attached devices, log level, battery saver, battery % and charging), `reply` (id, ok, message, payload), `notice` (another device's change, for a snackbar), `bye` (reason).
+- Frames from the attaching device: `hello` (name, app version, protocol 1, probe flag), `req` (id, operation, arguments), `ping`. From the host: `welcome` (host name, status: `ok`, `pairing`, `probe`), `queue` (the whole job list, on every change), `run` (the run state, at most once a second; every 10 s in battery saver, `20-power.md`), `info` (host name, active account, default folder, speed cap, attached devices, log level, battery saver, battery % and charging, and from 0.6.17 `settings`, the remote session settings by registry id, and `storages`, each mounted storage's `Download/torbox` with free space), `reply` (id, ok, message, payload), `notice` (another device's change, for a snackbar), `bye` (reason).
 - Pings every 20 s; either side closes after 60 s without a frame. The attaching side reconnects by itself (after 2, 4, 8 … up to 30 s) while the session is open in the app, showing "Reconnecting…" in the session strip.
 - **Finding a host, without mDNS**, in Add session:
   - **Remembered hosts** in the Sessions drawer.
@@ -59,7 +59,7 @@ Each screen, action and synced table has one entry in the parity registry (`Sess
 | Destinations, sorting folders, Move to…, add/remove/restore torrents, Saved actions, auto-sorting switch | 0.7.1 (shown, says "Coming to sessions in 0.7.1") | Need the session controller |
 | Choosing a folder | 0.7.1: a browser of the host's storage roots and folders | The system picker sees only this device |
 | Diagnostics → Self-check | The host's checks; fixes that need no screen apply from here | Others need the host's own settings pages |
-| Settings | This device's settings; speed limit and battery saver act on the host | The host's other session settings come with remote settings |
+| Settings | The host's session settings, then this device's own (`22-settings.md`, D-109) | Device settings (accounts, notifications, remote access, updates) are each device's own |
 | Android permission prompts (All files access, SD card grant, battery exemption), pairing approval, onboarding, API key, updater | This device only: "Do this on <host>" | Need the host's own system dialogs, or are secrets |
 | Interrupted-download and restore banners, reconcile and saved scans | This device only; the host runs them and its results arrive in the synced tables | They inspect storage |
 | Opening or sharing a saved file, download notifications | This device only | The file is on the host; the host notifies |
@@ -80,6 +80,7 @@ Remote sessions must keep pace with the app. Shared composables and the shared v
 - Each host's mirror: `library-remote-<16 hex>.db` (above). Deleted when the host is forgotten.
 - Paired devices and remembered hosts: `files/remote/peers.json` in app-private storage (fingerprints, names, nicknames, notes, address, port, last seen in UTC). Never backed up (the app has no backup).
 - Hosting settings (on, port, device name): shared preferences `remote`.
+- Settings (D-109): request `setting` (registry id in `setting`, the value in `text`) changes one session setting on the host, checked against its registry and the values its own screen offers; the reply says what was set or why not.
 - Power (D-102): requests `power` (the host's power records, one summary line each, newest first) and `saver` (`on`/`off`). The remote top bar carries the host's battery saver icon; the remote Diagnostics view has a **Power** button that lists the records with Copy all. Its log-detail chips say they set what the host records from now on; Filter searches the lines already there.
 - Self-check (D-105): request `selfCheck` returns the host's check results in the reply's `checks`; with a fix's name in `text` it applies that fix first, for fixes that need no screen only (`21-self-check.md`). On an attached session, Diagnostics → **Self-check** shows them (D-110).
 - Host battery (D-103): while hosting, the host follows Android's battery broadcast and sends its battery % and charging state in `info` when the whole percent or charging changes. The remote strip reads "On phone · Connected · battery 72%, charging · 1 attached".

@@ -222,6 +222,9 @@ class RemoteClient(initial: Peer, private val store: PeerStore, private val disc
     suspend fun op(op: String, keys: List<JobKey>? = null, position: Int? = null, value: Long? = null, text: String? = null, torrent: Long? = null, files: List<Long>? = null, confirm: Boolean = false, timeoutMs: Long = 30_000) =
         request({ Req(it, op, keys, torrent, files, position, value, text, confirm) }, timeoutMs)
 
+    /** Changes one of the host's session settings (D-109); the host answers with ok and why not. */
+    suspend fun setSetting(id: String, value: String) = request({ Req(it, Op.SETTING, text = value, setting = id) })
+
     companion object {
         /** The mirror database's profile id for a host fingerprint (D-111). */
         fun mirrorIdFor(fp: String) = "remote-" + fp.take(16).lowercase()

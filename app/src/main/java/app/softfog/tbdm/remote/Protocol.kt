@@ -78,7 +78,18 @@ data class HostInfo(
     /** The host's battery level in % and whether it is charging (D-103); null if unknown. */
     val battery: Int? = null,
     val charging: Boolean = false,
+    /**
+     * Session settings an Owner may change here (D-109): registry id → value as text
+     * ([app.softfog.tbdm.ui.settings.SettingValues]). The keys are the settings this host supports;
+     * null from hosts before 0.6.17.
+     */
+    val settings: Map<String, String>? = null,
+    /** Download location choices: each mounted storage's `Download/torbox`, with free space (D-109). */
+    val storages: List<StorageChoice>? = null,
 )
+
+@Serializable
+data class StorageChoice(val path: String, val name: String, val free: Long? = null)
 
 @Serializable
 data class TorrentRow(val id: Long, val name: String, val size: Long, val createdAt: Long? = null, val fileCount: Int = 0)
@@ -103,6 +114,8 @@ data class Req(
     val text: String? = null,
     /** Set when the user confirmed a question the host asked in a reply ([Reply.ask]). */
     val confirm: Boolean = false,
+    /** [Op.SETTING]: the registry id of the setting; its new value is in [text] (D-109). */
+    val setting: String? = null,
 ) : Frame
 
 /**
@@ -206,6 +219,8 @@ object Op {
     const val SAVER = "saver"
     /** Runs the host's self-check; text = a headless fix's name applies it first (D-105). */
     const val SELF_CHECK = "selfCheck"
+    /** Changes one session setting on the host: [Req.setting] and the value in [Req.text] (D-109). */
+    const val SETTING = "setting"
 }
 
 object Wire {

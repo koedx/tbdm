@@ -86,9 +86,15 @@ fun SpeedLimitDialog(onDismiss: () -> Unit) {
 fun RetriesDialog(onDismiss: () -> Unit) {
     val settings = (LocalContext.current.applicationContext as TbdmApp).graph.retrySettings
     val p by settings.policy.collectAsStateWithLifecycle()
+    RetriesDialog(p, settings::set, onDismiss)
+}
+
+/** The retries dialog for any session's values: this device's, or a host's (D-109). */
+@Composable
+fun RetriesDialog(p: RetryPolicy, set: (RetryPolicy) -> Unit, onDismiss: () -> Unit, title: String = "Download retries") {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Download retries") },
+        title = { Text(title) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(
@@ -96,10 +102,10 @@ fun RetriesDialog(onDismiss: () -> Unit) {
                         "waiting longer each time. Nothing is spent while you're offline.",
                     style = MaterialTheme.typography.bodySmall,
                 )
-                ChoiceRow("Retries per file", RetryPolicy.RETRY_CHOICES, p.retries, { if (it == 0) "None" else "$it" }) { settings.set(p.copy(retries = it)) }
-                ChoiceRow("Longest wait between retries", RetryPolicy.WAIT_CHOICES, p.maxWaitSeconds, { if (it < 60) "$it s" else "${it / 60} min" }) { settings.set(p.copy(maxWaitSeconds = it)) }
-                ChoiceRow("Later tries for a skipped file (15, 30, 60 min apart)", RetryPolicy.ROUND_CHOICES, p.lazyRounds, { if (it == 0) "None" else "$it" }) { settings.set(p.copy(lazyRounds = it)) }
-                TextButton(onClick = { settings.set(RetryPolicy()) }) { Text("Reset to defaults (5 · 1 min · 3)") }
+                ChoiceRow("Retries per file", RetryPolicy.RETRY_CHOICES, p.retries, { if (it == 0) "None" else "$it" }) { set(p.copy(retries = it)) }
+                ChoiceRow("Longest wait between retries", RetryPolicy.WAIT_CHOICES, p.maxWaitSeconds, { if (it < 60) "$it s" else "${it / 60} min" }) { set(p.copy(maxWaitSeconds = it)) }
+                ChoiceRow("Later tries for a skipped file (15, 30, 60 min apart)", RetryPolicy.ROUND_CHOICES, p.lazyRounds, { if (it == 0) "None" else "$it" }) { set(p.copy(lazyRounds = it)) }
+                TextButton(onClick = { set(RetryPolicy()) }) { Text("Reset to defaults (5 · 1 min · 3)") }
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },

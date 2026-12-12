@@ -28,7 +28,7 @@ Kept equal to `SettingsRegistry` (`ui/settings/SettingsRegistry.kt`) by `Setting
 | `about` | About | Device | About TBxDM | (screen) | no |
 
 ## Scopes
-- **Session:** belongs to the device that runs the queue. While attached to another TBxDM (`18-sessions.md`), Settings opened from the remote session will show and change the host's value (0.6.17, below).
+- **Session:** belongs to the device that runs the queue. While attached to another TBxDM (`18-sessions.md`), Settings opened from the remote session shows and changes the host's value (below).
 - **Device:** always this device's own: accounts and keys, notifications, Remote access (hosting, pairing), About and updates, and view preferences (sort, filters and chips, chosen on the views themselves and not shown in Settings).
 - **Remote** marks session settings an Owner may change on the host. Rows that need the host's own screen (Android permission prompts, the system folder picker) show the host's state and say "Change this on <host>".
 
@@ -37,10 +37,10 @@ Kept equal to `SettingsRegistry` (`ui/settings/SettingsRegistry.kt`) by `Setting
 - `SettingsSyncTest` fails when: the code stores a shared-preferences, DataStore or library-meta value that is neither a setting nor listed as internal; the registry names a store the code no longer uses; a setting has no row on the Settings screen; a setting that isn't a quick action appears as an ⋮ menu item; or this file's table differs from the registry.
 - A new setting therefore changes the registry, the screen, this table and, if it moves, the old menu, in the same commit.
 
-## Attached sessions (decided, built in 0.6.17)
-- Settings opened from a remote session's ⋮ is the same page with the session strip on top ("On Phone · Connected"). Session sections are labelled "· on <host>"; device sections "This device".
-- The host is the only source of truth. A change is one `setting` request (id and value), checked against the host's registry (remote flag, allowed values) and applied as the host's own screen would; the row shows "Saving…" until the host confirms. The host logs "<device>: <setting> <value>" and other attached devices get a notice.
-- The host lists the setting ids it supports in its `info` frame; a row the host doesn't know says "Update <host> to change this".
-- Only an Owner changes session settings; Guest and Viewer see them read-only. API keys never cross a session.
-- Download location offers the host's storages (each one's `Download/torbox`, with free space) from a list the host sends; a custom folder is chosen on the host. Moving jobs along runs the host's preflight and asks the same question as the local screen, naming the host.
+## Attached sessions (D-109)
+- Settings from a remote session's ⋮ (last item) is the same list with the session strip on top ("On Phone · Connected"). Session settings come first, each section headed "<section> · on <host>"; this device's settings follow under "This device" (TorBox accounts, Notifications, Remote access, About TBxDM, opening this device's screens).
+- The host is the only source of truth. Its `info` frame carries `settings`, the value of each remote setting by id as text (`SettingValues`: speed in bytes per second, retries as `retries,maxWait,rounds`, `on`/`off`, the log level's name, the folder path), so the ids it sends are the ones it supports. A change is one `setting` request (id and value as text), accepted only for registry settings marked remote and only with values the host's own screen offers; the row shows "Saving…" until the reply, and the reply's message shows in a snackbar. The host logs "<device>: set <title> to <value>" and tells other attached devices.
+- A row whose id the host didn't send says "Update TBxDM on <host> to change this here". Session settings that aren't remote (Storage access, Storage volumes) say "Change this on <host>": Android's permission prompts and folder pickers run only on the device itself.
+- Diagnostics here sets the host's log detail. Download location offers the host's storages (`storages` in `info`) and is changed only when nothing in the host's Transfers would move (no file on disk, no active job with a folder of its own) and a test write there works; otherwise the reply says to change it on the host, where it asks what to move (D-069, D-071).
+- Every paired device is an Owner today (D-081); when Guest and Viewer are built they see these rows read-only. API keys never cross a session.
 - Detached or offline, session rows show the last values received, greyed, "as of <time>", and can't be changed.

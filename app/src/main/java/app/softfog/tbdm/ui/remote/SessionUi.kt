@@ -1,6 +1,7 @@
 package app.softfog.tbdm.ui.remote
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -134,4 +135,27 @@ fun AttachedSession(
         }
         if (speed) app.softfog.tbdm.ui.tree.SpeedLimitDialog(onDismiss = { speed = false })
     }
+}
+
+/** Picks the host's download speed limit (Settings on an attached session, D-109). */
+@Composable
+internal fun RemoteSpeedDialog(current: Long, onPick: (Long) -> Unit, onDismiss: () -> Unit) {
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Host's download speed limit") },
+        text = {
+            Column {
+                app.softfog.tbdm.download.RateLimiter.CHOICES.forEach { v ->
+                    androidx.compose.foundation.layout.Row(
+                        Modifier.fillMaxWidth().selectable(selected = v == current, role = androidx.compose.ui.semantics.Role.RadioButton, onClick = { onPick(v) }),
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                    ) {
+                        androidx.compose.material3.RadioButton(selected = v == current, onClick = null)
+                        Text(app.softfog.tbdm.ui.tree.speedLabel(v))
+                    }
+                }
+            }
+        },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Close") } },
+    )
 }

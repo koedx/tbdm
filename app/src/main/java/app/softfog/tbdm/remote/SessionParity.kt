@@ -56,7 +56,7 @@ object SessionParity {
         "OfflineBanner" to here("this device's connection; the host's own connection is what counts"),
         "WhatDoesTheAppSee" to here("this device's own checks"),
         "SelfCheck" to Entry(Parity.Adapted, Kind.Read, Op.SELF_CHECK, "the host's checks; only fixes that need no screen apply from here"),
-        "Settings" to Entry(Parity.Adapted, Kind.Read, why = "this device's settings; session settings that act on the host (speed limit, battery saver) reach it, the others come with remote settings"),
+        "Settings" to Entry(Parity.Adapted, Kind.Action, Op.SETTING, "the host's session settings, then this device's own (D-109)"),
         "Accounts" to here("API keys never leave the device"),
         "Onboarding" to here("needs this device's API key"),
         "About" to here("this install's version and updater"),

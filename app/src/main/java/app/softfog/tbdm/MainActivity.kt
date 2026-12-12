@@ -110,8 +110,8 @@ class MainActivity : ComponentActivity() {
                             drawerContent = {
                                 app.softfog.tbdm.ui.remote.SessionsDrawerSheet(
                                     graph, remoteId,
-                                    onLocal = { graph.sessions.openLocal(); showRemoteAccess = false; closeDrawer() },
-                                    onOpen = { graph.sessions.open(it); showRemoteAccess = false; closeDrawer() },
+                                    onLocal = { graph.sessions.openLocal(); showRemoteAccess = false; showSettings = false; closeDrawer() },
+                                    onOpen = { graph.sessions.open(it); showRemoteAccess = false; showSettings = false; closeDrawer() },
                                     onAdd = { addSession = true; closeDrawer() },
                                     onRemoteAccess = { showRemoteAccess = true; closeDrawer() },
                                 )
@@ -135,6 +135,14 @@ class MainActivity : ComponentActivity() {
                                         showLog -> DiagnosticsScreen(graph, onBackupNow = vm::backupNow, onBack = { showLog = false })
                                         about == AboutPage.About -> AboutScreen(onBack = { about = AboutPage.None }, onLicenses = { about = AboutPage.Licenses })
                                         about == AboutPage.Licenses -> LicensesScreen(onBack = { about = AboutPage.About })
+                                        // An attached session's Settings: the host's session settings and this device's own (D-109).
+                                        showSettings && onHost -> app.softfog.tbdm.ui.remote.RemoteSettingsScreen(
+                                            remote!!,
+                                            onBack = { showSettings = false },
+                                            onOpenAccounts = { showAccounts = true },
+                                            onOpenRemoteAccess = { showRemoteAccess = true },
+                                            onOpenAbout = { about = AboutPage.About },
+                                        )
                                         showSettings -> app.softfog.tbdm.ui.settings.SettingsScreen(
                                             v, sessionDestination,
                                             onBack = { showSettings = false },

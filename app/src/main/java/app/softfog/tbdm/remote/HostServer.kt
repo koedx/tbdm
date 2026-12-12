@@ -21,6 +21,14 @@ import app.softfog.tbdm.log.AppLog
 import app.softfog.tbdm.power.PowerMonitor
 import app.softfog.tbdm.log.LogLevel
 import app.softfog.tbdm.ui.tree.computePreflight
+import app.softfog.tbdm.data.Relocation
+import app.softfog.tbdm.data.TreePaths
+import app.softfog.tbdm.download.StorageAccess
+import app.softfog.tbdm.storage.Volumes
+import app.softfog.tbdm.storage.writeAtomically
+import app.softfog.tbdm.ui.common.TBXDM_ROOT
+import app.softfog.tbdm.ui.settings.SettingValues
+import app.softfog.tbdm.ui.settings.SettingsRegistry
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -123,9 +131,86 @@ class HostServer(private val context: Context, private val graph: AppGraph, priv
             }.combine(infoTick) { i, _ -> i.copy(logLevel = AppLog.level.name) }
                 .combine(graph.power.saver) { i, saver -> i.copy(saver = saver) }
                 .combine(batteryFlow()) { i, b -> i.copy(battery = b.first, charging = b.second) }
+                .combine(settingsFlow()) { i, s -> i.copy(settings = s) }
+                .combine(graph.profiles.destination.map { storageChoices() }) { i, st -> i.copy(storages = st) }
                 .distinctUntilChanged()
                 .collect { i -> lastInfo = i; broadcast(InfoFrame(i)) }
         }
+    }
+
+    /** The remote session settings' values by registry id (D-109), sent in `info`. */
+    private fun settingsFlow(): Flow<Map<String, String>> {
+        val autoSort = repo.flatMapLatest { it?.autoSort ?: flowOf(true) }
+        val local = combine(graph.speedCap.limit, graph.retrySettings.policy, autoSort, graph.power.saver, graph.profiles.destination) { cap, retry, sort, saver, dest ->
+            mapOf(
+                "speedLimit" to SettingValues.speed(cap),
+                "retries" to SettingValues.retries(retry),
+                "autoSort" to SettingValues.onOff(sort),
+                "batterySaver" to SettingValues.onOff(saver),
+                "downloadLocation" to dest,
+            )
+        }
+        return local.combine(infoTick) { m, _ -> m + ("diagnostics" to SettingValues.logLevel(AppLog.level)) }
+            .map { m -> m.filterKeys { id -> SettingsRegistry.all.any { it.id == id && it.remote } } }
+    }
+
+    /** Each mounted storage's `Download/torbox`, with its free space: the remote Download location choices (D-109). */
+    private fun storageChoices(): List<StorageChoice> = Volumes.mounted(context).map { v ->
+        val path = java.io.File(v.root, TBXDM_ROOT).path
+        StorageChoice(path, if (v.removable) "SD card (${v.description})" else "Internal storage", StorageAccess.freeBytes(path))
+    }
+
+    /**
+     * Applies one session setting from an attached device (D-109), checked against the registry and
+     * the values the host's own screen offers. Every paired device is an Owner today (D-081).
+     */
+    private suspend fun setSetting(c: Conn, r: Req, repo: LibraryRepository): Reply {
+        val def = SettingsRegistry.all.firstOrNull { it.id == r.setting }
+            ?: return Reply(r.id, false, "${store.deviceName.value} doesn't know the setting ${r.setting}; update TBxDM there")
+        if (!def.remote) return Reply(r.id, false, "${def.title} can only be changed on ${store.deviceName.value}")
+        val bad = Reply(r.id, false, "${def.title}: ${r.text} isn't a valid value")
+        val shown: String = when (def.id) {
+            "speedLimit" -> SettingValues.parseSpeed(r.text)?.let { graph.speedCap.set(it); if (it > 0) "${formatBytes(it)}/s" else "no limit" } ?: return bad
+            "retries" -> SettingValues.parseRetries(r.text)?.let { graph.retrySettings.set(it); "${it.retries} retries, ${it.maxWaitSeconds} s, ${it.lazyRounds} rounds" } ?: return bad
+            "autoSort" -> SettingValues.parseOnOff(r.text)?.let { repo.setAutoSort(it); SettingValues.onOff(it) } ?: return bad
+            "batterySaver" -> SettingValues.parseOnOff(r.text)?.let { graph.power.setSaver(it); SettingValues.onOff(it) } ?: return bad
+            "diagnostics" -> SettingValues.parseLogLevel(r.text)?.let { AppLog.level = it; infoTick.update { n -> n + 1 }; "log detail ${it.label}" } ?: return bad
+            "downloadLocation" -> {
+                val target = r.text?.takeIf { t -> storageChoices().any { it.path == t } } ?: return bad
+                val problem = changeDefault(repo, target)
+                if (problem != null) return Reply(r.id, false, problem)
+                target
+            }
+            else -> return Reply(r.id, false, "${def.title} can't be changed from another device yet")
+        }
+        changed(c, "set ${def.title} to $shown")
+        return Reply(r.id, true, "${def.title} on ${store.deviceName.value}: $shown")
+    }
+
+    /**
+     * A new default download folder from an attached device (D-109). Only when nothing would move:
+     * moving files asks questions the host's own screen answers (D-069, D-071), so then it says so.
+     */
+    private suspend fun changeDefault(repo: LibraryRepository, target: String): String? {
+        val current = graph.profiles.destination.first()
+        if (java.io.File(current).path == java.io.File(target).path) return null
+        val resolve = repo.resolver(current)
+        val names = repo.torrentNames()
+        val jobs = repo.queueNow().map { Relocation.Job(it, TreePaths.of(names[it.torrentId] ?: "", it.path), resolve(it)) }
+        if (jobs.any { it.onDisk > 0 || (!it.completed && it.ownRule) }) {
+            return "${store.deviceName.value} has files in Transfers that would move with the download location. Change it on ${store.deviceName.value}, where it asks what to move."
+        }
+        val dir = java.io.File(target)
+        runCatching {
+            val backend = graph.storage.backendFor(dir)
+            backend.mkdirs(dir)
+            val probe = java.io.File(dir, ".tbdm-probe-${System.currentTimeMillis()}")
+            backend.writeAtomically(probe, "tbdm")
+            backend.delete(probe)
+        }.onFailure { return "Can't write to $target on ${store.deviceName.value}: ${it.message ?: it.javaClass.simpleName}" }
+        graph.profiles.setDestination(target)
+        AppLog.i("Destination") { "Default download folder set to $target from another device" }
+        return null
     }
 
     /**
@@ -424,6 +509,7 @@ class HostServer(private val context: Context, private val graph: AppGraph, priv
                 }
                 Reply(r.id, true, said, checks = checks.run())
             }
+            Op.SETTING -> setSetting(c, r, repo)
             else -> Reply(r.id, false, "Unknown request ${r.op}; update TBxDM on both devices")
         }
     }
