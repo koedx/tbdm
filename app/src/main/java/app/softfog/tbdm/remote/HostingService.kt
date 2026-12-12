@@ -35,6 +35,7 @@ class HostingService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var wake: PowerManager.WakeLock? = null
     private var wakeWatch: kotlinx.coroutines.Job? = null
+    private var started = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -64,6 +65,10 @@ class HostingService : Service() {
                 AppLog.i("Remote") { if (hold) "Hosting holds the CPU awake" else "Battery saver: idle hosting lets the CPU sleep" }
             }
         }
+        // A second start (the app and the boot receiver both ask) keeps the one listener and
+        // notification watcher already running.
+        if (started) return START_STICKY
+        started = true
         val host = graph.host
         host.onAttach = { d -> notifyAttach("${d.name} attached", "From ${d.ip}") }
         host.onPairRequest = { r -> notifyAttach("${r.name} asks to pair", "Code ${Pairing.spaced(r.code)}. Open TBxDM to accept or deny.", pairing = true) }

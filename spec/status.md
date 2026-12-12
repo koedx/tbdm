@@ -44,7 +44,7 @@ Spec version 0.4.6 · Revision date 2026-12-11. v0.6.9 (2026-12-11) adds the CI 
 
 - On Android 10, the folder picker opened at an SD card's `Download` (`EXTRA_INITIAL_URI`) starts there and lets the user create and choose `torbox` inside it, so a card can become the default download folder in one step (D-069).
 
-- Android Keystore EC keys work as TLS keys in the platform's `SSLServerSocket` and `SSLSocket` (mutual TLS) on Android 10 and 11 (D-075).
+- Starting hosting from `BOOT_COMPLETED` or `MY_PACKAGE_REPLACED` works on the phone (Android 11); on Android 12+ both broadcasts are exempt from background foreground-service limits, and Android 15's boot limits don't cover `connectedDevice` (D-106).
 - A socket made through the Bluetooth network's `Network.socketFactory` reaches the phone while SocksDroid's VPN is on; else SocksDroid needs the private ranges bypassed.
 - A `connectedDevice` foreground service with a partial wake lock keeps the phone answering with its screen off (Doze); the battery cost is acceptable.
 - Starting the download service from a request handled while only the hosting service runs is allowed (no restriction on Android 10 and 11; Android 12+ background-start limits UNVERIFIED).
@@ -58,6 +58,7 @@ Spec version 0.4.6 · Revision date 2026-12-11. v0.6.9 (2026-12-11) adds the CI 
 - Which HTTP codes TorBox's download servers send for an expired link (taken as 403 or 410, D-104).
 - How quickly Android 10 marks a Bluetooth PAN network VALIDATED on the tablet, and whether it ever stays unvalidated while the internet works (Limited is tried every 2 min, D-104).
 - Releasing the wake lock during long waits lets the run wake on Android's network callback and the wait's timer under Doze with a foreground service (D-104).
+- Android Keystore EC keys work as TLS keys in the platform's `SSLServerSocket` and `SSLSocket` (mutual TLS) on Android 10 and 11: pairing and attach work between the phone and the tablet (user, 2026-12-12, D-075).
 
 ## Open questions
 - Real fzf's ranking for the fixture list (`tools/fzf-compare.fish`) not yet captured.

@@ -8,6 +8,7 @@ starts with its highlights; changes land in Unreleased with the commit that make
 ## [Unreleased]
 
 ### Highlights
+- Hosting comes back on its own after the phone restarts or TBxDM updates, if it was on, so the tablet can attach without anyone opening the app on the phone. Stop hosting in the notification keeps it off
 - Downloads retry by themselves: a lost connection or a busy server waits a few seconds and resumes, up to 5 times with longer waits each time (⋮ → Retries… to change). A file that keeps failing is skipped for now and comes back as soon as another file downloads fine, so your queue order holds
 - Offline? TBxDM notices at once, shows "You're offline" at the top and waits without wasting retries or battery, then carries on by itself when the connection is back. A library refresh that failed offline runs again too
 - From another device in a session: the host's battery level in the session strip, its power records (Diagnostics → Power) and its battery saver icon
