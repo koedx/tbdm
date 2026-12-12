@@ -137,7 +137,14 @@ fun DownloadStrip(vm: LibraryViewModel, onStart: () -> Unit, onOpenQueue: () -> 
             if (run.running && cur != null) LinearProgressIndicator(progress = { run.fraction }, modifier = Modifier.fillMaxWidth())
             Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f).combinedClickable(onClick = onOpenQueue, onLongClick = { menu = true })) {
-                    if (run.running && cur != null) {
+                    val w = run.waiting
+                    if (run.running && w != null) {
+                        // Never silent (D-104): what the run waits for, and until when, in local time.
+                        val until = w.untilEpochMillis?.takeIf { w.kind != app.softfog.tbdm.download.Waiting.Kind.Retry }
+                            ?.let { " (at " + java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(it)) + ")" } ?: ""
+                        Text(cur?.let { "File ${run.index}/${run.count} · ${it.path.substringAfterLast('/')}" } ?: "Waiting", style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                        Text(w.text + until, style = MaterialTheme.typography.bodySmall, maxLines = 2)
+                    } else if (run.running && cur != null) {
                         Text("File ${run.index}/${run.count} · ${cur.path.substringAfterLast('/')}", style = MaterialTheme.typography.labelLarge, maxLines = 1)
                         Text(progressLine(run) + if (cap > 0) " · limit ${speedLabel(cap)}" else "", style = MaterialTheme.typography.bodySmall, maxLines = 1)
                     } else {
@@ -151,6 +158,9 @@ fun DownloadStrip(vm: LibraryViewModel, onStart: () -> Unit, onOpenQueue: () -> 
                     }
                 }
                 if (run.running) {
+                    if (run.waiting != null && run.waiting?.kind != app.softfog.tbdm.download.Waiting.Kind.Offline) {
+                        TextButton(onClick = { vm.retryNow() }) { Text("Retry now") }
+                    }
                     OutlinedButton(onClick = { DownloadService.pause(context) }) { Text("Pause") }
                 } else {
                     // Never disabled: a tap that can't act says why (spec 13-diagnostics.md).

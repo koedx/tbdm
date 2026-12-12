@@ -128,9 +128,19 @@ class FileDownloaderTest {
             val target = File(tmp.root, "T$chunk/f.bin")
             val d = FileDownloader(OkHttpClient.Builder().addInterceptor(dropping).build(), writeChunk = { chunk })
             val r = d.download("https://x/f", target, sidecar(), noop)
-            assertTrue(r is FileResult.Failed)
+            assertTrue(r is FileResult.Transient && r.network)
             assertArrayEquals(content.copyOf(cut), target.readBytes())
             assertTrue(Sidecar.fileFor(target).exists())
         }
+    }
+
+    @Test fun `server errors are temporary and carry Retry-After`() = runBlocking {
+        val busy = Interceptor { chain ->
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).message("x").code(503).header("Retry-After", "42")
+                .body(ByteArray(0).toResponseBody(null)).build()
+        }
+        val target = File(tmp.root, "T/busy.bin")
+        val r = FileDownloader(OkHttpClient.Builder().addInterceptor(busy).build()).download("https://x/f", target, sidecar(), noop)
+        assertEquals(FileResult.Transient("Download server answered HTTP 503", network = false, retryAfterSeconds = 42), r)
     }
 }

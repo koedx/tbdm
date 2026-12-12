@@ -51,7 +51,7 @@ class JobStateTest {
     }
 
     @Test fun `pending excludes completed and skipped`() {
-        assertEquals(listOf(JobState.Queued, JobState.Downloading, JobState.Paused, JobState.NeedsAttention), JobState.entries.filter { it.pending })
+        assertEquals(listOf(JobState.Queued, JobState.Downloading, JobState.Paused, JobState.Retrying, JobState.NeedsAttention), JobState.entries.filter { it.pending })
         assertEquals(JobState.Queued, JobState.of("nonsense"))
         assertEquals(JobState.NeedsAttention, JobState.of("NeedsAttention"))
     }
@@ -63,5 +63,10 @@ class JobStateTest {
         assertEquals(b, QueueBackup.decode(extra))
         assertNull(QueueBackup.decode("not json"))
         assertEquals(".tbdm-queue-7.json", QueueBackup.fileName(7))
+    }
+
+    @Test fun `skipped for now lasts one run`() {
+        assertEquals(JobUpdate(JobState.Paused, null, 400), reconcile(JobState.Retrying, "lost", 100, size, disk(true, 400, sidecar = true), "p"))
+        assertEquals(JobUpdate(JobState.Queued, null, 0), reconcile(JobState.Retrying, "lost", 0, size, disk(false, 0, sidecar = false), "p"))
     }
 }

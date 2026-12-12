@@ -46,6 +46,14 @@ sealed class FileResult {
     }
 
     data class Failed(override val message: String) : FileResult()
+
+    /**
+     * A failure that can fix itself (D-104): a lost connection, a timeout, a server that ended
+     * early or answered 408/429/5xx. The run retries it in place. [network] = the connection
+     * failed (as opposed to the server answering with an error); [retryAfterSeconds] is the
+     * server's Retry-After, if any. The partial file and sidecar stay.
+     */
+    data class Transient(override val message: String, val network: Boolean, val retryAfterSeconds: Long? = null) : FileResult()
 }
 
 /** Bytes so far for the current file. */
@@ -132,6 +140,12 @@ class FileDownloader(
                         }
                     }
                     response.code == 416 -> return@withContext FileResult.Failed("Server refused the resume range (HTTP 416)")
+                    response.code in TRANSIENT_CODES -> return@withContext FileResult.Transient(
+                        "Download server answered HTTP ${response.code}", network = false,
+                        retryAfterSeconds = response.header("Retry-After")?.trim()?.toLongOrNull(),
+                    )
+                    // An expired link (UNVERIFIED which codes TorBox's servers use): each retry resolves a new one.
+                    response.code == 403 || response.code == 410 -> return@withContext FileResult.Transient("Download link refused (HTTP ${response.code}); getting a new link", network = false)
                     else -> return@withContext FileResult.Failed("Download server answered HTTP ${response.code}")
                 }
                 backend.open(target).use { out ->
@@ -180,11 +194,11 @@ class FileDownloader(
         } catch (e: IOException) {
             coroutineContext.ensureActive()   // cancelled (paused): not a failure
             if (dir.usableSpace < BUFFER) return@withContext FileResult.NoSpace(have, expected - have)
-            return@withContext FileResult.Failed("Connection lost at ${formatBytes(have)} of ${formatBytes(expected)} (${Redact.text(e.message ?: e.javaClass.simpleName)}); resumes next run")
+            return@withContext FileResult.Transient("Connection lost at ${formatBytes(have)} of ${formatBytes(expected)} (${Redact.text(e.message ?: e.javaClass.simpleName)})", network = true)
         } finally {
             cancelOnStop.cancel()
         }
-        if (have < expected) return@withContext FileResult.Failed("Server ended early at ${formatBytes(have)} of ${formatBytes(expected)}; resumes next run")
+        if (have < expected) return@withContext FileResult.Transient("Server ended early at ${formatBytes(have)} of ${formatBytes(expected)}", network = true)
         complete(backend, sideFile, expected, resumedFrom)
     }
 
@@ -195,7 +209,9 @@ class FileDownloader(
 
     private fun now() = Instant.now().truncatedTo(ChronoUnit.SECONDS).toString()
 
-    private companion object {
-        const val BUFFER = 64 * 1024
+    companion object {
+        private const val BUFFER = 64 * 1024
+        /** Statuses worth retrying: timeout, too many requests, server errors. */
+        val TRANSIENT_CODES = setOf(408, 429, 500, 502, 503, 504)
     }
 }

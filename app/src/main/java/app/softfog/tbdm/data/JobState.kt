@@ -7,6 +7,8 @@ enum class JobState(val label: String) {
     Paused("paused"),
     Completed("completed"),
     Skipped("skipped"),
+    /** Skipped for now by a run after retries in place failed; tried again later in the run (D-104). */
+    Retrying("retrying"),
     NeedsAttention("needs attention");
 
     /** Still to be downloaded by a run. */
@@ -37,7 +39,8 @@ fun reconcile(state: JobState, reason: String?, bytes: Long, size: Long, disk: D
     val next = when {
         disk.sidecar && disk.exists -> when (state) {
             // A sidecar means the file is partial: a crash left it "downloading", or it was replaced.
-            JobState.Downloading, JobState.Completed -> JobUpdate(JobState.Paused, null, disk.length)
+            // Retrying lasts one run only (each Start begins fresh, D-104).
+            JobState.Downloading, JobState.Completed, JobState.Retrying -> JobUpdate(JobState.Paused, null, disk.length)
             JobState.Queued -> JobUpdate(if (disk.length > 0) JobState.Paused else JobState.Queued, null, disk.length)
             else -> JobUpdate(state, reason, disk.length)
         }
@@ -54,7 +57,7 @@ fun reconcile(state: JobState, reason: String?, bytes: Long, size: Long, disk: D
             // 0.5.8 and earlier queued a missing finished file again; it goes back to Completed (D-064).
             JobState.NeedsAttention -> if (reason?.startsWith(OLD_MISSING) == true) JobUpdate(JobState.Completed, missingReason(path), size) else JobUpdate(state, reason, 0)
             JobState.Skipped -> JobUpdate(state, reason, 0)
-            JobState.Queued -> JobUpdate(JobState.Queued, null, 0)
+            JobState.Queued, JobState.Retrying -> JobUpdate(JobState.Queued, null, 0)
         }
     }
     return next.takeUnless { it.state == state && it.reason == reason && it.bytes == bytes }

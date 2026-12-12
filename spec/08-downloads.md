@@ -20,8 +20,25 @@
 - A finished file (no sidecar, size matches) is never downloaded again: its job becomes Completed. A different file at the path (no sidecar, other size) is left untouched and listed.
 
 ## Failures and interruption
-- A failed file is skipped and listed at the end of the run, with its reason.
 - Pause ends the current write cleanly: bytes still in the write buffer are written first. The sidecar stays, so the file resumes later.
+- Failures are temporary or permanent (D-104). Temporary: connection lost, timeout, DNS failure, server ended early, HTTP 408, 429, 500, 502, 503, 504, a link that couldn't be resolved for lack of network or a TorBox 5xx, and HTTP 403 or 410 from the download server (taken as an expired link; UNVERIFIED which codes TorBox's servers send). Everything else (no resume, wrong range or size, 416, a different file there, a TorBox refusal, out of space) is permanent and needs attention at once, as before.
+
+## Retry (D-104)
+- **In place.** A temporary failure keeps the partial file and sidecar and waits, then resumes from the bytes on disk with a freshly resolved link. Wait n = a random value between half and all of min(5 s × 2^(n−1), longest wait); a server `Retry-After` replaces it (at most 5 min). Defaults: 5 retries, longest wait 60 s. An attempt that moved 8 MiB or ran 60 s made progress, and the file's count starts again.
+- **Skipped for now.** When the retries run out, the job becomes Retrying ("retrying · %: reason, tries again when another file downloads, or in 15 min") and keeps its place and number; the run goes on with the next file.
+- **Switching back.** A file skipped for a network reason may go again as soon as another file makes progress or Android reports a network change; any skipped file may go again when its lazy timer ends (15, 30, then 60 min). If one of them is earlier in the queue than the file downloading, that file pauses cleanly (it resumes later from its sidecar) and the run goes back, so the queue order holds.
+- **The file's own problem.** A file brought back by a sign of recovery that fails again at once, while other files work, waits only for its timer from then on. After the lazy rounds (default 3) it needs attention with its last reason.
+- **The network's problem.** When a file fails for a network reason without progress and another file was skipped for a network reason since the last progress, the run holds: the file goes back to Paused or Queued, and the run waits 5 s, doubling up to 5 min, or until the network changes, then tries the earliest skipped file again. While holding, a skipped file that still fails goes back to its timer without using a round, and the next file probes. One outage therefore never marks the whole queue skipped.
+- **Only skipped files left.** The run doesn't end: it waits for the first timer, a network change or Retry now.
+- Skipped-for-now lasts one run: pause, the end of a run or an error turn Retrying jobs back into Paused or Queued, and each Start begins fresh, in queue order (user's choice, 2026-12-11).
+- ⋮ → Retries…: retries per file (None, 1, 2, 3, 5, 8, 10; default 5), longest wait (30 s, 1, 2 or 5 min; default 1 min), later tries for a skipped file (None, 1, 2, 3, 5, 10; default 3). Applies at once.
+- Every wait shows in the download strip and the notification ("Connection lost at 1.2 GiB of 3.4 GiB. Retry 2 of 5 in 10 s"; skipped-file and hold waits add the time in the device's time zone) with **Retry now**, and each retry, skip, hold and switch is a Diagnostics line under "Run".
+
+## Offline: suspend and resume (D-104)
+- `NetworkMonitor` follows Android's default-network callback (`registerDefaultNetworkCallback`); no polling. Online = the default network has INTERNET and VALIDATED. A network without VALIDATED is Limited (for example Bluetooth tethering from a phone that has no mobile data). No network is Offline. A request that gets an answer marks the device Online whatever the callback said.
+- Offline, a run spends no retries: it waits, shows "You're offline. Downloads resume when you're back online." and resumes about 2 s after Android reports a validated network. Limited is tried every 2 minutes, because Android's check can be wrong (UNVERIFIED how quickly Android 10 validates Bluetooth PAN).
+- Long waits (offline, skipped files, a hold) release the wake lock; Android's callback and the wait's timer wake the run, which takes it again.
+- Every main screen shows a banner under the top bar while Offline or Limited, and "Back online" for 3 s after. A library refresh that failed offline runs again by itself when the connection returns.
 
 ## Job state and restore (D-032)
 - The profile's database holds each job's state and bytes on disk; the UI reads only the database.

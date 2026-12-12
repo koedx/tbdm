@@ -135,6 +135,7 @@ fun QueueScreen(vm: LibraryViewModel, onBack: () -> Unit, onNavigate: (Dest) -> 
                         if (tabJobs.isNotEmpty()) IconAction(R.drawable.ic_select_all, "Select all in this tab", onClick = { vm.toggleAllJobs(tabJobs) })
                     },
                 )
+                app.softfog.tbdm.ui.common.OfflineBanner()
                 PrimaryTabRow(selectedTabIndex = tab) {
                     Tab(selected = tab == 0, onClick = { if (tab != 0) { vm.clearSelection(); tab = 0 } }, text = { Text("Active (${pending.size + skipped.size})") })
                     Tab(selected = tab == 1, onClick = { if (tab != 1) { vm.clearSelection(); tab = 1 } }, text = { Text("Completed (${completed.size})") })
@@ -479,6 +480,8 @@ private fun QueueLine(
         JobState.Queued -> if (bytes > 0) "queued · $pct% on disk" else "queued"
         JobState.NeedsAttention -> "needs attention: ${item.reason ?: "see the run's list"}"
         JobState.Skipped -> "skipped${item.reason?.let { " ($it)" } ?: ""}"
+        // Skipped for now by the run (D-104): the reason says when it tries again.
+        JobState.Retrying -> "retrying · $pct%${item.reason?.let { ": $it" } ?: ""}"
         else -> "${state.label} · $pct%"
     }
     Row(

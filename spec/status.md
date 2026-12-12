@@ -55,6 +55,9 @@ Spec version 0.4.6 · Revision date 2026-12-11. v0.6.9 (2026-12-11) adds the CI 
 
 ## Confirmed
 - 2026-12-10, by the user: on Bluetooth tethering the phone sharing its connection is the tablet's gateway at `192.168.44.1`.
+- Which HTTP codes TorBox's download servers send for an expired link (taken as 403 or 410, D-104).
+- How quickly Android 10 marks a Bluetooth PAN network VALIDATED on the tablet, and whether it ever stays unvalidated while the internet works (Limited is tried every 2 min, D-104).
+- Releasing the wake lock during long waits lets the run wake on Android's network callback and the wait's timer under Doze with a foreground service (D-104).
 
 ## Open questions
 - Real fzf's ranking for the fixture list (`tools/fzf-compare.fish`) not yet captured.

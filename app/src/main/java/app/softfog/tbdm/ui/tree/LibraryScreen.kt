@@ -176,12 +176,15 @@ fun LibraryScreen(
                         var menu by remember { mutableStateOf(false) }
                         var speedDialog by remember { mutableStateOf(false) }
                         if (speedDialog) SpeedLimitDialog(onDismiss = { speedDialog = false })
+                        var retryDialog by remember { mutableStateOf(false) }
+                        if (retryDialog) RetriesDialog(onDismiss = { retryDialog = false })
                         var locationDialog by remember { mutableStateOf(false) }
                         if (locationDialog) app.softfog.tbdm.ui.common.DefaultLocationDialog(destination, onChoose = vm::chooseDefaultDestination, onDismiss = { locationDialog = false })
                         Box {
                             IconAction(R.drawable.ic_more_vert, "More options", onClick = { menu = true })
                             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                                 DropdownMenuItem(text = { Text("Speed limit") }, onClick = { menu = false; speedDialog = true })
+                                DropdownMenuItem(text = { Text("Retries…") }, onClick = { menu = false; retryDialog = true })
                                 // Auto-sorting (D-066): a checkable item, on by default.
                                 DropdownMenuItem(
                                     text = { Text("Sort into Shows, Movies…") },
@@ -196,6 +199,7 @@ fun LibraryScreen(
                         }
                     },
                 )
+                app.softfog.tbdm.ui.common.OfflineBanner()
                 androidx.compose.material3.PrimaryTabRow(selectedTabIndex = tab) {
                     androidx.compose.material3.Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("TorBox") })
                     androidx.compose.material3.Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text(if (archivedCount > 0) "Archive ($archivedCount)" else "Archive") })
