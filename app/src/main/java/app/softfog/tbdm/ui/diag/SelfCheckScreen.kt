@@ -1,5 +1,6 @@
 package app.softfog.tbdm.ui.diag
 
+import app.softfog.tbdm.ui.remote.hostName
 import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -141,7 +142,7 @@ fun HostSelfCheckScreen(remote: app.softfog.tbdm.remote.RemoteClient, onBack: ()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snack = remember { SnackbarHostState() }
-    val name = remote.peer.value.display
+    val name = remote.hostName()
     var results by remember { mutableStateOf<List<CheckResult>>(emptyList()) }
     var running by remember { mutableStateOf(false) }
     val say: (String) -> Unit = { scope.launch { snack.showSnackbar(it) } }

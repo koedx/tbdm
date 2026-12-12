@@ -102,6 +102,7 @@ fun AttachedSession(
 ) {
     val mirrorId by client.mirrorId.collectAsStateWithLifecycle()
     val info by client.info.collectAsStateWithLifecycle()
+    val name = client.hostName()
     var speed by remember { mutableStateOf(false) }
     androidx.compose.runtime.LaunchedEffect(client, dest) { client.want(groupsFor(dest)) }
     androidx.compose.runtime.CompositionLocalProvider(LocalRemote provides client) {
@@ -110,9 +111,9 @@ fun AttachedSession(
             Box(Modifier.weight(1f).consumeWindowInsets(WindowInsets.statusBars)) {
                 val id = mirrorId
                 if (id == null) {
-                    Text("Waiting for ${client.peer.value.display}…", Modifier.padding(24.dp), style = MaterialTheme.typography.bodyLarge)
+                    Text("Waiting for $name…", Modifier.padding(24.dp), style = MaterialTheme.typography.bodyLarge)
                 } else {
-                    val profile = app.softfog.tbdm.data.Profile(id, email = info?.account ?: client.peer.value.display, last4 = "", keyIv = "", keyCiphertext = "")
+                    val profile = app.softfog.tbdm.data.Profile(id, email = info?.account ?: name, last4 = "", keyIv = "", keyCiphertext = "")
                     val vm: app.softfog.tbdm.ui.tree.LibraryViewModel = androidx.lifecycle.viewmodel.compose.viewModel(
                         key = id,
                         factory = androidx.lifecycle.viewmodel.viewModelFactory {
@@ -159,3 +160,7 @@ internal fun RemoteSpeedDialog(current: Long, onPick: (Long) -> Unit, onDismiss:
         confirmButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Close") } },
     )
 }
+
+/** The host's name as shown (nickname or advertised), followed in composition. */
+@Composable
+fun RemoteClient.hostName(): String = peer.collectAsStateWithLifecycle().value.display

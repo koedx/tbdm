@@ -1,5 +1,6 @@
 package app.softfog.tbdm.ui.power
 
+import app.softfog.tbdm.ui.remote.hostName
 import android.content.ClipData
 import android.content.ClipboardManager
 import androidx.activity.compose.BackHandler
@@ -76,7 +77,7 @@ private fun HostSaverAction(remote: app.softfog.tbdm.remote.RemoteClient, say: (
     val info by remote.info.collectAsStateWithLifecycle()
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val on = info?.saver == true
-    val name = remote.peer.value.display
+    val name = remote.hostName()
     IconAction(
         if (on) R.drawable.ic_battery_saver else R.drawable.ic_battery_outline,
         if (on) "Battery saver is on on $name (tap to turn off)" else "Battery saver is off on $name (tap to turn on)",
@@ -101,7 +102,7 @@ private fun HostPowerScreen(remote: app.softfog.tbdm.remote.RemoteClient, onBack
     val info by remote.info.collectAsStateWithLifecycle()
     val state by remote.state.collectAsStateWithLifecycle()
     val scope = androidx.compose.runtime.rememberCoroutineScope()
-    val name = remote.peer.value.display
+    val name = remote.hostName()
     var reload by remember { mutableIntStateOf(0) }
     var lines by remember { mutableStateOf<List<String>?>(null) }
     var problem by remember { mutableStateOf<String?>(null) }

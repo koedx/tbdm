@@ -1,5 +1,6 @@
 package app.softfog.tbdm.ui.log
 
+import app.softfog.tbdm.ui.remote.hostName
 import app.softfog.tbdm.ui.common.BackAction
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -106,7 +107,7 @@ fun DiagnosticsScreen(graph: app.softfog.tbdm.AppGraph, onBackupNow: () -> Unit,
 
     Scaffold(topBar = {
         TopAppBar(
-            title = { Text(remote?.let { "Diagnostics on ${it.peer.value.display}" } ?: "Diagnostics") },
+            title = { Text(remote?.let { "Diagnostics on ${it.hostName()}" } ?: "Diagnostics") },
             navigationIcon = { BackAction(onBack) },
             actions = {
                 TextButton(onClick = { showSelfCheck = true }) { Text("Self-check") }

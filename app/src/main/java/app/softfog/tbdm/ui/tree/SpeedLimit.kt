@@ -1,5 +1,6 @@
 package app.softfog.tbdm.ui.tree
 
+import app.softfog.tbdm.ui.remote.hostName
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -59,7 +60,7 @@ fun SpeedLimitDialog(onDismiss: () -> Unit) {
     val set: (Long) -> Unit = { v -> if (remote != null) scope.launch { remote.op(app.softfog.tbdm.remote.Op.SPEED_CAP, value = v) } else cap.set(v) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (remote != null) "Download speed limit on ${remote.peer.value.display}" else "Download speed limit") },
+        title = { Text(if (remote != null) "Download speed limit on ${remote.hostName()}" else "Download speed limit") },
         text = {
             Column {
                 Text("Leaves bandwidth for other apps. Applies at once, also to the file downloading now.", style = MaterialTheme.typography.bodySmall)
