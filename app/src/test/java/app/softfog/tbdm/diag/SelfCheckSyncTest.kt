@@ -54,7 +54,7 @@ class SelfCheckSyncTest {
         val text = SelfCheckReport.text("tablet", r, Instant.parse("2026-12-12T10:00:00.500Z"))
         assertTrue(text.startsWith("TBxDM self-check · tablet · 2026-12-12T10:00:00Z"))
         assertTrue(text.contains("1 Check, 1 Info"))
-        assertTrue(text.contains("## Data\n! Leftover temporary files [Check] (D-079)"))
+        assertTrue(text.contains("## Data\n[Check] Leftover temporary files (D-079)"))
         assertTrue(text.contains("    Fix: Remove leftovers"))
     }
 }

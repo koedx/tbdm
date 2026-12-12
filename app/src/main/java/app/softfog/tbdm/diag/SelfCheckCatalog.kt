@@ -4,14 +4,14 @@ import kotlinx.serialization.Serializable
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 
-/** A check's outcome. Glyphs are paired with words in the UI, never colour alone. */
+/** A check's outcome, said in words (one glyph per state, D-088: none of these has a glyph). */
 @Serializable
-enum class CheckStatus(val word: String, val glyph: String) {
-    Pass("OK", "✓"),
-    Warn("Check", "!"),
-    Fail("Problem", "✕"),
-    Info("Info", "i"),
-    Skipped("Skipped", "–"),
+enum class CheckStatus(val word: String) {
+    Pass("OK"),
+    Warn("Check"),
+    Fail("Problem"),
+    Info("Info"),
+    Skipped("Skipped"),
 }
 
 /**
@@ -93,7 +93,7 @@ object SelfCheckReport {
         var section = ""
         for (r in results) {
             if (r.section != section) { section = r.section; appendLine(); appendLine("## $section") }
-            appendLine("${r.status.glyph} ${r.title} [${r.status.word}] (${r.covers.joinToString(", ")})")
+            appendLine("[${r.status.word}] ${r.title} (${r.covers.joinToString(", ")})")
             r.detail.lines().forEach { appendLine("    $it") }
             r.fix?.let { appendLine("    Fix: ${it.label}") }
         }

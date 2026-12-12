@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -132,7 +131,7 @@ fun summary(results: List<CheckResult>, running: Boolean): String =
     if (running && results.isEmpty()) "Checking…"
     else CheckStatus.entries.mapNotNull { s -> results.count { it.status == s }.takeIf { it > 0 }?.let { "$it ${s.word}" } }.joinToString(", ")
 
-/** The results by section, each with its status in a glyph and a word, its details and its Fix. */
+/** The results by section, each with its status in words, its details and its Fix. */
 @Composable
 fun SelfCheckList(results: List<CheckResult>, canFix: (FixKind) -> Boolean, onFix: (FixKind) -> Unit, modifier: Modifier = Modifier) {
     val sections = results.groupBy { it.section }
@@ -151,11 +150,11 @@ private fun CheckRow(r: CheckResult, canFix: (FixKind) -> Boolean, onFix: (FixKi
     val color = statusColor(r.status)
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(r.status.glyph, color = color, fontWeight = FontWeight.Bold, modifier = Modifier.width(20.dp))
             Text(r.title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-            Text(r.status.word, style = MaterialTheme.typography.labelMedium, color = color)
+            // The status in words, coloured to match (D-088: states without a glyph are said in words).
+            Text(r.status.word, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = color)
         }
-        Text(r.detail, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 20.dp))
+        Text(r.detail, style = MaterialTheme.typography.bodySmall)
         r.fix?.takeIf(canFix)?.let { fix ->
             TextButton(onClick = { onFix(fix) }, modifier = Modifier.padding(start = 8.dp)) { Text(fix.label) }
         }

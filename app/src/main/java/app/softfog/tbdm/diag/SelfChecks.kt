@@ -188,13 +188,13 @@ class SelfChecks(private val context: Context, private val graph: AppGraph) {
                 val inUse = folder in used
                 var at: File? = folder
                 while (at != null && !at.isDirectory) at = at.parentFile
-                if (at == null) { lines += "✕ ${folder.path}: no part of this path exists (card out?)"; if (inUse) worst = CheckStatus.Fail; continue }
+                if (at == null) { lines += "problem: ${folder.path}: no part of this path exists (card out?)"; if (inUse) worst = CheckStatus.Fail; continue }
                 val steps = VolumeCheck.run(at, env.graph.storage.backendFor(at))
                 val failed = steps.filter { !it.passed }
                 val where = if (at == folder) folder.path else "${folder.path} (tested at ${at.path})"
                 val free = StorageAccess.freeBytes(folder.path)?.let { " · ${formatBytes(it)} free" } ?: ""
-                lines += if (failed.isEmpty()) "✓ $where: write, read, rename, delete ok$free"
-                else "${if (inUse) "✕" else "–"} $where: ${failed.joinToString("; ") { "${it.name}: ${it.detail}" }}" + if (inUse) "" else " (not used for downloads)"
+                lines += if (failed.isEmpty()) "ok: $where: write, read, rename, delete ok$free"
+                else "${if (inUse) "problem:" else "note:"} $where: ${failed.joinToString("; ") { "${it.name}: ${it.detail}" }}" + if (inUse) "" else " (not used for downloads)"
                 if (failed.isNotEmpty() && inUse) worst = CheckStatus.Fail
             }
             env.repo?.let { repo ->
@@ -239,10 +239,10 @@ class SelfChecks(private val context: Context, private val graph: AppGraph) {
             else for (f in files) {
                 val doc = if (f.isFile) QueueBackup.decode(runCatching { f.readText() }.getOrDefault("")) else null
                 when {
-                    !f.isFile -> { lines += "✕ ${f.path} is missing"; worse(CheckStatus.Fail); backupFix = true }
-                    doc == null -> { lines += "✕ ${f.path} can't be read"; worse(CheckStatus.Fail); backupFix = true }
-                    doc.jobs.size != jobs -> { lines += "! ${f.path}: ${doc.jobs.size} jobs, the queue has $jobs (written ${doc.writtenAt})"; worse(CheckStatus.Warn); backupFix = true }
-                    else -> lines += "✓ ${f.path}: $jobs jobs, written ${doc.writtenAt}"
+                    !f.isFile -> { lines += "problem: ${f.path} is missing"; worse(CheckStatus.Fail); backupFix = true }
+                    doc == null -> { lines += "problem: ${f.path} can't be read"; worse(CheckStatus.Fail); backupFix = true }
+                    doc.jobs.size != jobs -> { lines += "check: ${f.path}: ${doc.jobs.size} jobs, the queue has $jobs (written ${doc.writtenAt})"; worse(CheckStatus.Warn); backupFix = true }
+                    else -> lines += "ok: ${f.path}: $jobs jobs, written ${doc.writtenAt}"
                 }
             }
             var archiveFix = false
@@ -252,10 +252,10 @@ class SelfChecks(private val context: Context, private val graph: AppGraph) {
             when {
                 archived.isEmpty() && (doc?.torrents?.size ?: 0) > 0 -> lines += "Archive file holds ${doc!!.torrents.size} torrent(s) the app's Archive doesn't; the Library offers to import them"
                 archived.isEmpty() -> lines += "Archive: empty"
-                !af.isFile -> { lines += "✕ ${af.path} is missing (${archived.size} archived)"; worse(CheckStatus.Fail); archiveFix = true }
-                doc == null -> { lines += "✕ ${af.path} can't be read"; worse(CheckStatus.Fail); archiveFix = true }
-                doc.torrents.size != archived.size -> { lines += "! ${af.path}: ${doc.torrents.size} entries, the Archive has ${archived.size}"; worse(CheckStatus.Warn); archiveFix = true }
-                else -> lines += "✓ ${af.path}: ${archived.size} archived"
+                !af.isFile -> { lines += "problem: ${af.path} is missing (${archived.size} archived)"; worse(CheckStatus.Fail); archiveFix = true }
+                doc == null -> { lines += "problem: ${af.path} can't be read"; worse(CheckStatus.Fail); archiveFix = true }
+                doc.torrents.size != archived.size -> { lines += "check: ${af.path}: ${doc.torrents.size} entries, the Archive has ${archived.size}"; worse(CheckStatus.Warn); archiveFix = true }
+                else -> lines += "ok: ${af.path}: ${archived.size} archived"
             }
             val fix = when {
                 backupFix -> FixKind.WriteBackup
@@ -334,7 +334,7 @@ class SelfChecks(private val context: Context, private val graph: AppGraph) {
             if (attention.isNotEmpty()) {
                 worst = CheckStatus.Warn
                 attention.groupingBy { it.reason ?: "no reason given" }.eachCount().entries.sortedByDescending { it.value }.take(3)
-                    .forEach { (why, n) -> lines += "! $n need attention: $why" }
+                    .forEach { (why, n) -> lines += "check: $n need attention: $why" }
             }
             q.count { it.job == JobState.Retrying }.takeIf { it > 0 }?.let { lines += "$it skipped for now, tried again later in the run (D-104)" }
             val resolve = repo.resolver(env.destination)
@@ -342,7 +342,7 @@ class SelfChecks(private val context: Context, private val graph: AppGraph) {
             if (missing > 0) lines += "$missing finished file(s) aren't where they were saved (moved or deleted outside TBxDM); they won't download again unless you ask (D-064)"
             val names = repo.torrentNames()
             val gone = q.filter { it.job.pending && it.torrentId !in names }.map { it.torrentId }.distinct().size
-            if (gone > 0) { lines += "! $gone torrent(s) with waiting jobs aren't in the cached library: refresh, then remove them if TorBox no longer has them"; worst = CheckStatus.Warn }
+            if (gone > 0) { lines += "check: $gone torrent(s) with waiting jobs aren't in the cached library: refresh, then remove them if TorBox no longer has them"; worst = CheckStatus.Warn }
             return Outcome(worst, lines.joinToString("\n"))
         }
 
