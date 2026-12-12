@@ -8,6 +8,7 @@ starts with its highlights; changes land in Unreleased with the commit that make
 ## [Unreleased]
 
 ### Highlights
+- Sessions look like this device: open the phone from ☰ and you get the same Library, Transfers (Active and Completed, with sort, folders and categories), History, Saved, Diagnostics and Power screens, showing the phone's data. A strip at the top says whose data it is; tap it for the speed limit, Reconnect or Disconnect. The phone's data is kept on the tablet too, so it stays readable while the connection is down. Update both devices. Changing destinations, sorting folders, adding or removing torrents and Saved actions from a session come in 0.7.1
 - Downloads retry by themselves: a lost connection or a busy server waits a few seconds and resumes, up to 5 times with longer waits each time (⋮ → Retries… to change). A file that keeps failing is skipped for now and comes back as soon as another file downloads fine, so your queue order holds
 - Offline? TBxDM notices at once, shows "You're offline" at the top and waits without wasting retries or battery, then carries on by itself when the connection is back. A library refresh that failed offline runs again too
 - From another device in a session: the host's battery level in the session strip, its power records (Diagnostics → Power) and its battery saver icon

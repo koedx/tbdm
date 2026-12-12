@@ -114,28 +114,37 @@ class MainActivity : ComponentActivity() {
                             },
                         ) {
                             app.softfog.tbdm.ui.remote.ProvideDrawer(open = { drawerScope.launch { drawer.open() } }, attached = attached.size) {
+                                // The same screens for this device and for an attached host (D-109); only the
+                                // view model's session differs.
+                                val screens: @androidx.compose.runtime.Composable (LibraryViewModel, Profile) -> Unit = { v, prof ->
+                                    val onHost = v.remote != null
+                                    when {
+                                        showStorage && !onHost -> {
+                                            StorageScreen(destination, onBack = { showStorage = false }, onChangeDefault = v::chooseDefaultDestination)
+                                            // Asked here too, when the default changes from this screen (D-069).
+                                            app.softfog.tbdm.ui.tree.RelocateDialog(v)
+                                        }
+                                        showLog -> DiagnosticsScreen(onBack = { showLog = false })
+                                        about == AboutPage.About -> AboutScreen(onBack = { about = AboutPage.None }, onLicenses = { about = AboutPage.Licenses })
+                                        about == AboutPage.Licenses -> LicensesScreen(onBack = { about = AboutPage.About })
+                                        dest == Dest.Transfers -> QueueScreen(v, onBack = { dest = Dest.Library }, onNavigate = nav, onOpenLog = { showLog = true })
+                                        dest == Dest.History -> app.softfog.tbdm.ui.history.HistoryScreen(v, onNavigate = nav, onOpenLog = { showLog = true })
+                                        dest == Dest.Saved -> app.softfog.tbdm.ui.saved.SavedScreen(v, v.destination.collectAsStateWithLifecycle().value, onNavigate = nav, onOpenLog = { showLog = true })
+                                        else -> LibraryScreen(
+                                            v, prof, v.destination.collectAsStateWithLifecycle().value,
+                                            onOpenQueue = { dest = Dest.Transfers },
+                                            // Storage volumes are this device's; the host's come with 0.7.1 (D-112).
+                                            onOpenStorage = { if (onHost) v.say(app.softfog.tbdm.remote.comingIn071(remote?.peer?.value?.display ?: "the host")) else showStorage = true },
+                                            onOpenAbout = { about = AboutPage.About },
+                                            onOpenLog = { showLog = true },
+                                            onNavigate = nav,
+                                        )
+                                    }
+                                }
                                 when {
                                     showRemoteAccess -> app.softfog.tbdm.ui.remote.RemoteAccessScreen(graph, onBack = { showRemoteAccess = false })
-                                    remote != null -> app.softfog.tbdm.ui.remote.RemoteSessionScreen(remote!!, onDisconnect = { graph.sessions.openLocal() })
-                                    showStorage -> {
-                                        StorageScreen(destination, onBack = { showStorage = false }, onChangeDefault = vm::chooseDefaultDestination)
-                                        // Asked here too, when the default changes from this screen (D-069).
-                                        app.softfog.tbdm.ui.tree.RelocateDialog(vm)
-                                    }
-                                    showLog -> DiagnosticsScreen(onBack = { showLog = false })
-                                    about == AboutPage.About -> AboutScreen(onBack = { about = AboutPage.None }, onLicenses = { about = AboutPage.Licenses })
-                                    about == AboutPage.Licenses -> LicensesScreen(onBack = { about = AboutPage.About })
-                                    dest == Dest.Transfers -> QueueScreen(vm, onBack = { dest = Dest.Library }, onNavigate = nav, onOpenLog = { showLog = true })
-                                    dest == Dest.History -> app.softfog.tbdm.ui.history.HistoryScreen(vm, onNavigate = nav, onOpenLog = { showLog = true })
-                                    dest == Dest.Saved -> app.softfog.tbdm.ui.saved.SavedScreen(vm, destination, onNavigate = nav, onOpenLog = { showLog = true })
-                                    else -> LibraryScreen(
-                                        vm, p, destination,
-                                        onOpenQueue = { dest = Dest.Transfers },
-                                        onOpenStorage = { showStorage = true },
-                                        onOpenAbout = { about = AboutPage.About },
-                                        onOpenLog = { showLog = true },
-                                        onNavigate = nav,
-                                    )
+                                    remote != null -> app.softfog.tbdm.ui.remote.AttachedSession(graph, remote!!, dest, onDisconnect = { graph.sessions.openLocal() }, screens = screens)
+                                    else -> screens(vm, p)
                                 }
 
                             }

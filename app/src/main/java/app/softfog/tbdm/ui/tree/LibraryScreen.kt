@@ -184,14 +184,15 @@ fun LibraryScreen(
                             IconAction(R.drawable.ic_more_vert, "More options", onClick = { menu = true })
                             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                                 DropdownMenuItem(text = { Text("Speed limit") }, onClick = { menu = false; speedDialog = true })
-                                DropdownMenuItem(text = { Text("Retries…") }, onClick = { menu = false; retryDialog = true })
+                                // The host's retry settings come with 0.7.1 (D-112); these are this device's.
+                                if (vm.remote == null) DropdownMenuItem(text = { Text("Retries…") }, onClick = { menu = false; retryDialog = true })
                                 // Auto-sorting (D-066): a checkable item, on by default.
                                 DropdownMenuItem(
                                     text = { Text("Sort into Shows, Movies…") },
                                     trailingIcon = { androidx.compose.material3.Checkbox(checked = autoSort, onCheckedChange = null) },
                                     onClick = { menu = false; vm.setAutoSort(!autoSort) },
                                 )
-                                DropdownMenuItem(text = { Text("Download location…") }, onClick = { menu = false; locationDialog = true })
+                                DropdownMenuItem(text = { Text("Download location…") }, onClick = { menu = false; if (vm.remote != null) vm.chooseDefaultDestination("") else locationDialog = true })
                                 DropdownMenuItem(text = { Text("Storage volumes") }, onClick = { menu = false; onOpenStorage() })
                                 DropdownMenuItem(text = { Text("Diagnostics") }, onClick = { menu = false; onOpenLog() })
                                 DropdownMenuItem(text = { Text("About") }, onClick = { menu = false; onOpenAbout() })

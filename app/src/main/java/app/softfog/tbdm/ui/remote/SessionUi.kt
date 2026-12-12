@@ -4,6 +4,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.statusBars
+import androidx.lifecycle.viewmodel.initializer
+import kotlinx.coroutines.flow.map
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.DropdownMenu
@@ -71,5 +77,61 @@ fun SessionStrip(client: RemoteClient, onSpeed: () -> Unit, onDisconnect: () -> 
                 DropdownMenuItem(text = { Text("Disconnect") }, onClick = { menu = false; onDisconnect() })
             }
         }
+    }
+}
+
+/** The stream groups each screen reads (D-110); core (queue, refresh time) always comes. */
+fun groupsFor(dest: app.softfog.tbdm.ui.tree.Dest): Set<String> = when (dest) {
+    app.softfog.tbdm.ui.tree.Dest.Library, app.softfog.tbdm.ui.tree.Dest.Transfers, app.softfog.tbdm.ui.tree.Dest.Saved ->
+        setOf(app.softfog.tbdm.remote.Sync.Group.LIBRARY, app.softfog.tbdm.remote.Sync.Group.SAVED)
+    app.softfog.tbdm.ui.tree.Dest.History -> setOf(app.softfog.tbdm.remote.Sync.Group.HISTORY)
+}
+
+/**
+ * An attached session (D-109): the strip, then this device's own screens, given a view model
+ * that reads the host's mirror and sends actions to the host.
+ */
+@Composable
+fun AttachedSession(
+    graph: app.softfog.tbdm.AppGraph,
+    client: RemoteClient,
+    dest: app.softfog.tbdm.ui.tree.Dest,
+    onDisconnect: () -> Unit,
+    screens: @Composable (app.softfog.tbdm.ui.tree.LibraryViewModel, app.softfog.tbdm.data.Profile) -> Unit,
+) {
+    val mirrorId by client.mirrorId.collectAsStateWithLifecycle()
+    val info by client.info.collectAsStateWithLifecycle()
+    var speed by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(client, dest) { client.want(groupsFor(dest)) }
+    androidx.compose.runtime.CompositionLocalProvider(LocalRemote provides client) {
+        Column(Modifier.fillMaxSize()) {
+            SessionStrip(client, onSpeed = { speed = true }, onDisconnect = onDisconnect)
+            Box(Modifier.weight(1f).consumeWindowInsets(WindowInsets.statusBars)) {
+                val id = mirrorId
+                if (id == null) {
+                    Text("Waiting for ${client.peer.value.display}…", Modifier.padding(24.dp), style = MaterialTheme.typography.bodyLarge)
+                } else {
+                    val profile = app.softfog.tbdm.data.Profile(id, email = info?.account ?: client.peer.value.display, last4 = "", keyIv = "", keyCiphertext = "")
+                    val vm: app.softfog.tbdm.ui.tree.LibraryViewModel = androidx.lifecycle.viewmodel.compose.viewModel(
+                        key = id,
+                        factory = androidx.lifecycle.viewmodel.viewModelFactory {
+                            initializer {
+                                app.softfog.tbdm.ui.tree.LibraryViewModel(
+                                    graph.library(profile),
+                                    graph.downloads,
+                                    client.info.map { it?.destination ?: "" },
+                                    graph.storage,
+                                    remote = client,
+                                )
+                            }
+                        },
+                    )
+                    // Another device's change on the host, as on the host itself (D-076).
+                    androidx.compose.runtime.LaunchedEffect(client, vm) { client.notices.collect { vm.say(it) } }
+                    screens(vm, profile)
+                }
+            }
+        }
+        if (speed) app.softfog.tbdm.ui.tree.SpeedLimitDialog(onDismiss = { speed = false })
     }
 }
