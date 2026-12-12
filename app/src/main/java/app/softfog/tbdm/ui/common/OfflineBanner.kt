@@ -30,6 +30,8 @@ import kotlinx.coroutines.delay
  */
 @Composable
 fun OfflineBanner() {
+    // This device's connection: on an attached session the host's own connection is what counts (D-110).
+    if (app.softfog.tbdm.ui.remote.LocalRemote.current != null) return
     val net = (LocalContext.current.applicationContext as TbdmApp).graph.network
     val status by net.status.collectAsStateWithLifecycle()
     var wasOffline by remember { mutableStateOf(false) }

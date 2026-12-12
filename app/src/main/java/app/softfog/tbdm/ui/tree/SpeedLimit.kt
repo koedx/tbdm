@@ -1,5 +1,6 @@
 package app.softfog.tbdm.ui.tree
 
+import app.softfog.tbdm.ui.remote.hostName
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -25,6 +26,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.softfog.tbdm.TbdmApp
+import kotlinx.coroutines.launch
 import app.softfog.tbdm.download.RateLimiter
 import app.softfog.tbdm.download.SpeedCap
 import app.softfog.tbdm.download.formatBytes
@@ -32,22 +34,39 @@ import app.softfog.tbdm.download.formatBytes
 @Composable
 fun rememberSpeedCap(): SpeedCap = (LocalContext.current.applicationContext as TbdmApp).graph.speedCap
 
+/** The speed limit in force for the open session: this device's, or the attached host's (D-110). */
+@Composable
+fun rememberSpeedLimit(): Long {
+    val remote = app.softfog.tbdm.ui.remote.LocalRemote.current
+    return if (remote != null) {
+        val info by remote.info.collectAsStateWithLifecycle()
+        info?.speedCap ?: 0
+    } else {
+        val v by rememberSpeedCap().limit.collectAsStateWithLifecycle()
+        v
+    }
+}
+
 fun speedLabel(bps: Long) = if (bps <= 0) "No limit" else "${formatBytes(bps)}/s"
 
 /** Picks the download speed cap (D-054); applies at once, also to a running file. */
 @Composable
 fun SpeedLimitDialog(onDismiss: () -> Unit) {
     val cap = rememberSpeedCap()
-    val current by cap.limit.collectAsStateWithLifecycle()
+    val remote = app.softfog.tbdm.ui.remote.LocalRemote.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val current = rememberSpeedLimit()
+    // On an attached session the host's limit is set (D-110).
+    val set: (Long) -> Unit = { v -> if (remote != null) scope.launch { remote.op(app.softfog.tbdm.remote.Op.SPEED_CAP, value = v) } else cap.set(v) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Download speed limit") },
+        title = { Text(if (remote != null) "Download speed limit on ${remote.hostName()}" else "Download speed limit") },
         text = {
             Column {
                 Text("Leaves bandwidth for other apps. Applies at once, also to the file downloading now.", style = MaterialTheme.typography.bodySmall)
                 RateLimiter.CHOICES.forEach { v ->
                     Row(
-                        Modifier.fillMaxWidth().selectable(selected = v == current, role = Role.RadioButton, onClick = { cap.set(v); onDismiss() }),
+                        Modifier.fillMaxWidth().selectable(selected = v == current, role = Role.RadioButton, onClick = { set(v); onDismiss() }),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         RadioButton(selected = v == current, onClick = null)

@@ -537,3 +537,27 @@ What: Session settings from an attached device (spec 22-settings.md, Attached se
 Why: Second step of D-108, approved by the user (2026-12-12, "Yes, build both steps"): attaching exists to run the host's work, so the settings that steer that work must be changeable from the attached device. Moving files on a default change asks questions only the host's screen answers today (D-069, D-071); until the session controller of the parity design exists, a remote change that would move files is refused with the reason rather than done half-way.
 Self-check: none. The values are the host's own settings, already covered by their features' checks; the protocol is covered by `SettingValuesTest` and `SettingsSyncTest`.
 Supersedes: "Settings is for this device only" in the first draft of the Settings design; nothing in the spec.
+
+## D-110 · 2026-12-12
+What: An attached session shows the same screens as this device (Library with Archive, Transfers Active and Completed, History, Saved, Diagnostics with Power, footer), reading a session that is either this device or a host, with a strip above the top bar naming whose data it is. Deliberate exceptions are listed in `18-sessions.md`, Parity: Android permission prompts, pairing, onboarding, the API key and updater stay on each device; opening saved files and notifications stay on the host; private jobs and roles are filtered by the host. View preferences (sort, Completed view, chips, filters) belong to the viewing device, remembered per host.
+Why: User request (2026-12-11): as much parity between local and remote sessions as reasonable, like tmux, unless there is a reason not to; approved with the design doc "TBxDM: remote sessions look like local ones" (2026-12-12, "everything lgtm"). A separate remote screen had already fallen behind (no History, Saved, categories or Completed views).
+Self-check: no self-check: parity is checked at build time by `SessionParityTest`; whether a host can show this view shows in the session strip ("Update TBxDM on <host>").
+Supersedes: the remote session screen with its own Transfers, Library and Diagnostics (D-077, Remote session screen).
+
+## D-111 · 2026-12-12
+What: The attaching device keeps an on-disk mirror of each paired host in Room with the app's own schema. Protocol 3 adds `sub` (stream groups wanted, versions held) and `rows` (full snapshot or per-connection changes, deflated over 16 KiB). Core streams are always sent; library, history and saved only while a screen needs them and once after attaching; changes at most once a second (10 s in battery saver).
+Why: The screens read Room through the view model, so a mirror with the same schema gives every derived view for free and keeps the last state readable offline. Bluetooth tethering is slow and both devices run on battery, so only open screens' data and only changes are sent.
+Self-check: no self-check: a host that sends no rows is named in the session strip; sync failures are logged under "Remote".
+Supersedes: the `library` and `files` requests as the remote Library's source (kept for 0.6 devices).
+
+## D-112 · 2026-12-12
+What: Drift guard for sessions: `SessionParity.kt` declares each navigation destination, public view model operation and Room table as Same, Adapted or This device only (with the reason); `SessionParityTest` fails the build on an unclassified item, an operation marked Same without a protocol operation, or a table marked Same without a stream. CLAUDE.md gets the invariant.
+Why: User request (2026-12-12): features that must co-evolve with the app (Self-check, Settings, sessions) must have drift prevented from the outset; made a global workflow rule (dotfiles W-029).
+Self-check: no self-check: `SessionParityTest` is the check, at build time.
+Supersedes: nothing.
+
+## D-113 · 2026-12-12
+What: Build order: 0.7.0 brings the mirror, protocol 3 and every screen with the actions the protocol already had (start, pause, skip, download again, remove, move, clear completed, add to queue, refresh, speed limit, battery saver, log level); other actions show "Coming to sessions in 0.7.1". 0.7.1 moves the view model's action logic into a headless session controller that the host runs for remote requests, with structured questions, and brings the remaining actions and a host folder browser.
+Why: Read parity alone gives the user History, Saved and Power from the phone; the controller split is the large structural step and is easier to review on its own.
+Self-check: no self-check: a plan, nothing to check on a device.
+Supersedes: nothing.

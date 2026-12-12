@@ -1,5 +1,6 @@
 package app.softfog.tbdm.ui.diag
 
+import app.softfog.tbdm.ui.remote.hostName
 import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -126,6 +127,59 @@ fun SelfCheckScreen(graph: AppGraph, onBackupNow: () -> Unit, onBack: () -> Unit
             }
             if (running) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
             SelfCheckList(results, canFix = { true }, onFix = onFix, modifier = Modifier.weight(1f))
+        }
+    }
+}
+
+/**
+ * The host's self-check on an attached session (D-105, D-110): the same list, run on the host;
+ * only fixes that need no screen apply from here, the rest say to use the host.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun HostSelfCheckScreen(remote: app.softfog.tbdm.remote.RemoteClient, onBack: () -> Unit) {
+    BackHandler(onBack = onBack)
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val snack = remember { SnackbarHostState() }
+    val name = remote.hostName()
+    var results by remember { mutableStateOf<List<CheckResult>>(emptyList()) }
+    var running by remember { mutableStateOf(false) }
+    val say: (String) -> Unit = { scope.launch { snack.showSnackbar(it) } }
+    val run: (String?) -> Unit = { fix ->
+        scope.launch {
+            running = true
+            val r = remote.op(app.softfog.tbdm.remote.Op.SELF_CHECK, text = fix, timeoutMs = 120_000)
+            running = false
+            if (r.ok) results = r.checks.orEmpty()
+            if (!r.ok || fix != null) r.message?.let(say)
+        }
+    }
+    LaunchedEffect(remote) { run(null) }
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Self-check on $name") },
+                navigationIcon = { BackAction(onBack) },
+                actions = {
+                    TextButton(onClick = { copyReport(context, name, results); say("Report copied") }, enabled = results.isNotEmpty()) { Text("Copy report") }
+                },
+            )
+        },
+        snackbarHost = { SnackbarHost(snack) },
+    ) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding)) {
+            Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedButton(onClick = { run(null) }, enabled = !running) { Text("Run again") }
+                Text(summary(results, running), style = MaterialTheme.typography.bodyMedium)
+            }
+            if (running) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
+            SelfCheckList(
+                results,
+                canFix = { it.headless },
+                onFix = { kind -> if (kind.headless) run(kind.name) else say("Fix this on $name") },
+                modifier = Modifier.weight(1f),
+            )
         }
     }
 }

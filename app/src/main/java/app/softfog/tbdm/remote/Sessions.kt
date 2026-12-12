@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.asStateFlow
  * attached host's. This device's own session keeps running either way.
  */
 class Sessions(context: Context, private val store: PeerStore) {
+    private val appContext = context.applicationContext
     val discovery = Discovery(context.applicationContext)
     private val _current = MutableStateFlow<RemoteClient?>(null)
     val current: StateFlow<RemoteClient?> = _current.asStateFlow()
@@ -21,7 +22,7 @@ class Sessions(context: Context, private val store: PeerStore) {
         val now = _current.value
         if (now != null && now.peer.value.id == peer.id) { now.reconnect(); return }
         now?.close()
-        _current.value = RemoteClient(peer, store, discovery).also { it.start() }
+        _current.value = RemoteClient(peer, store, discovery, appContext).also { it.start() }
         _currentId.value = peer.id
     }
 
@@ -43,5 +44,7 @@ class Sessions(context: Context, private val store: PeerStore) {
     fun forget(peer: Peer) {
         if (_current.value?.peer?.value?.id == peer.id) openLocal()
         store.remove(peer.id)
+        // Its mirror goes with it (D-111).
+        if (peer.fp.isNotEmpty()) app.softfog.tbdm.data.LibraryDb.delete(appContext, RemoteClient.mirrorIdFor(peer.fp))
     }
 }

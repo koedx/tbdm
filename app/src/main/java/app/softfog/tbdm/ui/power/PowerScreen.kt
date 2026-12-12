@@ -1,5 +1,6 @@
 package app.softfog.tbdm.ui.power
 
+import app.softfog.tbdm.ui.remote.hostName
 import android.content.ClipData
 import android.content.ClipboardManager
 import androidx.activity.compose.BackHandler
@@ -34,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.softfog.tbdm.R
 import app.softfog.tbdm.TbdmApp
+import kotlinx.coroutines.launch
 import app.softfog.tbdm.download.formatBytes
 import app.softfog.tbdm.download.formatDuration
 import app.softfog.tbdm.power.BatteryReading
@@ -55,6 +57,8 @@ private const val EXPLAIN_OFF = "Battery saver off: live progress again."
  */
 @Composable
 fun SaverAction(say: (String) -> Unit) {
+    val remote = app.softfog.tbdm.ui.remote.LocalRemote.current
+    if (remote != null) { HostSaverAction(remote, say); return }
     val power = (LocalContext.current.applicationContext as TbdmApp).graph.power
     val on by power.saver.collectAsStateWithLifecycle()
     IconAction(
@@ -67,6 +71,71 @@ fun SaverAction(say: (String) -> Unit) {
     )
 }
 
+/** The battery icon on an attached session: the host's battery saver (D-102, D-110). */
+@Composable
+private fun HostSaverAction(remote: app.softfog.tbdm.remote.RemoteClient, say: (String) -> Unit) {
+    val info by remote.info.collectAsStateWithLifecycle()
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val on = info?.saver == true
+    val name = remote.hostName()
+    IconAction(
+        if (on) R.drawable.ic_battery_saver else R.drawable.ic_battery_outline,
+        if (on) "Battery saver is on on $name (tap to turn off)" else "Battery saver is off on $name (tap to turn on)",
+        onClick = {
+            scope.launch {
+                val r = remote.op(app.softfog.tbdm.remote.Op.SAVER, text = if (on) "off" else "on")
+                say(r.message ?: if (r.ok) "Done" else "$name didn't change it")
+            }
+        },
+    )
+}
+
+/**
+ * The host's power records on an attached session (D-102, D-110): its battery saver, and one
+ * summary line per run, newest first. The test switches stay on the host for now (D-113).
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun HostPowerScreen(remote: app.softfog.tbdm.remote.RemoteClient, onBack: () -> Unit) {
+    BackHandler(onBack = onBack)
+    val context = LocalContext.current
+    val info by remote.info.collectAsStateWithLifecycle()
+    val state by remote.state.collectAsStateWithLifecycle()
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val name = remote.hostName()
+    var reload by remember { mutableIntStateOf(0) }
+    var lines by remember { mutableStateOf<List<String>?>(null) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(reload, state == app.softfog.tbdm.remote.ConnState.Connected) {
+        val r = remote.op(app.softfog.tbdm.remote.Op.POWER)
+        if (r.ok) { lines = r.log.orEmpty().lines().filter { it.isNotBlank() }; problem = null } else problem = r.message
+    }
+    Scaffold(topBar = {
+        TopAppBar(title = { Text("Power on $name") }, navigationIcon = { BackAction(onBack) }, actions = { IconAction(R.drawable.ic_refresh, "Read again", onClick = { reload++ }) })
+    }) { padding ->
+        LazyColumn(Modifier.fillMaxSize().padding(padding).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            item {
+                SwitchRow("Battery saver on $name", EXPLAIN_ON, info?.saver == true) { on ->
+                    scope.launch { remote.op(app.softfog.tbdm.remote.Op.SAVER, text = if (on) "on" else "off") }
+                }
+            }
+            item { Text("Now: " + (info?.battery?.let { "$it%" + if (info?.charging == true) ", charging" else "" } ?: "unknown"), style = MaterialTheme.typography.bodyMedium) }
+            item { HorizontalDivider() }
+            item { Text("Runs on $name, newest first", style = MaterialTheme.typography.titleSmall) }
+            item {
+                OutlinedButton(onClick = {
+                    context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("TBxDM power ($name)", lines.orEmpty().joinToString("\n")))
+                }, enabled = !lines.isNullOrEmpty()) { Text("Copy all") }
+            }
+            problem?.let { p -> item { Text(p, color = MaterialTheme.colorScheme.error) } }
+            val l = lines
+            if (l == null) item { Text("Loading…") }
+            else if (l.isEmpty()) item { Text("No runs recorded yet. $name's next download run adds one.") }
+            else items(l) { Text(it, style = MaterialTheme.typography.bodySmall) }
+        }
+    }
+}
+
 /**
  * Diagnostics → Power (spec 20-power.md, D-095): battery saver, the test switches, the battery now
  * and each run's power record, so runs in different modes can be compared.
@@ -74,6 +143,7 @@ fun SaverAction(say: (String) -> Unit) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PowerScreen(onBack: () -> Unit) {
+    app.softfog.tbdm.ui.remote.LocalRemote.current?.let { HostPowerScreen(it, onBack); return }
     BackHandler(onBack = onBack)
     val context = LocalContext.current
     val graph = (context.applicationContext as TbdmApp).graph

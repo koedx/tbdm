@@ -2,7 +2,7 @@
 
 A **session** is one TBxDM's queue, downloads, storage and log, running on that device. Any TBxDM can **host** its session on the local network; another TBxDM **attaches** to it and controls it, like `tmux attach`: the work keeps running on the host, and detaching (or the network dropping) changes nothing there (D-074). Several devices can attach at once. The goal is managing the phone's queue and reading its Diagnostics from the tablet.
 
-Built in 0.6.0: hosting, pairing, the Owner role, the Sessions drawer and the remote Transfers, Library and Diagnostics. Decided but not built yet (D-081, D-084): the Guest and Viewer roles, private jobs (`19-private-jobs.md`), History and Saved of a remote session, an outbox that sends adds made while detached, and pulling one's private blobs over the session.
+Built in 0.6.0: hosting, pairing, the Owner role and the Sessions drawer. Since 0.7.0 an attached session shows the same screens as this device (D-110), fed from a synced copy of the host's data (D-111); 0.7.0 brings every screen and the actions listed under Parity, 0.7.1 the rest (D-113). Decided but not built yet (D-081, D-084): the Guest and Viewer roles, private jobs (`19-private-jobs.md`), an outbox that sends adds made while detached, and pulling one's private blobs over the session.
 
 ## Device identity and pairing (D-075)
 - Each install makes one **device key** on first use: an EC P-256 key in Android Keystore (alias `tbdm_remote_identity`, non-exportable), with a self-signed certificate (CN=TBxDM). The device's id is the SHA-256 fingerprint of that certificate, shown in groups of four hex digits.
@@ -40,18 +40,47 @@ Built in 0.6.0: hosting, pairing, the Owner role, the Sessions drawer and the re
 - Row ⋮: **Edit** (nickname, note, address and port), **Forget** (asks first).
 - Bottom: **Add session** and **Remote access** (shows "Hosting · 2 attached" or "Not hosting").
 
-## Remote session screen (D-077)
-- Top bar: ☰, the host's name and "Owner · <ip>", Refresh (reconnect), ⋮ (Speed limit, Disconnect, Settings: the host's session settings, `22-settings.md`, D-109). Under it, a strip in the tertiary container colour: "On <host> · Connected · 2 attached", or "Connecting…", "Waiting for <host> to accept, code 123 456", "Reconnecting… (last seen 10:42)", or the error, so it is always clear whose queue is shown.
-- A navigation bar with **Transfers**, **Library** and **Diagnostics** (the host's).
-- **Transfers:** the host's run strip (file i/N, %, speed, time left, Start or Pause) and its jobs in Active and Completed tabs, as in the local view (state, size, progress, position). Tap a job for Move to top, Move to bottom, Move to position…, Skip or Download again, and Remove (asks first when the file is partly downloaded). Completed has Clear completed (asks first).
-- **Library:** the host's active account's torrents from its cache, newest first, with a filter (ranked fuzzy match on torrent names) and Refresh (the host refreshes from TorBox). Tap a torrent to list its files with checkboxes; **Add N to queue** appends the selected files that aren't queued yet, in tree order.
-- **Diagnostics:** the host's log (newest 100,000 characters), with level chips (the host's log level), a text filter, Refresh and Copy.
-- Detached or offline, the screen keeps showing the last state, labelled with when it was received, and actions say "Not connected".
+## Remote session: the same screens (D-110)
+An attached session shows the very screens of this device: Library (TorBox and Archive tabs), Transfers (Active and Completed), History, Saved, Diagnostics with Power, the footer and its HUD. They read a **session**, either this device or an attached host, and don't know which; like tmux, the panes are the same and only the server differs.
+- Above the top bar, a strip in the tertiary container colour says whose data is shown: "On <host> · Connected · 2 attached · 84%", or "Connecting…", "Waiting for <host> to accept, code 123 456", "Reconnecting… (as of 10:42)", "Update TBxDM on <host> for this view", or the error. Tap it for Speed limit, Reconnect and Disconnect.
+- Detached or offline, the screens keep showing the last synced state from the mirror (below), labelled "as of <time>" in the strip; actions say "Not connected to <host>".
+- **View preferences** (sort, Completed view, chips, filters, expanded rows) belong to the **viewing** device and are remembered per host, so two devices looking at the phone don't reshuffle each other's view. Times are shown in the viewing device's time zone.
+- Every action goes to the host, which runs it with its own code and storage; the screen updates when the host's change comes back, never by editing the copy.
+
+### Parity
+Each screen, action and synced table has one entry in the parity registry (`SessionParity.kt`, D-112): **Same**, **Adapted** (how) or **This device only** (why). Summary:
+
+| Area | Attached session | Why |
+|---|---|---|
+| Transfers: rows, glyphs, queue numbers, Completed sort, folders and categories, selection, swipes, drag | Same | |
+| Start, Pause, Skip, Download again, Remove, Move to top/bottom/position, Clear completed, speed limit, battery saver | Same, run on the host (preflight there) | Host's run and battery |
+| Library: tree, filter, sort, categories, Archive tab, Refresh, add files to the queue | Same, host's cache; Refresh asks the host | |
+| History, Saved, Diagnostics, Power | Same, the host's | They describe the host's storage and downloads |
+| Destinations, sorting folders, Move to…, add/remove/restore torrents, Saved actions, auto-sorting switch | 0.7.1 (shown, says "Coming to sessions in 0.7.1") | Need the session controller |
+| Choosing a folder | 0.7.1: a browser of the host's storage roots and folders | The system picker sees only this device |
+| Diagnostics → Self-check | The host's checks; fixes that need no screen apply from here | Others need the host's own settings pages |
+| Settings | The host's session settings, then this device's own (`22-settings.md`, D-109) | Device settings (accounts, notifications, remote access, updates) are each device's own |
+| Android permission prompts (All files access, SD card grant, battery exemption), pairing approval, onboarding, API key, updater | This device only: "Do this on <host>" | Need the host's own system dialogs, or are secrets |
+| Interrupted-download and restore banners, reconcile and saved scans | This device only; the host runs them and its results arrive in the synced tables | They inspect storage |
+| Opening or sharing a saved file, download notifications | This device only | The file is on the host; the host notifies |
+| Private jobs, Guest and Viewer (later) | Filtered by the host before sending | Privacy and roles |
+
+## Sync (D-111)
+- The attaching device keeps a **mirror** of each paired host: a Room database with the app's own schema, `library-remote-<first 16 hex of the fingerprint>.db`, in app-private storage. Forget deletes it. The screens read the mirror exactly as they read this device's database.
+- Protocol 3 adds two frames. `sub` (attaching device): the stream groups wanted now and, per stream, the version it holds. `rows` (host): stream, version, either a full snapshot or the rows changed and removed since the last `rows` on this connection; a body over 16 KiB travels deflated and base64-encoded (`z`).
+- Streams, by group: **core** (queue, meta: refresh time and auto-sorting), **library** (torrents, files, torrent records, categories, destination rules), **history** (journal), **saved** (endpoints, saved files, watched). Core is always sent while attached; the others while a screen that shows them is open (Library, Transfers' Completed and Saved need library; History needs history; Saved and Completed need saved), and once after attaching.
+- A version is a hash of the stream's rows. On attach, a stream whose version matches the mirror's is not sent; otherwise it comes whole, then as changes. A change is sent at most once a second (every 10 s in battery saver, `20-power.md`), always the latest.
+- A `.torrent` file's bytes stay on the host (the Archive shows "file kept on <host>").
+- The run (`run`) and host details (`info`) frames stay as in protocol 1; `run` adds the wait text. A host on protocol 2 sends no `rows`: the strip says "Update TBxDM on <host> for this view".
+
+## Drift guard (D-112)
+Remote sessions must keep pace with the app. Shared composables and the shared view model make most changes reach them by construction. Everything else is declared: `SessionParityTest` fails the build when a navigation destination, a public view model operation or a Room table has no entry in `SessionParity.kt`, when an operation marked Same has no protocol operation, or when a table marked Same has no sync stream. CLAUDE.md states the invariant.
 
 ## Storage
+- Each host's mirror: `library-remote-<16 hex>.db` (above). Deleted when the host is forgotten.
 - Paired devices and remembered hosts: `files/remote/peers.json` in app-private storage (fingerprints, names, nicknames, notes, address, port, last seen in UTC). Never backed up (the app has no backup).
 - Hosting settings (on, port, device name): shared preferences `remote`.
 - Settings (D-109): request `setting` (registry id in `setting`, the value in `text`) changes one session setting on the host, checked against its registry and the values its own screen offers; the reply says what was set or why not.
 - Power (D-102): requests `power` (the host's power records, one summary line each, newest first) and `saver` (`on`/`off`). The remote top bar carries the host's battery saver icon; the remote Diagnostics view has a **Power** button that lists the records with Copy all. Its log-detail chips say they set what the host records from now on; Filter searches the lines already there.
-- Self-check (D-105): request `selfCheck` returns the host's check results in the reply's `checks`; with a fix's name in `text` it applies that fix first, for fixes that need no screen only (`21-self-check.md`). The remote Diagnostics view has a **Self-check** button.
+- Self-check (D-105): request `selfCheck` returns the host's check results in the reply's `checks`; with a fix's name in `text` it applies that fix first, for fixes that need no screen only (`21-self-check.md`). On an attached session, Diagnostics → **Self-check** shows them (D-110).
 - Host battery (D-103): while hosting, the host follows Android's battery broadcast and sends its battery % and charging state in `info` when the whole percent or charging changes. The remote strip reads "On phone · Connected · battery 72%, charging · 1 attached".

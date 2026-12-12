@@ -8,6 +8,7 @@ starts with its highlights; changes land in Unreleased with the commit that make
 ## [Unreleased]
 
 ### Highlights
+- Sessions look like this device: open the phone from ☰ and you get the same Library, Transfers (Active and Completed, with sort, folders and categories), History, Saved, Diagnostics and Power screens, showing the phone's data. A strip at the top says whose data it is; tap it for the speed limit, Reconnect or Disconnect. The phone's data is kept on the tablet too, so it stays readable while the connection is down. Update both devices. Changing destinations, sorting folders, adding or removing torrents and Saved actions from a session come in 0.7.1
 - Sessions: ⋮ → Settings in an attached session changes the phone's speed limit, retries, sorting, battery saver, log detail and (when nothing would move) its download location from the tablet. Rows that need the phone itself say so
 - Settings: ⋮ → Settings on every main view gathers speed limit, retries, sorting, battery saver, download location, storage access, notifications, remote access, Diagnostics and About on one page. Library's ⋮ is down to Speed limit and Settings
 - Settings → TorBox accounts: test your API key, or replace it with a new one for the same account; the cache and queue stay. The "key rejected" banner opens Settings

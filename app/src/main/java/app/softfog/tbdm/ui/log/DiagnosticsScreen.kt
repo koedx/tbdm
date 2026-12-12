@@ -1,5 +1,6 @@
 package app.softfog.tbdm.ui.log
 
+import app.softfog.tbdm.ui.remote.hostName
 import app.softfog.tbdm.ui.common.BackAction
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -42,6 +43,8 @@ import app.softfog.tbdm.log.LogLevel
 import app.softfog.tbdm.ui.LocalTime
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.launch
 import java.time.Instant
 
 /**
@@ -55,7 +58,10 @@ fun DiagnosticsScreen(graph: app.softfog.tbdm.AppGraph, onBackupNow: () -> Unit,
     // Diagnostics → Self-check (D-105): finds and fixes common problems.
     var showSelfCheck by remember { mutableStateOf(false) }
     if (showSelfCheck) {
-        app.softfog.tbdm.ui.diag.SelfCheckScreen(graph, onBackupNow, onBack = { showSelfCheck = false })
+        // On an attached session, the host's self-check (D-110).
+        val host = app.softfog.tbdm.ui.remote.LocalRemote.current
+        if (host != null) app.softfog.tbdm.ui.diag.HostSelfCheckScreen(host, onBack = { showSelfCheck = false })
+        else app.softfog.tbdm.ui.diag.SelfCheckScreen(graph, onBackupNow, onBack = { showSelfCheck = false })
         return
     }
     // Diagnostics → Power (D-095): battery saver, test switches and per-run power records.
@@ -66,11 +72,25 @@ fun DiagnosticsScreen(graph: app.softfog.tbdm.AppGraph, onBackupNow: () -> Unit,
     }
     BackHandler(onBack = onBack)
     val context = LocalContext.current
-    var level by remember { mutableStateOf(AppLog.level) }
+    // An attached session shows the host's log and sets the host's detail (D-110).
+    val remote = app.softfog.tbdm.ui.remote.LocalRemote.current
+    val hostInfo = remote?.info?.collectAsStateWithLifecycle()?.value
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var localLevel by remember { mutableStateOf(AppLog.level) }
+    val level = if (remote != null) LogLevel.of(hostInfo?.logLevel) else localLevel
     var filter by remember { mutableStateOf("") }
     var all by remember { mutableStateOf<List<String>>(emptyList()) }
     var reload by remember { mutableIntStateOf(0) }
-    LaunchedEffect(reload) { all = withContext(Dispatchers.IO) { AppLog.lines() } }
+    var problem by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(reload, remote) {
+        if (remote == null) { all = withContext(Dispatchers.IO) { AppLog.lines() }; return@LaunchedEffect }
+        val r = remote.op(app.softfog.tbdm.remote.Op.LOG, timeoutMs = 90_000)
+        if (r.ok) { all = r.log.orEmpty().lines(); problem = null } else problem = r.message ?: "Couldn't read the log"
+    }
+    val setLevel: (LogLevel) -> Unit = { l ->
+        if (remote != null) scope.launch { remote.op(app.softfog.tbdm.remote.Op.LOG_LEVEL, text = l.name); reload++ }
+        else { localLevel = l; AppLog.level = l; reload++ }
+    }
     val shown = remember(all, filter) {
         val f = filter.trim()
         // A line is one entry; stack trace lines (indented) stay with the line above when it matches.
@@ -87,7 +107,7 @@ fun DiagnosticsScreen(graph: app.softfog.tbdm.AppGraph, onBackupNow: () -> Unit,
 
     Scaffold(topBar = {
         TopAppBar(
-            title = { Text("Diagnostics") },
+            title = { Text(remote?.let { "Diagnostics on ${it.hostName()}" } ?: "Diagnostics") },
             navigationIcon = { BackAction(onBack) },
             actions = {
                 TextButton(onClick = { showSelfCheck = true }) { Text("Self-check") }
@@ -99,7 +119,7 @@ fun DiagnosticsScreen(graph: app.softfog.tbdm.AppGraph, onBackupNow: () -> Unit,
             Text("Log detail (applies at once, kept across restarts)", style = MaterialTheme.typography.labelMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 LogLevel.entries.forEach { l ->
-                    FilterChip(selected = level == l, onClick = { level = l; AppLog.level = l; reload++ }, label = { Text(l.label) })
+                    FilterChip(selected = level == l, onClick = { setLevel(l) }, label = { Text(l.label) })
                 }
             }
             OutlinedTextField(value = filter, onValueChange = { filter = it }, label = { Text("Filter") }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -107,9 +127,15 @@ fun DiagnosticsScreen(graph: app.softfog.tbdm.AppGraph, onBackupNow: () -> Unit,
                 OutlinedButton(onClick = { reload++ }) { Text("Refresh") }
                 OutlinedButton(onClick = { copy(context, shown) }) { Text("Copy") }
                 OutlinedButton(onClick = { share(context, shown) }) { Text("Share") }
-                OutlinedButton(onClick = { AppLog.clear(); reload++ }) { Text("Clear") }
+                // Clearing the host's log stays on the host (D-113).
+                if (remote == null) OutlinedButton(onClick = { AppLog.clear(); reload++ }) { Text("Clear") }
             }
-            Text("${shown.size} of ${all.size} lines · ${formatBytes(AppLog.sizeBytes())} on disk (kept to about 1 MiB)", style = MaterialTheme.typography.bodySmall)
+            problem?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            Text(
+                if (remote != null) "${shown.size} of ${all.size} lines (newest 100,000 characters)"
+                else "${shown.size} of ${all.size} lines · ${formatBytes(AppLog.sizeBytes())} on disk (kept to about 1 MiB)",
+                style = MaterialTheme.typography.bodySmall,
+            )
             LazyColumn(state = listState, modifier = Modifier.weight(1f)) {
                 items(shown) { line ->
                     Text(display(line), fontFamily = FontFamily.Monospace, fontSize = 11.sp, lineHeight = 14.sp)

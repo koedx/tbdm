@@ -40,6 +40,10 @@ class LibraryRepository(
     private val db = LibraryDb.open(context, profile.id)
     private val dao = db.dao()
 
+    /** Whole-table access for session sync (D-111): the host reads it, a mirror is written through it. */
+    val mirror: MirrorDao get() = db.mirror()
+    val database: LibraryDb get() = db
+
     /** The profile this cache belongs to. */
     val profileId: String get() = profile.id
 

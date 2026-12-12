@@ -123,10 +123,8 @@ fun RemoteSettingsScreen(
 
     Scaffold(
         topBar = {
-            Column {
-                TopAppBar(title = { Text("Settings") }, navigationIcon = { BackAction(onBack) })
-                SessionStrip(host, state, info?.attached?.size ?: 0, receivedAt, info?.battery, info?.charging == true)
-            }
+            // The session strip is above every screen of an attached session (D-110).
+            TopAppBar(title = { Text("Settings") }, navigationIcon = { BackAction(onBack) })
         },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->

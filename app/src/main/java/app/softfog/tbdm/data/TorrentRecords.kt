@@ -15,6 +15,7 @@ import java.util.Base64
  * is the Archive (a tombstone, in database terms). Added in schema 7.
  */
 @Entity(tableName = "torrent_record")
+@kotlinx.serialization.Serializable
 data class TorrentRecordEntity(
     @PrimaryKey val torrentKey: String,
     /** Lowercase hex info hash; null when TorBox gave none. */
@@ -29,7 +30,7 @@ data class TorrentRecordEntity(
     /** The magnet it was added with, or one TorBox exported; null when only the hash is known. */
     val magnet: String? = null,
     /** The `.torrent` file it was added with, if any (usually under 100 KB). */
-    val torrentFile: ByteArray? = null,
+    @kotlinx.serialization.Transient val torrentFile: ByteArray? = null,
     val torrentFileName: String? = null,
     /** TorBox's id for it the last time it was in the library. Changes on every re-add. */
     val torboxId: Long? = null,
