@@ -46,5 +46,5 @@ TBxDM is the Android successor to tbx (fish function + Python Textual TUI). It b
 - Next, in this order (version numbers are given when built): destination rules, picker, info panel fields, moving files; the Library | Queue dashboard, command bar, long press, swipe, drag, speed cap; add and delete torrents, accounts in Settings; then polish. The in-app updater (`12-updates.md`) comes first, as 0.4.3.
 - v0.6.0: sessions (D-074..D-077): host this session, pair and attach from another TBxDM, Sessions drawer, remote Transfers, Library and Diagnostics. Built before the multi-account work at the user's request.
 - v0.7.0: an attached session shows the same screens as this device, from a synced mirror (D-110..D-113); v0.7.1 brings the remaining actions.
-- v0.7.2: ☰ opens by an edge swipe and holds Storage, TorBox account, Diagnostics, Updates and Settings; Settings → Gestures (D-115).
+- v0.7.2: ☰ opens by an edge swipe and holds Storage, TorBox account, Diagnostics, Updates and Settings; Settings → Gestures (D-115); update the host from an attached device (D-116).
 - Next, in this order (D-084): one queue for all accounts with the account switcher and markers (`03-accounts-onboarding.md`); then Guest and Viewer roles with private jobs (`19-private-jobs.md`); then polish (outbox for adds made while detached, pulling private blobs over the session).
