@@ -32,8 +32,60 @@ data class Profile(
     val keyCiphertext: String,
     /** UTC time of the last successful `user/me`, or null if the key was saved unchecked. */
     val checkedAt: String? = null,
+    /** The account marker's letter (D-080), or null for the first letter of the email. */
+    val markerLetter: String? = null,
+    /** The marker's colour, an index into [AccountMarkers.PALETTE] (D-080); null until assigned. */
+    val markerColor: Int? = null,
+    /**
+     * Order of adding, never reused (D-118): 0 for the first profile. Keeps History entries of
+     * different profiles apart when the accounts are read together ([AccountMarkers.journalId]).
+     */
+    val ordinal: Int = 0,
 ) {
     val label: String get() = email ?: "Unchecked key (…$last4)"
+
+    /** The marker's letter: the chosen one, else the email's first letter, else "?". */
+    val letter: String get() = markerLetter?.takeIf { it.isNotBlank() }?.take(1)?.uppercase()
+        ?: email?.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "?"
+
+    /** The marker's colour index, defaulting by the order of adding. */
+    val color: Int get() = markerColor ?: (ordinal % AccountMarkers.PALETTE_SIZE)
+}
+
+/**
+ * What screens show of a profile (D-080): its label, marker and plan; never its key. A host
+ * sends these for its accounts in `info` (D-118).
+ */
+@Serializable
+data class AccountTag(val id: String, val label: String, val letter: String, val color: Int, val plan: Int? = null)
+
+fun Profile.tag() = AccountTag(id, label, letter, color, plan)
+
+/** Account markers (D-080): a letter in a filled circle, in one of a fixed set of colours. */
+object AccountMarkers {
+    const val PALETTE_SIZE = 8
+
+    /** The colours, as ARGB: distinct from each other in light and dark themes, white text readable on each. */
+    val PALETTE: List<Long> = listOf(
+        0xFF1E6FD9, // blue
+        0xFFC2410C, // orange
+        0xFF15803D, // green
+        0xFF9333EA, // purple
+        0xFFBE123C, // rose
+        0xFF0F766E, // teal
+        0xFF854D0E, // brown
+        0xFF475569, // slate
+    )
+
+    /** A journal id as seen with every account together: the profile's ordinal in the high bits, so ids never collide. */
+    fun journalId(ordinal: Int, id: Long): Long = if (ordinal <= 0) id else (ordinal.toLong() shl 40) or id
+
+    /** The stored id of a journal entry read through [journalId]. */
+    fun storedJournalId(id: Long): Long = id and ((1L shl 40) - 1)
+
+    /** The first colour no other profile uses, else by order. */
+    fun nextColor(taken: Collection<Int>, ordinal: Int): Int =
+        (0 until PALETTE_SIZE).firstOrNull { it !in taken } ?: (ordinal % PALETTE_SIZE)
 }
 
 /** One DataStore file per process, as DataStore requires. */
@@ -70,8 +122,10 @@ class ProfileStore(context: Context, private val cipher: KeyCipher = KeyCipher()
         store.edit { prefs ->
             val all = decode(prefs[PROFILES]).toMutableList()
             val existing = accountId?.let { id -> all.indexOfFirst { it.accountId == id } } ?: -1
+            val old = all.getOrNull(existing)
+            val ordinal = old?.ordinal ?: nextOrdinal(prefs, all)
             val profile = Profile(
-                id = if (existing >= 0) all[existing].id else UUID.randomUUID().toString(),
+                id = old?.id ?: UUID.randomUUID().toString(),
                 accountId = accountId,
                 email = email,
                 plan = plan,
@@ -79,9 +133,13 @@ class ProfileStore(context: Context, private val cipher: KeyCipher = KeyCipher()
                 keyIv = b64(sealed.iv),
                 keyCiphertext = b64(sealed.ciphertext),
                 checkedAt = if (checked) Instant.now().toString() else null,
+                markerLetter = old?.markerLetter,
+                markerColor = old?.markerColor ?: AccountMarkers.nextColor(all.map { it.color }, ordinal),
+                ordinal = ordinal,
             )
             if (existing >= 0) all[existing] = profile else all += profile
             prefs[PROFILES] = encode(all)
+            prefs[NEXT_ORDINAL] = (maxOf(ordinal + 1, (prefs[NEXT_ORDINAL] ?: "0").toIntOrNull() ?: 0)).toString()
             prefs[ACTIVE] = profile.id
             saved = profile
         }
@@ -119,14 +177,36 @@ class ProfileStore(context: Context, private val cipher: KeyCipher = KeyCipher()
         }
     }
 
+    /** Settings → TorBox accounts → the marker (D-080): [letter] null for the email's first letter. */
+    suspend fun setMarker(profileId: String, letter: String?, color: Int) {
+        store.edit { prefs ->
+            prefs[PROFILES] = encode(decode(prefs[PROFILES]).map {
+                if (it.id == profileId) it.copy(markerLetter = letter?.trim()?.take(1)?.uppercase()?.takeIf { l -> l.isNotEmpty() }, markerColor = color.coerceIn(0, AccountMarkers.PALETTE_SIZE - 1)) else it
+            })
+        }
+    }
+
+    /** Ordinals are never reused, so a removed profile's History ids can't come back under another (D-118). */
+    private fun nextOrdinal(prefs: Preferences, all: List<Profile>): Int =
+        maxOf((prefs[NEXT_ORDINAL] ?: "0").toIntOrNull() ?: 0, (all.maxOfOrNull { it.ordinal } ?: -1) + 1)
+
     suspend fun setActive(profileId: String) {
         store.edit { it[ACTIVE] = profileId }
     }
 
+    /**
+     * Forgets a profile and its key (D-118). Another profile becomes active when it was the active
+     * one; with none left, first-run onboarding shows again. The caller deletes its database.
+     */
     suspend fun remove(profileId: String) {
         store.edit { prefs ->
-            prefs[PROFILES] = encode(decode(prefs[PROFILES]).filterNot { it.id == profileId })
-            if (prefs[ACTIVE] == profileId) prefs.remove(ACTIVE)
+            val left = decode(prefs[PROFILES]).filterNot { it.id == profileId }
+            prefs[PROFILES] = encode(left)
+            if (prefs[ACTIVE] == profileId) {
+                val next = left.firstOrNull()
+                if (next != null) prefs[ACTIVE] = next.id else prefs.remove(ACTIVE)
+            }
+            if (left.isEmpty()) prefs.remove(ONBOARDED)
         }
     }
 
@@ -154,6 +234,7 @@ class ProfileStore(context: Context, private val cipher: KeyCipher = KeyCipher()
         private val ACTIVE = stringPreferencesKey("active_profile")
         private val DESTINATION = stringPreferencesKey("destination")
         private val ONBOARDED = stringPreferencesKey("onboarded")
+        private val NEXT_ORDINAL = stringPreferencesKey("next_profile_ordinal")
         private val LIST = ListSerializer(Profile.serializer())
         private val JSON = Json { ignoreUnknownKeys = true }
     }

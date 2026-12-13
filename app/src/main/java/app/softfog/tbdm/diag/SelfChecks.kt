@@ -343,6 +343,16 @@ class SelfChecks(private val context: Context, private val graph: AppGraph) {
             val names = repo.torrentNames()
             val gone = q.filter { it.job.pending && it.torrentId !in names }.map { it.torrentId }.distinct().size
             if (gone > 0) { lines += "check: $gone torrent(s) with waiting jobs aren't in the cached library: refresh, then remove them if TorBox no longer has them"; worst = CheckStatus.Warn }
+            // Several accounts (D-118): one queue, and each job finds its account by torrent id.
+            val accounts = repo.members.first()
+            if (accounts.size > 1) {
+                val per = q.groupingBy { it.account }.eachCount()
+                lines += "Jobs per account: " + accounts.joinToString(", ") { "${it.owner.label} ${per[it.owner.id] ?: 0}" }
+                val seen = HashMap<Long, Int>()
+                accounts.forEach { m -> m.torrentNames().keys.forEach { id -> seen[id] = (seen[id] ?: 0) + 1 } }
+                val shared = seen.count { it.value > 1 }
+                if (shared > 0) { lines += "check: $shared torrent id(s) are in more than one account's library; their jobs download with the account shown in Library. Please report this (D-118)"; worst = CheckStatus.Warn }
+            }
             return Outcome(worst, lines.joinToString("\n"))
         }
 

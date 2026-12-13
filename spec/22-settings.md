@@ -15,7 +15,7 @@ Kept equal to `SettingsRegistry` (`ui/settings/SettingsRegistry.kt`) by `Setting
 
 | Id | Section | Scope | Title | Stored in | Remote |
 |---|---|---|---|---|---|
-| `accounts` | TorBox account | Device | TorBox accounts | DataStore `profiles`, `active_profile` | no |
+| `accounts` | TorBox account | Device | TorBox accounts | DataStore `profiles`, `active_profile`, `next_profile_ordinal` | no |
 | `speedLimit` | Downloads | Session | Speed limit | prefs `downloads/speedCap` | yes |
 | `retries` | Downloads | Session | Retries | prefs `downloads/retries`, `retryMaxWait`, `lazyRounds` | yes |
 | `autoSort` | Downloads | Session | Sort into Shows, Movies, Audiobooks | library meta `auto_sort` | yes |

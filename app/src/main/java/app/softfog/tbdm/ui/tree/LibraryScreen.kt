@@ -9,6 +9,7 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.ui.res.painterResource
 import app.softfog.tbdm.R
+import androidx.compose.ui.draw.clip
 import app.softfog.tbdm.ui.common.IconAction
 import app.softfog.tbdm.ui.common.ToggleChip
 import app.softfog.tbdm.ui.common.SectionHeaderRow
@@ -82,6 +83,7 @@ fun LibraryScreen(
     onOpenAbout: () -> Unit,
     onOpenLog: () -> Unit,
     onNavigate: (Dest) -> Unit,
+    onManageAccounts: () -> Unit = {},
 ) {
     val rows by vm.rows.collectAsStateWithLifecycle()
     val torrents by vm.torrents.collectAsStateWithLifecycle()
@@ -137,12 +139,7 @@ fun LibraryScreen(
             Column {
                 TopAppBar(
                     navigationIcon = { app.softfog.tbdm.ui.remote.DrawerButton() },
-                    title = {
-                        Column {
-                            Text("TBxDM")
-                            Text(profile.label, style = MaterialTheme.typography.labelMedium)
-                        }
-                    },
+                    title = { AccountSwitcher(vm, profile, onManageAccounts) },
                     // Standard order (spec 14-ui-conventions.md): battery saver, sort, refresh, then the overflow menu last, at the top right.
                     actions = {
                         // Battery saver (D-096): first, so its state is always in view.
@@ -680,3 +677,50 @@ private fun infoLine(node: Node, torboxAdded: Long?): String = when (node) {
 
 
 private fun formatDate(epochMillis: Long): String = LocalTime.date(epochMillis)
+
+/**
+ * The account switcher (D-080): the account under the title, right of ☰. A tap opens a menu of
+ * the accounts, each with its marker and plan and a check on the one shown, then Manage accounts.
+ * Switching changes the Library and the account adding and removing torrents use; Transfers,
+ * History and Saved keep showing every account, and a download goes on.
+ */
+@Composable
+private fun AccountSwitcher(vm: LibraryViewModel, profile: Profile, onManage: () -> Unit) {
+    val accounts by vm.accounts.collectAsStateWithLifecycle()
+    val shown by vm.shownAccount.collectAsStateWithLifecycle()
+    val current = accounts.firstOrNull { it.id == shown }
+    var open by remember { mutableStateOf(false) }
+    Box {
+        Column(
+            Modifier.clip(MaterialTheme.shapes.small).clickable(onClickLabel = "Switch account") { open = true }.padding(end = 8.dp),
+        ) {
+            Text("TBxDM")
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (accounts.size > 1 && current != null) app.softfog.tbdm.ui.common.AccountMarker(current, size = 16.dp)
+                Text(current?.label ?: profile.label, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                Icon(painterResource(R.drawable.ic_arrow_down), contentDescription = null, modifier = Modifier.size(14.dp))
+            }
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            accounts.forEach { a ->
+                DropdownMenuItem(
+                    leadingIcon = { app.softfog.tbdm.ui.common.AccountMarker(a, size = 24.dp) },
+                    text = {
+                        Column {
+                            Text(a.label, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                            a.plan?.let { Text(app.softfog.tbdm.ui.settings.planName(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        }
+                    },
+                    trailingIcon = { if (a.id == shown) Text("✓", color = MaterialTheme.colorScheme.primary) },
+                    onClick = { open = false; vm.switchAccount(a.id) },
+                )
+            }
+            if (accounts.isNotEmpty()) androidx.compose.material3.HorizontalDivider()
+            if (vm.remote == null) {
+                DropdownMenuItem(text = { Text("Manage accounts") }, onClick = { open = false; onManage() })
+            } else {
+                DropdownMenuItem(text = { Text("Accounts are added on the host itself") }, enabled = false, onClick = {})
+            }
+        }
+    }
+}

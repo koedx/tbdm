@@ -90,6 +90,10 @@ data class HostInfo(
     val storages: List<StorageChoice>? = null,
     /** The host's updater (D-116); null from hosts before 0.7.2, which can't be updated from here. */
     val update: HostUpdate? = null,
+    /** The host's TorBox accounts, without keys (D-118); null from hosts before 0.7.4. */
+    val accounts: List<app.softfog.tbdm.data.AccountTag>? = null,
+    /** The profile id of the account the host's Library shows (D-118). */
+    val activeAccount: String? = null,
 )
 
 @Serializable
@@ -331,6 +335,8 @@ object Op {
     const val DIRS = "dirs"
     /** The host's in-app updater (D-116): text [HostUpdate.CHECK], [HostUpdate.INSTALL] + tag, or [HostUpdate.CANCEL]. */
     const val UPDATE = "update"
+    /** Switches the account the host's Library shows (D-118): text = one of [HostInfo.accounts]' ids. */
+    const val ACCOUNT = "account"
 }
 
 object Wire {

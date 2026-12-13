@@ -4,8 +4,8 @@ import app.softfog.tbdm.api.TorBoxException
 import app.softfog.tbdm.data.ArchiveFileDoc
 import app.softfog.tbdm.data.JobState
 import app.softfog.tbdm.data.LibraryRepository
-import app.softfog.tbdm.data.LibraryRepository.AddOutcome
-import app.softfog.tbdm.data.LibraryRepository.AddSource
+import app.softfog.tbdm.data.AccountLibrary.AddOutcome
+import app.softfog.tbdm.data.AccountLibrary.AddSource
 import app.softfog.tbdm.data.QueueItemEntity
 import app.softfog.tbdm.data.TorrentEntity
 import app.softfog.tbdm.data.TorrentInput

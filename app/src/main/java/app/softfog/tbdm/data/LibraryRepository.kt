@@ -1,515 +1,402 @@
 package app.softfog.tbdm.data
 
 import android.content.Context
-import app.softfog.tbdm.api.TorBoxApi
-import app.softfog.tbdm.api.TorrentDto
-import app.softfog.tbdm.api.parseTorBoxTime
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import app.softfog.tbdm.storage.Volumes
 import okhttp3.OkHttpClient
-import java.time.Instant
-import java.time.temporal.ChronoUnit
 
-/** What a refresh changed, for the footer ("+3 new, 1 removed", D-092). */
-data class RefreshResult(val total: Int, val added: Int, val removed: Int) {
-    /** A short note when torrents came or went; null when nothing changed. */
-    val change: String? get() = if (added == 0 && removed == 0) null else listOfNotNull(
-        added.takeIf { it > 0 }?.let { "+$it new" },
-        removed.takeIf { it > 0 }?.let { "$it removed" },
-    ).joinToString(", ")
-
-    val summary: String get() = when {
-        added == 0 && removed == 0 -> "Library up to date ($total torrents)"
-        else -> listOfNotNull(
-            added.takeIf { it > 0 }?.let { "$it new torrent" + if (it == 1) "" else "s" },
-            removed.takeIf { it > 0 }?.let { "$it removed" },
-        ).joinToString(", ")
-    }
-}
-
-/** The cached library of one profile, and its refresh from TorBox (spec 04-library-cache.md). */
+/**
+ * Every TorBox account read together (D-080, D-118, spec 03-accounts-onboarding.md).
+ *
+ * Each profile keeps its own database ([AccountLibrary]). This reads them as one:
+ * - The Library (torrents, files, refresh, adding and removing torrents, the Archive, view
+ *   preferences) is the browsing profile's, [profile].
+ * - The queue is one list for every account: its positions count across all of them, so the run
+ *   and Transfers see one order. Each job carries its profile in [QueueItemEntity.account].
+ * - History, Saved, Watched, sorting folders and destination rules show every account.
+ * - Writes go to the profile that owns the torrent. Torrent ids are taken to be unique across
+ *   accounts (TorBox's own ids, UNVERIFIED); the browsing profile wins if two ever matched.
+ *
+ * A session's mirror ([single]) is one database holding the host's accounts together, already
+ * marked by the host; its Library shows the host's browsing profile ([LibraryDao.META_ACTIVE_ACCOUNT]).
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
 class LibraryRepository(
     private val context: Context,
     private val profile: Profile,
     private val profiles: ProfileStore,
     private val http: OkHttpClient,
+    /** A session's mirror: one database, nothing else to read with it. */
+    private val single: Boolean = false,
 ) {
-    private val db = LibraryDb.open(context, profile.id)
-    private val dao = db.dao()
+    private val active = AccountLibrary(context, profile, profiles, http)
+    private val opened = HashMap<String, AccountLibrary>().apply { put(profile.id, active) }
 
-    /** Whole-table access for session sync (D-111): the host reads it, a mirror is written through it. */
-    val mirror: MirrorDao get() = db.mirror()
-    val database: LibraryDb get() = db
+    @Synchronized
+    private fun member(p: Profile): AccountLibrary = opened.getOrPut(p.id) { AccountLibrary(context, p, profiles, http) }
 
-    /** The profile this cache belongs to. */
+    /** Each account's library, the browsing one first. */
+    val members: Flow<List<AccountLibrary>> =
+        if (single) flowOf(listOf(active))
+        else profiles.profiles.map { list -> listOf(active) + list.filter { it.id != profile.id }.map(::member) }
+            .distinctUntilChanged { a, b -> a.map { it.owner.id } == b.map { it.owner.id } }
+
+    private suspend fun all(): List<AccountLibrary> = members.first()
+
+    private fun <T> merged(read: (AccountLibrary) -> Flow<List<T>>): Flow<List<T>> =
+        members.flatMapLatest { ms -> ms.map(read).reduce { a, b -> combine(a, b) { x, y -> x + y } } }
+
+    private fun QueueItemEntity.of(m: AccountLibrary) = if (account == null) copy(account = m.owner.id) else this
+    private fun TorrentEntity.of(m: AccountLibrary) = if (account == null) copy(account = m.owner.id) else this
+    private fun JournalEntity.of(m: AccountLibrary) =
+        copy(id = AccountMarkers.journalId(m.owner.ordinal, id), account = account ?: m.owner.id)
+
+    /** The account that owns a torrent: the browsing one if it knows it, else the first that does. */
+    private suspend fun ownerOf(torrentId: Long): AccountLibrary {
+        val ms = all()
+        if (ms.size == 1) return ms[0]
+        return ms.firstOrNull { it.dao.knowsTorrent(torrentId) } ?: active
+    }
+
+    /** The account that owns a torrent key (hash, or "id:<id>"). */
+    private suspend fun ownerOfKey(key: String): AccountLibrary {
+        val ms = all()
+        if (ms.size == 1) return ms[0]
+        return ms.firstOrNull { m -> key in m.torrentKeys().values || m.dao.knowsKey(key) } ?: active
+    }
+
+    /** The profile id a torrent's jobs download with. */
+    suspend fun accountOf(torrentId: Long): String = ownerOf(torrentId).owner.id
+
+    /** The TorBox account id of the profile that owns a torrent, for sidecars (spec 08-downloads.md). */
+    suspend fun accountIdFor(torrentId: Long): Long? = ownerOf(torrentId).accountId
+
+    // ---- the browsing profile ----
+
+    /** Whole-table access for session sync (D-111): every account together on a host; a mirror is written through its own database. */
+    val mirror: MirrorDao get() = if (single) active.mirror else UnionMirror()
+    val database: LibraryDb get() = active.database
     val profileId: String get() = profile.id
+    val accountId: Long? get() = profile.accountId
 
-    /**
-     * The library, with each torrent's [TorrentEntity.createdAt] set to when the user first added it
-     * (D-098): a torrent restored or re-added keeps its original date, so "Date added" sorts and
-     * shows the user's date. TorBox's own date for this copy is in [torboxAddedAt].
-     */
-    val torrents: Flow<List<TorrentEntity>> = kotlinx.coroutines.flow.combine(dao.torrents(), dao.records()) { list, records ->
-        val first = records.associate { it.torrentKey to it.firstAddedAt }
-        list.map { t ->
-            val at = first[SavedPaths.torrentKey(t.hash, t.id)]?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() }
-            if (at != null && (t.createdAt == null || at < t.createdAt)) t.copy(createdAt = at) else t
+    /** The profile whose Library a mirror shows: the host's browsing profile. */
+    private val shownAccount: Flow<String?> =
+        if (single) active.viewPref(LibraryDao.META_ACTIVE_ACCOUNT) else flowOf(profile.id)
+
+    /** The Library's torrents: the browsing profile's. */
+    val torrents: Flow<List<TorrentEntity>> =
+        combine(active.torrents, shownAccount) { list, shown ->
+            list.map { it.of(active) }.filter { shown == null || it.account == shown || (single && it.account == profile.id) }
+        }
+
+    /** Every account's torrents, for names and keys of jobs from any account. */
+    val allTorrents: Flow<List<TorrentEntity>> = merged { m -> m.torrents.map { l -> l.map { it.of(m) } } }
+
+    val torboxAddedAt: Flow<Map<Long, Long?>> = active.torboxAddedAt
+
+    /** The Library's files: the browsing profile's. */
+    val files: Flow<List<FileEntity>> =
+        if (!single) active.files
+        else combine(active.files, torrents) { f, t -> val ids = t.mapTo(HashSet()) { it.id }; if (ids.size == 0) f else f.filter { it.torrentId in ids } }
+
+    /** Every account's files, to tell which jobs' files are still on TorBox. */
+    val allFiles: Flow<List<FileEntity>> = if (single) active.files else merged { it.files }
+
+    val refreshedAt: Flow<String?> = active.refreshedAt
+
+    suspend fun refresh(bypassCache: Boolean, onProgress: (pages: Int, torrents: Int) -> Unit): RefreshResult =
+        active.refresh(bypassCache, onProgress)
+
+    fun viewPref(key: String): Flow<String?> = active.viewPref(key)
+    suspend fun setViewPref(key: String, value: String) = active.setViewPref(key, value)
+
+    val autoSort: Flow<Boolean> = active.autoSort
+    suspend fun autoSortNow(): Boolean = active.autoSortNow()
+    /** One setting for every account (a session setting, D-108). */
+    suspend fun setAutoSort(on: Boolean) = all().forEach { it.setAutoSort(on) }
+
+    // ---- the one queue (D-080) ----
+
+    private val queueLock = Mutex()
+
+    val queue: Flow<List<QueueItemEntity>> =
+        merged { m -> m.queue.map { l -> l.map { it.of(m) } } }.map { l -> if (single) l else l.sortedBy { it.position } }
+
+    private suspend fun queueAll(): List<QueueItemEntity> {
+        val ms = all()
+        return ms.flatMap { m -> m.dao.queueNow().map { it.of(m) } }.let { if (ms.size == 1) it else it.sortedBy { q -> q.position } }
+    }
+
+    /** Writes the queue back numbered 1..N across every account, jobs still to download first (D-089). */
+    private suspend fun writeQueue(ordered: List<QueueItemEntity>) {
+        val numbered = queueOrder(ordered).mapIndexed { i, q -> q.copy(position = i + 1) }
+        val ms = all()
+        if (ms.size == 1) { ms[0].dao.replaceQueue(numbered); return }
+        val by = numbered.groupBy { q -> ms.firstOrNull { it.owner.id == q.account } ?: active }
+        ms.forEach { m ->
+            val rows = by[m].orEmpty().map { it.copy(account = m.owner.id) }
+            if (m.dao.queueNow() != rows) m.dao.replaceQueue(rows)
         }
     }
 
-    /** TorBox's added date of each torrent as it is in the account now (this copy), by torrent id. */
-    val torboxAddedAt: Flow<Map<Long, Long?>> = dao.torrents().map { l -> l.associate { it.id to it.createdAt } }
-    val files: Flow<List<FileEntity>> = dao.files()
-    val refreshedAt: Flow<String?> = dao.meta(LibraryDao.META_REFRESHED_AT)
+    suspend fun queueNow(): List<QueueItemEntity> = queueAll()
 
-    /**
-     * Fetches the whole library and replaces the cache in one transaction. A key saved
-     * offline is checked first, and its profile gets its account email. Throws
-     * [app.softfog.tbdm.api.TorBoxException] on failure, leaving the cache untouched.
-     */
-    suspend fun refresh(bypassCache: Boolean, onProgress: (pages: Int, torrents: Int) -> Unit): RefreshResult {
-        // Re-read the profile: its key may have been replaced since this screen opened.
-        val current = profiles.profiles.first().firstOrNull { it.id == profile.id } ?: profile
-        val api = TorBoxApi(http, profiles.apiKey(current))
-        if (current.checkedAt == null) {
-            val me = api.me()
-            profiles.markChecked(current.id, me.id, me.email, me.plan)
-        }
-        val before = dao.torrentIds().toSet()
-        val list = api.allTorrents(bypassCache = bypassCache, onPage = onProgress)
-        val torrents = list.map { it.toEntity() }
-        val files = list.flatMap { t -> t.files.map { f -> FileEntity(t.id, f.id, f.name, f.shortName ?: f.name.substringAfterLast('/'), f.size, f.mimetype) } }
-        dao.replaceLibrary(torrents, files, Instant.now().truncatedTo(ChronoUnit.SECONDS).toString())
-        syncRecords(list)
-        val after = torrents.map { it.id }.toSet()
-        return RefreshResult(total = after.size, added = (after - before).size, removed = (before - after).size)
+    /** Appends files not already queued, in the given order; each to the account that owns its torrent. */
+    suspend fun enqueue(items: List<QueueItemEntity>) = queueLock.withLock {
+        val current = queueAll()
+        val have = current.mapTo(HashSet()) { it.torrentId to it.fileId }
+        val added = items.filter { have.add(it.torrentId to it.fileId) }
+        if (added.isEmpty()) return@withLock
+        val owners = HashMap<Long, String>()
+        writeQueue(current + added.map { q -> q.copy(account = q.account ?: owners.getOrPut(q.torrentId) { accountOf(q.torrentId) }) })
     }
 
-    val queue: Flow<List<QueueItemEntity>> = dao.queue()
+    suspend fun dequeue(keys: Set<Pair<Long, Long>>) = queueLock.withLock {
+        val current = queueAll()
+        val kept = current.filterNot { (it.torrentId to it.fileId) in keys }
+        if (kept.size != current.size) writeQueue(kept)
+    }
 
-    suspend fun enqueue(items: List<QueueItemEntity>) = dao.enqueue(items)
-    suspend fun dequeue(keys: Set<Pair<Long, Long>>) = dao.dequeue(keys)
-    suspend fun moveTo(torrentId: Long, fileId: Long, position: Int) = dao.moveTo(torrentId, fileId, position)
+    /** Moves one job to [position] (1-based) in the one queue; jobs of any account reflow. */
+    suspend fun moveTo(torrentId: Long, fileId: Long, position: Int) = queueLock.withLock {
+        val current = queueAll().toMutableList()
+        val from = current.indexOfFirst { it.torrentId == torrentId && it.fileId == fileId }
+        if (from < 0) return@withLock
+        val item = current.removeAt(from)
+        current.add((position - 1).coerceIn(0, current.size), item)
+        writeQueue(current)
+    }
 
-    val rules: Flow<List<DestinationRuleEntity>> = dao.destinationRules()
-    suspend fun rulesNow(): List<DestinationRuleEntity> = dao.rulesNow()
+    /** Renumbers the queue: once after an upgrade, and when accounts' queues meet for the first time. */
+    suspend fun normalizeQueue() = queueLock.withLock {
+        val current = queueAll()
+        if (current != queueOrder(current).mapIndexed { i, q -> q.copy(position = i + 1) }) writeQueue(current)
+    }
+
     /**
-     * The destination of each queue item under the current rules, for [defaultDestination] (D-034),
-     * with its torrent's sorting folder (D-066). [categories] replaces the stored ones, to see where
-     * files would go after a change.
+     * Records a job's state (D-033); [bytes] null keeps the stored bytes on disk. A job that
+     * finishes or is skipped gives up its number; one to download again joins the end (D-089).
+     */
+    suspend fun setJob(torrentId: Long, fileId: Long, state: JobState, reason: String? = null, bytes: Long? = null) = queueLock.withLock {
+        val before = queueAll()
+        val old = before.firstOrNull { it.torrentId == torrentId && it.fileId == fileId } ?: return@withLock
+        val owner = all().firstOrNull { it.owner.id == old.account } ?: ownerOf(torrentId)
+        owner.dao.setJobRow(torrentId, fileId, state.name, reason, bytes, java.time.Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS).toString())
+        if (old.job.pending == state.pending) return@withLock
+        val now = queueAll()
+        val item = now.first { it.torrentId == torrentId && it.fileId == fileId }
+        val rest = now - item
+        writeQueue(if (state.pending) rest.filter { it.job.pending } + item + rest.filterNot { it.job.pending } else now)
+    }
+
+    /** Renumbers after an account changed its own share of the queue (removing a torrent). */
+    private suspend fun renumber() = normalizeQueue()
+
+    // ---- destinations and sorting folders, every account ----
+
+    val rules: Flow<List<DestinationRuleEntity>> = merged { it.rules }
+    suspend fun rulesNow(): List<DestinationRuleEntity> = all().flatMap { it.rulesNow() }
+    suspend fun setRule(torrentId: Long, relPath: String, destination: String) = ownerOf(torrentId).setRule(torrentId, relPath, destination)
+    suspend fun clearRule(torrentId: Long, relPath: String) = ownerOf(torrentId).clearRule(torrentId, relPath)
+
+    /**
+     * The destination of each job under the current rules, for [defaultDestination] (D-034), with
+     * its torrent's sorting folder (D-066), for jobs of every account.
      */
     suspend fun resolver(
         defaultDestination: String,
         rules: List<DestinationRuleEntity>? = null,
         categories: Map<String, Category>? = null,
     ): suspend (QueueItemEntity) -> Resolved {
-        seedCategories(defaultDestination)
-        val index = RuleIndex(rules ?: dao.rulesNow())
-        val names = dao.torrentNames().associate { it.id to it.name }
+        all().forEach { it.seed(defaultDestination) }
+        val index = RuleIndex(rules ?: rulesNow())
+        val names = torrentNames()
         val keys = torrentKeys()
-        val stored = categories ?: storedCategories()
+        val stored = categories ?: categoriesNow().mapNotNull { r -> Category.of(r.category)?.let { r.torrentKey to it } }.toMap()
         val auto = autoSortNow()
         val memo = HashMap<Long, Category>()
         return { item ->
-            val category = memo.getOrPut(item.torrentId) {
-                stored[keys[item.torrentId] ?: "id:${item.torrentId}"] ?: if (auto) detect(item.torrentId) else Category.None
-            }
+            val category = memo[item.torrentId] ?: (stored[keys[item.torrentId] ?: "id:${item.torrentId}"]
+                ?: if (auto) detect(item.torrentId) else Category.None).also { memo[item.torrentId] = it }
             index.resolve(item.torrentId, TreePaths.of(names[item.torrentId] ?: "", item.path), defaultDestination).copy(category = category)
         }
     }
 
-    // ---- auto-sorting (D-066, spec 17-auto-sorting.md) ----
+    val categories: Flow<List<TorrentCategoryEntity>> = merged { it.categories }
+    suspend fun categoriesNow(): List<TorrentCategoryEntity> = all().flatMap { it.categoriesNow() }
+    suspend fun detect(torrentId: Long): Category = ownerOf(torrentId).detect(torrentId)
+    suspend fun categoryInfo(torrentId: Long): Pair<TorrentCategoryEntity?, Category> = ownerOf(torrentId).categoryInfo(torrentId)
+    suspend fun freezeCategory(torrentId: Long, defaultDestination: String) = ownerOf(torrentId).freezeCategory(torrentId, defaultDestination)
+    suspend fun setCategory(torrentId: Long, category: Category) = ownerOf(torrentId).setCategory(torrentId, category)
 
-    val categories: Flow<List<TorrentCategoryEntity>> = dao.categories()
-    /** View options kept per profile in the meta table (D-090, D-091). */
-    fun viewPref(key: String): Flow<String?> = dao.meta(key)
-    suspend fun setViewPref(key: String, value: String) = dao.putMeta(MetaEntity(key, value))
+    suspend fun putCategories(rows: List<TorrentCategoryEntity>) =
+        rows.groupBy { ownerOfKey(it.torrentKey) }.forEach { (m, r) -> m.putCategories(r) }
 
-    val autoSort: Flow<Boolean> = dao.meta(LibraryDao.META_AUTO_SORT).map { it != "0" }
+    suspend fun keepUnsorted(torrentKeys: Collection<String>) =
+        torrentKeys.distinct().groupBy { ownerOfKey(it) }.forEach { (m, k) -> m.keepUnsorted(k) }
 
-    suspend fun autoSortNow(): Boolean = dao.metaNow(LibraryDao.META_AUTO_SORT) != "0"
-    suspend fun setAutoSort(on: Boolean) = dao.putMeta(MetaEntity(LibraryDao.META_AUTO_SORT, if (on) "1" else "0"))
+    suspend fun torrentName(id: Long): String? = ownerOf(id).torrentName(id)
+    /** Every account's torrent names; the shown account's win if an id were in two. */
+    suspend fun torrentNames(): Map<Long, String> = HashMap<Long, String>().also { acc -> all().asReversed().forEach { acc.putAll(it.torrentNames()) } }
+    suspend fun torrentKeys(): Map<Long, String> = HashMap<Long, String>().also { acc -> all().asReversed().forEach { acc.putAll(it.torrentKeys()) } }
 
-    private suspend fun storedCategories(): Map<String, Category> =
-        dao.categoriesNow().mapNotNull { r -> Category.of(r.category)?.let { r.torrentKey to it } }.toMap()
+    // ---- downloads ----
 
-    /** What the rules make of a torrent's files as TorBox lists them. */
-    suspend fun detect(torrentId: Long): Category =
-        Categorizer.classify(dao.filesOf(torrentId).map { Categorizer.Entry(it.path, it.size) })
+    suspend fun addJournal(entry: JournalEntity) = ownerOf(entry.torrentId).let { m -> m.addJournal(entry.copy(id = 0, account = m.owner.id)) }
+    val latestJournal: Flow<List<JournalEntity>> = merged { m -> m.latestJournal.map { l -> l.map { it.of(m) } } }
+    val journal: Flow<List<JournalEntity>> = merged { m -> m.journal.map { l -> l.map { it.of(m) } } }
+        .map { l -> l.sortedWith(compareByDescending<JournalEntity> { it.finishedAt }.thenByDescending { it.id }) }
 
-    /** A torrent's stored category, if any, and the one the rules detect. */
-    suspend fun categoryInfo(torrentId: Long): Pair<TorrentCategoryEntity?, Category> {
-        val key = torrentKeys()[torrentId] ?: "id:$torrentId"
-        return dao.categoriesNow().firstOrNull { it.torrentKey == key } to detect(torrentId)
-    }
+    suspend fun filesNow(): List<FileEntity> = all().flatMap { it.filesNow() }
+    suspend fun fileByPath(path: String): FileEntity? = all().firstNotNullOfOrNull { it.fileByPath(path) }
+    suspend fun file(torrentId: Long, fileId: Long): FileEntity? = ownerOf(torrentId).file(torrentId, fileId)
 
-    /**
-     * Decides a torrent's category for good, right before its first file downloads: from then on
-     * its files stay where they are, whatever the setting or the rules later say.
-     */
-    suspend fun freezeCategory(torrentId: Long, defaultDestination: String) {
-        seedCategories(defaultDestination)
-        val key = torrentKeys()[torrentId] ?: "id:$torrentId"
-        if (dao.categoriesNow().any { it.torrentKey == key }) return
-        val c = if (autoSortNow()) detect(torrentId) else Category.None
-        dao.addCategoriesIfAbsent(listOf(TorrentCategoryEntity(key, c.name, SOURCE_AUTO, nowUtc())))
-    }
+    /** A fresh link with the key of the account that owns the torrent, right before its turn. */
+    suspend fun downloadUrl(torrentId: Long, fileId: Long): String = ownerOf(torrentId).downloadUrl(torrentId, fileId)
 
-    suspend fun setCategory(torrentId: Long, category: Category) {
-        val key = torrentKeys()[torrentId] ?: "id:$torrentId"
-        dao.putCategories(listOf(TorrentCategoryEntity(key, category.name, SOURCE_USER, nowUtc())))
-    }
+    // ---- saved copies, endpoints and watched: every account (D-063) ----
 
-    suspend fun putCategories(rows: List<TorrentCategoryEntity>) = dao.putCategories(rows)
-    suspend fun categoriesNow(): List<TorrentCategoryEntity> = dao.categoriesNow()
+    /** Storage endpoints are places, the same for every account: kept in each database, shown once. */
+    val endpoints: Flow<List<EndpointEntity>> = merged { it.endpoints }.map { l -> l.distinctBy { it.id }.sortedBy { it.createdAt } }
+    val saved: Flow<List<SavedFileEntity>> = merged { it.saved }.map { l -> l.distinctBy { it.endpointId to it.relPath } }
+    val watched: Flow<List<WatchedEntity>> = merged { it.watched }.map { l -> l.distinctBy { it.torrentKey to it.path } }
 
-    /** Keeps the given torrents unsorted where they have no category yet (files from before auto-sorting). */
-    suspend fun keepUnsorted(torrentKeys: Collection<String>) {
-        if (torrentKeys.isEmpty()) return
-        val at = nowUtc()
-        dao.addCategoriesIfAbsent(torrentKeys.distinct().map { TorrentCategoryEntity(it, Category.None.name, SOURCE_KEPT, at) })
-    }
+    suspend fun endpointsNow(): List<EndpointEntity> = all().flatMap { it.endpointsNow() }.distinctBy { it.id }
+    suspend fun savedNow(): List<SavedFileEntity> = all().flatMap { it.savedNow() }.distinctBy { it.endpointId to it.relPath }
+    suspend fun watchedNow(): List<WatchedEntity> = all().flatMap { it.watchedNow() }.distinctBy { it.torrentKey to it.path }
 
-    private val seedLock = kotlinx.coroutines.sync.Mutex()
-
-    /**
-     * Once per library (the first start with auto-sorting): torrents that already have files on
-     * disk, saved records or downloads in the journal stay unsorted, so nothing moves and no
-     * partial file starts again from zero.
-     */
-    private suspend fun seedCategories(defaultDestination: String) = seedLock.withLock {
-        if (dao.metaNow(LibraryDao.META_CATEGORIES_SEEDED) != null) return@withLock
-        val keys = torrentKeys()
-        val index = RuleIndex(dao.rulesNow())
-        val names = dao.torrentNames().associate { it.id to it.name }
-        val kept = HashSet<String>()
-        for (item in dao.queueNow()) {
-            val started = item.job == JobState.Completed || item.bytesOnDisk > 0 || run {
-                val target = java.io.File(index.resolve(item.torrentId, TreePaths.of(names[item.torrentId] ?: "", item.path), defaultDestination).base, item.path)
-                target.exists() || app.softfog.tbdm.download.Sidecar.fileFor(target).exists()
-            }
-            if (started) kept += keys[item.torrentId] ?: "id:${item.torrentId}"
-        }
-        dao.savedNow().mapTo(kept) { it.torrentKey }
-        dao.journalTorrentIds().mapTo(kept) { keys[it] ?: "id:$it" }
-        keepUnsorted(kept)
-        dao.putMeta(MetaEntity(LibraryDao.META_CATEGORIES_SEEDED, nowUtc()))
-    }
-
-    /** The tree path of each file, by torrent name, for rules set on nodes. */
-    suspend fun torrentName(id: Long): String? = dao.torrentNames().firstOrNull { it.id == id }?.name
-    suspend fun torrentNames(): Map<Long, String> = dao.torrentNames().associate { it.id to it.name }
-
-    suspend fun setRule(torrentId: Long, relPath: String, destination: String) = dao.putRule(DestinationRuleEntity(torrentId, relPath, destination))
-    suspend fun clearRule(torrentId: Long, relPath: String) = dao.deleteRule(torrentId, relPath)
-
-    /** Records a job's state (D-033); [bytes] null keeps the stored bytes on disk. */
-    suspend fun setJob(torrentId: Long, fileId: Long, state: JobState, reason: String? = null, bytes: Long? = null) =
-        dao.setJob(torrentId, fileId, state.name, reason, bytes, java.time.Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS).toString())
-
-    suspend fun queueNow(): List<QueueItemEntity> = dao.queueNow()
-
-    /** Renumbers a queue from 0.6.6 or earlier once: finished and skipped jobs give up their numbers (D-089). */
-    suspend fun normalizeQueue() = dao.normalizeQueue()
-
-    /** The download journal (D-059): append one finished download; the newest entry per file. */
-    suspend fun addJournal(entry: JournalEntity) = dao.addJournal(entry)
-    val latestJournal: Flow<List<JournalEntity>> = dao.latestJournal()
-    val journal: Flow<List<JournalEntity>> = dao.journal()
-    suspend fun filesNow(): List<FileEntity> = dao.filesNow()
-    suspend fun fileByPath(path: String): FileEntity? = dao.fileByPath(path)
-    suspend fun file(torrentId: Long, fileId: Long): FileEntity? = dao.file(torrentId, fileId)
-
-    /** A fresh download link for one file, resolved right before its turn. */
-    suspend fun downloadUrl(torrentId: Long, fileId: Long): String {
-        val current = profiles.profiles.first().firstOrNull { it.id == profile.id } ?: profile
-        return TorBoxApi(http, profiles.apiKey(current)).downloadUrl(torrentId, fileId)
-    }
-
-    val accountId: Long? get() = profile.accountId
-
-    // ---- saved copies, endpoints and watched (D-063, spec 16-saved.md) ----
-
-    val endpoints: Flow<List<EndpointEntity>> = dao.endpoints()
-    val saved: Flow<List<SavedFileEntity>> = dao.saved()
-    val watched: Flow<List<WatchedEntity>> = dao.watched()
-
-    suspend fun endpointsNow(): List<EndpointEntity> = dao.endpointsNow()
-    suspend fun savedNow(): List<SavedFileEntity> = dao.savedNow()
-    suspend fun watchedNow(): List<WatchedEntity> = dao.watchedNow()
-
-    /** Each torrent's key for saved and watched records: its info hash, else "id:<id>". */
-    suspend fun torrentKeys(): Map<Long, String> = dao.torrentHashes().associate { it.id to SavedPaths.torrentKey(it.hash, it.id) }
-
-    /**
-     * The endpoint of a volume, created on first sight: internal storage is named at once ("Internal
-     * (Score 7T)"); a card gets a suggested name and [EndpointEntity.named] false, so the app asks
-     * for a name once. Returns the endpoint and whether it was just created.
-     */
     suspend fun ensureVolumeEndpoint(volumeId: String): Pair<EndpointEntity, Boolean> {
-        val id = SavedPaths.volumeEndpointId(volumeId)
-        dao.endpointsNow().firstOrNull { it.id == id }?.let { return it to false }
-        val description = runCatching { Volumes.mounted(context).firstOrNull { it.volumeId == volumeId }?.description }.getOrNull()
-        val e = EndpointEntity(id, Volumes.suggestedName(volumeId, description), volumeId, named = volumeId == SavedPaths.PRIMARY, createdAt = nowUtc())
-        val created = dao.insertEndpoint(e) != -1L
-        return (dao.endpointsNow().firstOrNull { it.id == id } ?: e) to created
+        val mine = active.ensureVolumeEndpoint(volumeId)
+        others().forEach { it.insertEndpoints(listOf(mine.first)) }
+        return mine
     }
 
-    suspend fun addDeviceEndpoint(name: String): EndpointEntity {
-        val e = EndpointEntity("dev:" + java.util.UUID.randomUUID().toString().take(8), name, null, named = true, createdAt = nowUtc())
-        dao.insertEndpoint(e)
-        return e
-    }
+    suspend fun addDeviceEndpoint(name: String): EndpointEntity =
+        active.addDeviceEndpoint(name).also { e -> others().forEach { it.insertEndpoints(listOf(e)) } }
 
-    suspend fun renameEndpoint(id: String, name: String) = dao.renameEndpoint(id, name)
-    suspend fun deleteEndpoint(id: String) = dao.deleteEndpoint(id)
-    suspend fun insertEndpoints(rows: List<EndpointEntity>) = rows.forEach { dao.insertEndpoint(it) }
+    suspend fun renameEndpoint(id: String, name: String) = all().forEach { it.renameEndpoint(id, name) }
+    suspend fun deleteEndpoint(id: String) = all().forEach { it.deleteEndpoint(id) }
+    suspend fun insertEndpoints(rows: List<EndpointEntity>) = all().forEach { it.insertEndpoints(rows) }
 
-    /**
-     * Records a finished copy of a file at [absolute] (a download, a file found complete, or one the
-     * user marked). Null when the path isn't on a storage volume TBxDM knows. Returns the endpoint
-     * and whether it is new.
-     */
+    private suspend fun others() = all().filter { it !== active }
+
     suspend fun recordSaved(
         torrentId: Long, fileId: Long, path: String, size: Long, absolute: java.io.File, source: String, torrentKey: String? = null,
     ): Pair<EndpointEntity, Boolean>? {
-        val loc = SavedPaths.locate(absolute.path, app.softfog.tbdm.storage.SafBackend.primaryRoot.path) ?: return null
-        val (endpoint, created) = ensureVolumeEndpoint(loc.volumeId)
-        val key = torrentKey ?: torrentKeys()[torrentId] ?: "id:$torrentId"
-        dao.putSaved(listOf(SavedFileEntity(endpoint.id, loc.relPath, key, path, torrentId, fileId, size, nowUtc(), source)))
-        return endpoint to created
+        val owner = ownerOf(torrentId)
+        val r = owner.recordSaved(torrentId, fileId, path, size, absolute, source, torrentKey) ?: return null
+        all().filter { it !== owner }.forEach { it.insertEndpoints(listOf(r.first)) }
+        return r
     }
 
-    suspend fun putSaved(rows: List<SavedFileEntity>) = dao.putSaved(rows)
-    suspend fun addSavedIfAbsent(rows: List<SavedFileEntity>) = dao.addSavedIfAbsent(rows)
-    suspend fun forgetSaved(rows: List<SavedFileEntity>) = rows.forEach { dao.deleteSaved(it.endpointId, it.relPath) }
-    suspend fun moveSaved(old: SavedFileEntity, new: SavedFileEntity) = dao.moveSaved(old, new)
+    suspend fun putSaved(rows: List<SavedFileEntity>) = rows.groupBy { ownerOf(it.torrentId) }.forEach { (m, r) -> m.putSaved(r) }
+    suspend fun addSavedIfAbsent(rows: List<SavedFileEntity>) = rows.groupBy { ownerOf(it.torrentId) }.forEach { (m, r) -> m.addSavedIfAbsent(r) }
+    suspend fun forgetSaved(rows: List<SavedFileEntity>) = all().forEach { it.forgetSaved(rows) }
+    suspend fun moveSaved(old: SavedFileEntity, new: SavedFileEntity) {
+        val m = all().firstOrNull { a -> a.savedNow().any { it.endpointId == old.endpointId && it.relPath == old.relPath } } ?: ownerOf(old.torrentId)
+        m.moveSaved(old, new)
+    }
 
-    /**
-     * A file TBxDM moved from [from] to [to] (D-086): its saved record moves with it, so the
-     * Library, Transfers and Saved keep seeing it. Returns false when there was no record to move
-     * or [to] isn't on a storage volume TBxDM knows.
-     */
+    /** A file TBxDM moved (D-086): its saved record moves with it, in whichever account holds it. */
     suspend fun followMove(from: java.io.File, to: java.io.File): Boolean {
-        val root = app.softfog.tbdm.storage.SafBackend.primaryRoot.path
-        val loc = SavedPaths.locate(to.path, root) ?: return false
-        val records = dao.savedNow()
-        if (SavedPaths.recordAt(records, from.path, root) == null) return false
-        val (endpoint, _) = ensureVolumeEndpoint(loc.volumeId)
-        val (old, new) = SavedPaths.followMove(records, from.path, endpoint.id, loc.relPath, root) ?: return false
-        dao.moveSaved(old, new)
-        return true
+        var moved = false
+        all().forEach { if (it.followMove(from, to)) moved = true }
+        return moved
     }
 
-    suspend fun addWatched(rows: List<WatchedEntity>) = dao.addWatched(rows)
-    suspend fun clearWatched(keys: List<Pair<String, String>>) = dao.clearWatched(keys)
+    suspend fun addWatched(rows: List<WatchedEntity>) = rows.groupBy { ownerOfKey(it.torrentKey) }.forEach { (m, r) -> m.addWatched(r) }
+    suspend fun clearWatched(keys: List<Pair<String, String>>) = all().forEach { it.clearWatched(keys) }
 
-    // ---- adding, removing and the Archive (D-097..D-100, spec 10-torrent-management.md) ----
+    // ---- adding, removing and the Archive: the browsing profile (D-097..D-100) ----
 
-    /** Archived torrents (removed from TorBox with "Keep a copy in Archive"). */
-    val archive: Flow<List<TorrentRecordEntity>> = dao.archived()
-    /** Every record, live and archived, for first-added dates. */
-    val records: Flow<List<TorrentRecordEntity>> = dao.records()
+    val archive: Flow<List<TorrentRecordEntity>> = active.archive
+    val records: Flow<List<TorrentRecordEntity>> = active.records
 
-    private suspend fun api(): TorBoxApi {
-        val current = profiles.profiles.first().firstOrNull { it.id == profile.id } ?: profile
-        return TorBoxApi(http, profiles.apiKey(current))
-    }
+    suspend fun addTorrent(source: AccountLibrary.AddSource, name: String?, seed: Int?, restoring: TorrentRecordEntity? = null): AccountLibrary.AddOutcome =
+        active.addTorrent(source, name, seed, restoring)
 
-    /** What to add: a magnet (or a hash made into one), or a `.torrent` file. */
-    sealed interface AddSource {
-        val hash: String?
-        val label: String
-        data class Magnet(val magnet: String, override val hash: String?, override val label: String) : AddSource
-        data class File(val fileName: String, val bytes: ByteArray, override val label: String) : AddSource {
-            override val hash: String? get() = null
-            override fun equals(other: Any?) = other is File && other.fileName == fileName && other.bytes.contentEquals(bytes)
-            override fun hashCode() = fileName.hashCode()
-        }
-    }
-
-    /** One add's result, for the sheet's result list. */
-    @kotlinx.serialization.Serializable
-    data class AddOutcome(val label: String, val ok: Boolean, val cached: Boolean, val message: String)
-
-    /**
-     * Adds one torrent to TorBox (online) and writes its record: first added now, unless TBxDM
-     * already knew it (a restore, or a re-add of a torrent it saw before), whose date is kept.
-     * [restoring] is the Archive entry being restored: it leaves the Archive on success, or
-     * keeps the reason on failure.
-     */
-    suspend fun addTorrent(source: AddSource, name: String?, seed: Int?, restoring: TorrentRecordEntity? = null): AddOutcome {
-        val result = try {
-            when (source) {
-                is AddSource.Magnet -> api().addMagnet(source.magnet, name, seed)
-                is AddSource.File -> api().addTorrentFile(source.fileName, source.bytes, name, seed)
-            }
-        } catch (e: app.softfog.tbdm.api.TorBoxException) {
-            val why = e.message ?: "TorBox refused it"
-            restoring?.let { dao.putRecords(listOf(it.copy(restoreError = why))) }
-            app.softfog.tbdm.log.AppLog.i("Torrents") { "Add failed: $why" }
-            return AddOutcome(source.label, ok = false, cached = false, message = why)
-        }
-        val hash = result.created.hash?.let(TorrentInput::normaliseHash) ?: source.hash ?: restoring?.hash
-        val key = hash ?: result.created.torrentId?.let { "id:$it" }
-        var leftArchive = restoring != null
-        if (key != null) {
-            val known = dao.record(key) ?: restoring
-            if (known?.archived == true) leftArchive = true
-            val magnet = (source as? AddSource.Magnet)?.magnet
-            dao.putRecords(listOf(TorrentRecordEntity(
-                torrentKey = key, hash = hash,
-                name = result.created.name ?: known?.name ?: name ?: source.label,
-                size = known?.size ?: 0, fileCount = known?.fileCount ?: 0,
-                firstAddedAt = known?.firstAddedAt ?: nowUtc(),
-                firstAddedSource = known?.firstAddedSource ?: TorrentRecordEntity.SOURCE_TBDM,
-                // A magnet with trackers is worth keeping; one rebuilt from the hash adds nothing.
-                magnet = magnet?.takeIf { TorrentInput.trackers(it) > 0 } ?: known?.magnet,
-                torrentFile = (source as? AddSource.File)?.bytes ?: known?.torrentFile,
-                torrentFileName = (source as? AddSource.File)?.fileName ?: known?.torrentFileName,
-                torboxId = result.created.torrentId ?: known?.torboxId, cachedAt = known?.cachedAt,
-            )))
-            if (restoring != null && restoring.torrentKey != key) dao.deleteRecord(restoring.torrentKey)
-        }
-        if (leftArchive) writeArchiveFile()
-        val label = result.created.name ?: source.label
-        app.softfog.tbdm.log.AppLog.i("Torrents") { "Added ${if (restoring != null) "back " else ""}$label (${result.detail ?: "no detail"})" }
-        return AddOutcome(
-            label, ok = true, cached = result.cached,
-            message = if (result.cached) "Cached, ready to download" else result.detail ?: "Added, TorBox is fetching it",
-        )
-    }
-
-    /**
-     * Removes a torrent from TorBox (online), then from the cache and the queue (jobs not
-     * finished yet; finished ones stay in Transfers → Completed until cleared). With [archive]
-     * its record keeps a snapshot of its files and goes to the Archive; without, the record is
-     * forgotten. Throws [app.softfog.tbdm.api.TorBoxException] when TorBox refuses: then nothing
-     * changes here.
-     */
     suspend fun removeTorrent(torrentId: Long, archive: Boolean) {
-        val torrent = dao.torrentsNow().firstOrNull { it.id == torrentId } ?: return
-        val key = SavedPaths.torrentKey(torrent.hash, torrent.id)
-        val files = dao.filesOf(torrentId)
-        val known = dao.record(key)
-        val api = api()
-        // The full magnet, with trackers, if TorBox will export it (UNVERIFIED for cached torrents).
-        val exported = if (archive && known?.magnet == null && known?.torrentFile == null) {
-            runCatching { kotlinx.coroutines.withTimeout(15_000) { api.exportMagnet(torrentId) } }.getOrNull()?.takeIf { it.startsWith("magnet:", true) }
-        } else null
-        api.deleteTorrent(torrentId)
-        if (archive) {
-            dao.putRecords(listOf(TorrentRecordEntity(
-                torrentKey = key, hash = torrent.hash?.lowercase(), name = torrent.name, size = torrent.size, fileCount = files.size,
-                firstAddedAt = known?.firstAddedAt ?: torrent.createdAt?.let { Instant.ofEpochMilli(it).toString() } ?: nowUtc(),
-                firstAddedSource = known?.firstAddedSource ?: TorrentRecordEntity.SOURCE_TORBOX,
-                magnet = known?.magnet ?: exported, torrentFile = known?.torrentFile, torrentFileName = known?.torrentFileName,
-                torboxId = torrentId, cachedAt = torrent.cachedAt ?: known?.cachedAt,
-                archivedAt = nowUtc(),
-                filesJson = TorrentRecordEntity.filesJson(files.sortedBy { it.path }.map { ArchiveFile(it.path, it.size) }),
-            )))
-        } else {
-            dao.deleteRecord(key)
-        }
-        val pending = dao.queueNow().filter { it.torrentId == torrentId && it.job != JobState.Completed }
-        dao.dequeue(pending.map { it.torrentId to it.fileId }.toSet())
-        dao.deleteTorrent(torrentId)
-        writeArchiveFile()
-        app.softfog.tbdm.log.AppLog.i("Torrents") {
-            "Removed ${torrent.name} from TorBox" + if (archive) " and archived it (magnet: ${if (known?.magnet != null || exported != null) "kept" else "hash only"})" else " permanently"
-        }
+        ownerOf(torrentId).removeTorrent(torrentId, archive)
+        renumber()
     }
 
-    /** Takes a torrent out of the Archive for good (asked first). */
-    suspend fun forgetArchived(key: String) {
-        dao.deleteRecord(key)
-        writeArchiveFile()
-    }
+    suspend fun forgetArchived(key: String) = active.forgetArchived(key)
+    suspend fun putArchived(rows: List<TorrentRecordEntity>) = active.putArchived(rows)
+    fun archiveFile(): java.io.File = active.archiveFile()
+    suspend fun archiveFileOffer(): ArchiveFileDoc? = active.archiveFileOffer()
+    suspend fun rewriteArchiveFile() = active.rewriteArchiveFile()
 
-    /** Puts entries back into the Archive (Undo, or an import). Never replaces a live record. */
-    suspend fun putArchived(rows: List<TorrentRecordEntity>) {
-        val live = dao.recordsNow().filter { !it.archived }.map { it.torrentKey }.toSet()
-        dao.putRecords(rows.filter { it.torrentKey !in live })
-        writeArchiveFile()
-    }
-
-    /** The archive file in internal storage's Download/torbox (D-099). */
-    fun archiveFile(): java.io.File =
-        java.io.File(java.io.File(app.softfog.tbdm.storage.SafBackend.primaryRoot, app.softfog.tbdm.ui.common.TBXDM_ROOT), ArchiveFileDoc.fileName(profile.accountId))
-
-    /** The archive file's contents, when this profile's Archive is empty and the file holds entries (offered for import). */
-    suspend fun archiveFileOffer(): ArchiveFileDoc? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-        if (dao.recordsNow().any { it.archived }) return@withContext null
-        val f = archiveFile()
-        if (!f.isFile) return@withContext null
-        runCatching { ArchiveFileDoc.JSON.decodeFromString(ArchiveFileDoc.serializer(), f.readText()) }.getOrNull()?.takeIf { it.torrents.isNotEmpty() }
-    }
-
-    private val archiveLock = kotlinx.coroutines.sync.Mutex()
-
-    /** Rewrites the archive file from the database now (self-check's fix, D-105). */
-    suspend fun rewriteArchiveFile() = writeArchiveFile()
-
-    /** Rewrites the archive file atomically (temp + fsync + rename); logged, never fatal. */
-    private suspend fun writeArchiveFile() = archiveLock.withLock {
-        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            val target = archiveFile()
-            val records = dao.recordsNow()
-            runCatching {
-                // Nothing archived and no file yet: nothing to write (no empty files left behind).
-                // An existing file is rewritten even when empty, so it never offers torrents
-                // that were restored or deleted from the Archive since.
-                if (records.none { it.archived } && !target.exists()) return@runCatching
-                target.parentFile?.mkdirs()
-                val tmp = java.io.File(target.parentFile, target.name + ".tmp")
-                java.io.FileOutputStream(tmp).use { out ->
-                    out.write(ArchiveFileDoc.JSON.encodeToString(ArchiveFileDoc.serializer(), ArchiveFileDoc.of(profile.accountId, nowUtc(), records)).toByteArray())
-                    out.fd.sync()
-                }
-                if (!tmp.renameTo(target)) { target.delete(); check(tmp.renameTo(target)) { "rename failed" } }
-            }.onFailure { e -> app.softfog.tbdm.log.AppLog.e("Torrents", e) { "Archive file not written: ${e.message}" } }
-        }
-    }
-
-    /** A refresh's effect on the records (D-098): first sight, new ids, archived torrents back in TorBox. */
-    private suspend fun syncRecords(list: List<TorrentDto>) {
-        val existing = dao.recordsNow().associateBy { it.torrentKey }
-        val live = list.map { t ->
-            RecordSync.Live(
-                SavedPaths.torrentKey(t.hash, t.id), t.hash?.lowercase(), t.id, t.name, t.size, t.files.size,
-                parseTorBoxTime(t.createdAt)?.truncatedTo(ChronoUnit.SECONDS)?.toString(), parseTorBoxTime(t.cachedAt)?.toEpochMilli(),
-                t.magnet?.takeIf { it.startsWith("magnet:", true) },
-            )
-        }
-        val changes = RecordSync.changes(live, existing, nowUtc())
-        if (changes.isEmpty()) return
-        dao.putRecords(changes)
-        if (changes.any { existing[it.torrentKey]?.archived == true }) writeArchiveFile()
-    }
-
-    /** The database stays open: it is shared with the download service (see [LibraryDb.open]). */
+    /** The databases stay open: they are shared with the download service (see [LibraryDb.open]). */
     fun close() = Unit
 
-    companion object {
-        const val SOURCE_AUTO = "auto"
-        const val SOURCE_USER = "user"
-        const val SOURCE_KEPT = "kept"
+    /**
+     * Every account's tables for session sync (D-111, D-118): the queue, History, Saved, rules,
+     * sorting folders and every account's torrents and files, each row marked with its profile;
+     * the Archive and the meta values are the browsing profile's, plus which profile that is.
+     * Read only: nothing writes a host's tables through it.
+     */
+    private inner class UnionMirror : MirrorDao {
+        override fun queue() = this@LibraryRepository.queue
+        override fun meta(keys: List<String>): Flow<List<MetaEntity>> = active.mirror.meta(keys).map { l ->
+            if (LibraryDao.META_ACTIVE_ACCOUNT in keys) l + MetaEntity(LibraryDao.META_ACTIVE_ACCOUNT, profile.id) else l
+        }
+        override fun torrents() = allTorrents
+        override fun files(): Flow<List<FileEntity>> = merged { it.files }
+        override fun records() = active.records
+        override fun categories() = this@LibraryRepository.categories.map { l -> l.distinctBy { it.torrentKey } }
+        override fun rules() = this@LibraryRepository.rules
+        override fun journal() = this@LibraryRepository.journal
+        override fun endpoints() = this@LibraryRepository.endpoints
+        override fun saved() = this@LibraryRepository.saved
+        override fun watched() = this@LibraryRepository.watched
+
+        private fun ro(): Nothing = error("A host's tables are read through sync, never written")
+        override suspend fun putQueue(rows: List<QueueItemEntity>) = ro()
+        override suspend fun putMeta(rows: List<MetaEntity>) = ro()
+        override suspend fun putTorrents(rows: List<TorrentEntity>) = ro()
+        override suspend fun putFiles(rows: List<FileEntity>) = ro()
+        override suspend fun putRecords(rows: List<TorrentRecordEntity>) = ro()
+        override suspend fun putCategories(rows: List<TorrentCategoryEntity>) = ro()
+        override suspend fun putRules(rows: List<DestinationRuleEntity>) = ro()
+        override suspend fun putJournal(rows: List<JournalEntity>) = ro()
+        override suspend fun putEndpoints(rows: List<EndpointEntity>) = ro()
+        override suspend fun putSaved(rows: List<SavedFileEntity>) = ro()
+        override suspend fun putWatched(rows: List<WatchedEntity>) = ro()
+        override suspend fun dropQueue(rows: List<QueueItemEntity>) = ro()
+        override suspend fun dropMeta(rows: List<MetaEntity>) = ro()
+        override suspend fun dropTorrents(rows: List<TorrentEntity>) = ro()
+        override suspend fun dropFiles(rows: List<FileEntity>) = ro()
+        override suspend fun dropRecords(rows: List<TorrentRecordEntity>) = ro()
+        override suspend fun dropCategories(rows: List<TorrentCategoryEntity>) = ro()
+        override suspend fun dropRules(rows: List<DestinationRuleEntity>) = ro()
+        override suspend fun dropJournal(rows: List<JournalEntity>) = ro()
+        override suspend fun dropEndpoints(rows: List<EndpointEntity>) = ro()
+        override suspend fun dropSaved(rows: List<SavedFileEntity>) = ro()
+        override suspend fun dropWatched(rows: List<WatchedEntity>) = ro()
+        override suspend fun clearQueue() = ro()
+        override suspend fun clearMeta(keys: List<String>) = ro()
+        override suspend fun clearTorrents() = ro()
+        override suspend fun clearFiles() = ro()
+        override suspend fun clearRecords() = ro()
+        override suspend fun clearCategories() = ro()
+        override suspend fun clearRules() = ro()
+        override suspend fun clearJournal() = ro()
+        override suspend fun clearEndpoints() = ro()
+        override suspend fun clearSaved() = ro()
+        override suspend fun clearWatched() = ro()
     }
 
-    private fun nowUtc(): String = Instant.now().truncatedTo(ChronoUnit.SECONDS).toString()
-
-    private fun TorrentDto.toEntity() = TorrentEntity(
-        id = id,
-        name = name,
-        size = size,
-        createdAt = parseTorBoxTime(createdAt)?.toEpochMilli(),
-        hash = hash,
-        downloadState = downloadState,
-        downloadFinished = downloadFinished == true,
-        fileCount = files.size,
-        cachedAt = parseTorBoxTime(cachedAt)?.toEpochMilli(),
-    )
+    companion object {
+        const val SOURCE_AUTO = AccountLibrary.SOURCE_AUTO
+        const val SOURCE_USER = AccountLibrary.SOURCE_USER
+        const val SOURCE_KEPT = AccountLibrary.SOURCE_KEPT
+    }
 }

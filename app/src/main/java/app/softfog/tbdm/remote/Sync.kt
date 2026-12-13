@@ -47,7 +47,7 @@ object Sync {
     }
 
     /** The meta keys that describe the host's data; the mirror's other meta keys are the viewer's own view preferences. */
-    val META_KEYS = listOf(LibraryDao.META_REFRESHED_AT, LibraryDao.META_AUTO_SORT)
+    val META_KEYS = listOf(LibraryDao.META_REFRESHED_AT, LibraryDao.META_AUTO_SORT, LibraryDao.META_ACTIVE_ACCOUNT)
 
     /** Rows encode with every field, so the mirror gets the host's values, not this build's defaults. */
     val rowJson = Json { encodeDefaults = true; ignoreUnknownKeys = true; explicitNulls = true }

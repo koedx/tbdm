@@ -46,7 +46,7 @@ data class SettingDef(
 
 object SettingsRegistry {
     val all: List<SettingDef> = listOf(
-        SettingDef("accounts", SettingSection.Account, SettingScope.Device, "TorBox accounts", listOf("datastore:profiles", "datastore:active_profile")),
+        SettingDef("accounts", SettingSection.Account, SettingScope.Device, "TorBox accounts", listOf("datastore:profiles", "datastore:active_profile", "datastore:next_profile_ordinal")),
         SettingDef("speedLimit", SettingSection.Downloads, SettingScope.Session, "Speed limit", listOf("prefs:downloads/speedCap"), remote = true, quickAction = true),
         SettingDef("retries", SettingSection.Downloads, SettingScope.Session, "Retries", listOf("prefs:downloads/retries", "prefs:downloads/retryMaxWait", "prefs:downloads/lazyRounds"), remote = true),
         SettingDef("autoSort", SettingSection.Downloads, SettingScope.Session, "Sort into Shows, Movies, Audiobooks", listOf("meta:auto_sort"), remote = true),
@@ -69,6 +69,7 @@ object SettingsRegistry {
         "prefs:remote/askedBattery" to "asked once about battery optimisation",
         "meta:refreshed_at" to "library cache state",
         "meta:categories_seeded" to "library cache state",
+        "meta:active_account" to "a session mirror's record of the host's browsing account (D-118)",
         "meta:completed_view" to "view preference, chosen on the view itself",
         "meta:library_categories" to "view preference, chosen on the view itself",
     )
