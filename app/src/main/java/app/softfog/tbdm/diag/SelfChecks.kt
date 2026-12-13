@@ -174,9 +174,13 @@ class SelfChecks(private val context: Context, private val graph: AppGraph) {
             }
         }
 
-        private suspend fun installUpdates(env: SelfCheckEnv): Outcome =
-            if (env.context.packageManager.canRequestPackageInstalls()) Outcome(CheckStatus.Pass, "TBxDM may install its updates")
-            else Outcome(CheckStatus.Warn, "Install unknown apps is off for TBxDM: an in-app update asks for it before it installs.", FixKind.UnknownSources)
+        private suspend fun installUpdates(env: SelfCheckEnv): Outcome {
+            // Whether TBxDM comes back by itself after an update, and how it did last time (D-117, SoftFog Core D-013).
+            val reopen = runCatching { app.softfog.core.SoftFog.updater.reopenSupport().summary }.getOrNull()
+            fun with(s: String) = listOfNotNull(s, reopen).joinToString("\n")
+            return if (env.context.packageManager.canRequestPackageInstalls()) Outcome(CheckStatus.Pass, with("TBxDM may install its updates"))
+            else Outcome(CheckStatus.Warn, with("Install unknown apps is off for TBxDM: an in-app update asks for it before it installs."), FixKind.UnknownSources)
+        }
 
         private suspend fun writeTest(env: SelfCheckEnv): Outcome {
             val lines = mutableListOf<String>()
