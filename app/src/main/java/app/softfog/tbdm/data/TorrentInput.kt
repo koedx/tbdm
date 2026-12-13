@@ -47,7 +47,7 @@ object TorrentInput {
      * Items are separated by whitespace, but a magnet copied from a web page often holds raw spaces
      * in its name (`dn=The Show 2020&tr=…`): on the same line, words after a magnet that are neither
      * a magnet nor a hash belong to it and are joined back with `%20`, so they aren't reported as
-     * "not recognised" (D-120).
+     * "not recognised" (D-121).
      */
     fun parse(text: String): Parsed {
         val tokens = ArrayList<String>()

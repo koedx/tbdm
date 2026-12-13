@@ -44,13 +44,13 @@ The Saved view (navigation bar, D-055) answers "where are my offline copies?". A
 - Header text: "Where your offline copies are. Mark where files live so you know what's available without downloading again."
 - Endpoints as sections: those mounted here first, then cards that are out, then other devices. Each header shows the name, "here / not inserted / another device", files, bytes and missing count; a tap opens Rename / Remove….
 - Under each, torrents (collapsed at first, natural order; the top bar's Expand all / Collapse all toggle opens or closes every one, D-119) with file count, bytes and missing count; expanded, each saved file with size, state and source ("found on disk", "marked by you").
-- A filter field under the top bar (D-120), the Library's fzf syntax and ⓘ help (`06-filter.md`), matches each file's TorBox path. While it is set, only matching files show, their torrents open, torrents within a place follow their best match and files their rank, places without a match are left out, and the field says "N matching files · selecting affects only these". The query is kept while the view is open (not stored).
+- A filter field under the top bar (D-121), the Library's fzf syntax and ⓘ help (`06-filter.md`), matches each file's TorBox path. While it is set, only matching files show, their torrents open, torrents within a place follow their best match and files their rank, places without a match are left out, and the field says "N matching files · selecting affects only these". The query is kept while the view is open (not stored).
 - Long press selects (torrent rows select all their files); the command bar offers **Forget** with Undo.
 - The download strip and navigation bar sit at the bottom, as in every view.
 
 ## Watched
 - A mark per file, kept until the user clears it: nothing clears it automatically, including deleting the file or re-adding the torrent. Never asked on completion ("Mark watched?" is never shown, user answer 2026-12-07).
-- Set or cleared from the Library selection bar (⋮ → Mark watched, Clear watched) and the info pane (one chip that toggles); Undo offered. Both act on the selection (D-120): while files under the info pane's item are selected, its chip marks or clears only those and says "(3 selected)"; with none selected it acts on the whole item.
+- Set or cleared from the Library selection bar (⋮ → Mark watched, Clear watched) and the info pane (one chip that toggles); Undo offered. Both act on the selection (D-121): while files under the info pane's item are selected, its chip marks or clears only those and says "(3 selected)"; with none selected it acts on the whole item.
 - Shown as Material's `visibility` eye after the name; watched rows are dimmed, so unwatched ones stand out. A folder or torrent is watched when all its files are (filled eye, dimmed), and shows an outlined eye when some are.
 - Table `watched` (schema 5), keyed by torrent key and TorBox path, so it survives a re-add.
 

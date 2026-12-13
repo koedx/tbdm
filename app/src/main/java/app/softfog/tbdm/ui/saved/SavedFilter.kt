@@ -6,7 +6,7 @@ import app.softfog.tbdm.filter.Query
 import app.softfog.tbdm.filter.Rank
 
 /**
- * The Saved view's filter (D-120): the Library's fzf syntax (spec 06-filter.md) over each record's
+ * The Saved view's filter (D-121): the Library's fzf syntax (spec 06-filter.md) over each record's
  * TorBox path (torrent folder / sub-folders / file). Pure, so it is unit-tested.
  */
 object SavedFilter {

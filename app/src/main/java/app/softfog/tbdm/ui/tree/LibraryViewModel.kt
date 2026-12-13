@@ -339,7 +339,7 @@ class LibraryViewModel(
             }
         }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
-    /** The Library's Categories chip (D-091), kept per profile; on until the user turns it off (D-120). */
+    /** The Library's Categories chip (D-091), kept per profile; on until the user turns it off (D-121). */
     val libraryCategories: StateFlow<Boolean> =
         repo.viewPref(LibraryDao.META_LIBRARY_CATEGORIES).map { it != "0" }.stateIn(viewModelScope, SharingStarted.Eagerly, true)
     fun setLibraryCategories(on: Boolean) { viewModelScope.launch { repo.setViewPref(LibraryDao.META_LIBRARY_CATEGORIES, if (on) "1" else "0") } }

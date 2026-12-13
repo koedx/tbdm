@@ -127,7 +127,7 @@ fun AddTorrentSheet(c: TorrentsController) {
                     Text(
                         when {
                             s.text.isBlank() -> "Paste magnets or 40-character info hashes, one per line"
-                            // What will be added first, then what will be skipped and why (D-120).
+                            // What will be added first, then what will be skipped and why (D-121).
                             parsed.unrecognised.isNotEmpty() -> (if (parsed.items.isNotEmpty()) "Ready: ${parsed.summary} · " else "") +
                                 "skipped, not a magnet or hash: ${parsed.unrecognised.take(3).joinToString(", ") { "\"${it.take(24)}\"" }}" +
                                 (if (parsed.unrecognised.size > 3) " +${parsed.unrecognised.size - 3}" else "")

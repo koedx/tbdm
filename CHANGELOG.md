@@ -12,6 +12,7 @@ starts with its highlights; changes land in Unreleased with the commit that make
 - Saved has the Library's filter: type to find a saved file (fzf syntax, ⓘ for help)
 - Library groups by categories from the start, and the sections run A to Z: Audiobooks, Movies, Shows, then Other
 - Mark watched and Clear watched in the info panel act only on the selected files when some are selected
+- Sessions: roles. When a device pairs, choose Owner (everything, for your own devices), Guest (sees the queue's progress, but not your file names, accounts, library, History or Saved) or Viewer (sees everything, changes nothing). Change it later in Remote access → Edit. Devices paired before keep Owner. Update both devices
 - Sessions: progress, speed and time left no longer freeze after you disconnect and attach again. The strip shows the phone's version and warns when it differs from this device's; its colour is softer; in battery saver it says progress updates less often
 - Expand all / Collapse all: one button in the top bar of Library, Completed (with Folders or Categories) and Saved
 - ☰ ends with the version; tap it for About and updates (a dot when an update is offered)

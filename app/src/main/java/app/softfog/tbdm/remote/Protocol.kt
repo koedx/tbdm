@@ -149,7 +149,11 @@ data class PairReveal(val nonce: String) : Frame
 // Host → attaching device
 
 @Serializable @SerialName("welcome")
-data class Welcome(val name: String, val status: String, val version: String? = null, val commit: String? = null, val proto: Int = 2) : Frame {
+data class Welcome(
+    val name: String, val status: String, val version: String? = null, val commit: String? = null, val proto: Int = 2,
+    /** This device's [Role] on the host (D-120); null from hosts before 0.7.6, which treat everyone as an Owner. */
+    val role: String? = null,
+) : Frame {
     companion object {
         const val OK = "ok"
         const val PAIRING = "pairing"

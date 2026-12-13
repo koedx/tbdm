@@ -605,7 +605,7 @@ private fun InfoPane(node: Node, vm: LibraryViewModel, defaultDestination: Strin
         )
         // Each action is one chip, so a label never wraps away from its action.
         val files = remember(node) { TreeBuilder.filesUnder(node) }
-        // Watched acts on the selection (D-120): while files under this item are selected, only
+        // Watched acts on the selection (D-121): while files under this item are selected, only
         // those are marked or cleared, and the chip says how many.
         val selectedKeys by vm.selected.collectAsStateWithLifecycle()
         val chosen = remember(files, selectedKeys) { files.filter { it.key in selectedKeys } }

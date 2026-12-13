@@ -36,6 +36,11 @@ data class Peer(
     val pairedAt: String? = null,
     /** Local id for the drawer (stable while fp is still unknown). */
     val id: String = java.util.UUID.randomUUID().toString(),
+    /**
+     * [Kind.Client]: what this device lets it do (D-120). [Kind.Host]: the role that host gave this
+     * device, from its last `welcome`. Devices paired before roles are Owners.
+     */
+    val role: Role = Role.Owner,
 ) {
     enum class Kind { Host, Client }
 

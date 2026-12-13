@@ -16,7 +16,7 @@
 - Selecting while filtered affects only visible files.
 
 ## Saved view
-- The Saved view has the same filter field and help (D-120, `16-saved.md`), over each saved file's TorBox path. Its lists are small, so it matches as the query changes, without a debounce.
+- The Saved view has the same filter field and help (D-121, `16-saved.md`), over each saved file's TorBox path. Its lists are small, so it matches as the query changes, without a debounce.
 
 ## Help
 - An ⓘ icon at the end of the filter field opens a bottom sheet with the syntax and examples; tapping an example puts it in the field (D-051).
