@@ -73,6 +73,12 @@ class RemoteClient(initial: Peer, private val store: PeerStore, private val disc
     private val groups = MutableStateFlow(Sync.Group.ALL.toSet())
     private val _notices = MutableSharedFlow<String>(extraBufferCapacity = 16, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     val notices: SharedFlow<String> = _notices.asSharedFlow()
+    /** The host's side of this session (D-114): moves, adds, Saved checks it runs for this device. */
+    private val _control = MutableStateFlow<ControlState?>(null)
+    val control: StateFlow<ControlState?> = _control.asStateFlow()
+    /** Changes the host made for this device that can be undone. */
+    private val _undos = MutableSharedFlow<UndoFrame>(extraBufferCapacity = 8, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    val undos: SharedFlow<UndoFrame> = _undos.asSharedFlow()
 
     fun start() {
         if (loop?.isActive == true) return
@@ -186,6 +192,8 @@ class RemoteClient(initial: Peer, private val store: PeerStore, private val disc
                     is InfoFrame -> _info.value = f.info
                     is Reply -> pending.remove(f.id)?.complete(f)
                     is Notice -> _notices.tryEmit(f.text)
+                    is ControlFrame -> _control.value = f.state
+                    is UndoFrame -> _undos.tryEmit(f)
                     is Bye -> {
                         if ("removed" in f.reason || "refused" in f.reason) throw Refused(f.reason)
                         _notices.tryEmit(f.reason)
@@ -221,6 +229,19 @@ class RemoteClient(initial: Peer, private val store: PeerStore, private val disc
 
     suspend fun op(op: String, keys: List<JobKey>? = null, position: Int? = null, value: Long? = null, text: String? = null, torrent: Long? = null, files: List<Long>? = null, confirm: Boolean = false, timeoutMs: Long = 30_000) =
         request({ Req(it, op, keys, torrent, files, position, value, text, confirm) }, timeoutMs)
+
+    /**
+     * Runs [a] in the host's session controller (D-114). Hosts before 0.7.1 don't know it: the
+     * answer says to update. Adding torrents and moving files can take a while, hence the timeout.
+     */
+    suspend fun act(a: Act, timeoutMs: Long = 120_000): Reply {
+        val proto = _hostProto.value
+        if (proto != null && proto < CONTROL_PROTOCOL) return Reply(-1, false, "Update TBxDM on ${_peer.value.display} to do this from here")
+        return request({ Req(it, Op.ACT, act = a) }, timeoutMs)
+    }
+
+    /** The folders in [path] on the host, or its storage roots when null (D-114). */
+    suspend fun dirs(path: String?): Reply = request({ Req(it, Op.DIRS, text = path) })
 
     /** Changes one of the host's session settings (D-109); the host answers with ok and why not. */
     suspend fun setSetting(id: String, value: String) = request({ Req(it, Op.SETTING, text = value, setting = id) })

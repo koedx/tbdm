@@ -332,6 +332,7 @@ class LibraryRepository(
     }
 
     /** One add's result, for the sheet's result list. */
+    @kotlinx.serialization.Serializable
     data class AddOutcome(val label: String, val ok: Boolean, val cached: Boolean, val message: String)
 
     /**

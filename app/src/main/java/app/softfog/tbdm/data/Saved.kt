@@ -12,6 +12,7 @@ import java.io.File
 data class VolumePath(val volumeId: String, val relPath: String)
 
 /** What the app sees of one saved copy right now. Ordered best first. */
+@kotlinx.serialization.Serializable
 enum class SavedState(val label: String) {
     /** On a mounted endpoint, found with the right size. */
     Here("here"),

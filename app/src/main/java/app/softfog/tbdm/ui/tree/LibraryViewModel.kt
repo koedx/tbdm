@@ -63,6 +63,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 
@@ -87,6 +88,7 @@ data class Preflight(val need: Long, val free: Long?, val where: String = "", va
 data class Interrupted(val items: List<QueueItemEntity> = emptyList(), val unknown: Int = 0, val keepUnsorted: Set<String> = emptySet())
 
 /** A move in progress (D-034): file [index] of [count], [done] of [total] bytes. */
+@kotlinx.serialization.Serializable
 data class MoveState(val index: Int, val count: Int, val name: String, val done: Long, val total: Long)
 
 /** One file to move when a destination changes. */
@@ -177,15 +179,28 @@ class LibraryViewModel(
      * Reads are the same either way; actions go to the host (D-113), never into the mirror.
      */
     val remote: app.softfog.tbdm.remote.RemoteClient? = null,
+    /**
+     * Run by the host's session controller for an attached device (D-114): it carries out that
+     * device's actions. No launch refresh, storage scans or backups: the host's own session does those.
+     */
+    private val headless: Boolean = false,
+    /** For tests and the host: how an attached session reaches the host; from [remote] by default. */
+    private val link: app.softfog.tbdm.remote.HostLink? = remote?.let { app.softfog.tbdm.remote.HostLink.of(it) },
 ) : ViewModel() {
 
     /** The host's name, for messages on an attached session. */
     private val host: String get() = remote?.peer?.value?.display ?: "the host"
 
-    /** On an attached session, says the action isn't in sessions yet (D-113) and returns true. */
-    private fun later(): Boolean {
-        if (remote == null) return false
-        say(app.softfog.tbdm.remote.comingIn071(host))
+    /** This device's own session, not an attached one and not the host's controller: it scans storage and keeps backups. */
+    private val ownSession: Boolean get() = remote == null && !headless
+
+    /**
+     * On an attached session, runs [a] in the host's session controller (D-114) and returns true.
+     * The question before it was asked here, from the mirror; the host checks again before acting.
+     */
+    private fun act(a: app.softfog.tbdm.remote.Act, then: suspend (app.softfog.tbdm.remote.Reply) -> Unit = {}): Boolean {
+        val l = link ?: return false
+        l.send(viewModelScope, ::say, a, then)
         return true
     }
 
@@ -262,7 +277,7 @@ class LibraryViewModel(
         repo.categories.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     fun setAutoSort(on: Boolean) {
-        if (later()) return
+        if (act(app.softfog.tbdm.remote.Act.SetAutoSort(on))) return
         viewModelScope.launch {
             repo.setAutoSort(on)
             _messages.send(
@@ -284,7 +299,7 @@ class LibraryViewModel(
         ?: downloads.state
 
     /** Saved copies, storage endpoints and Watched (D-063): the Library rows and the Saved view. */
-    val saved = app.softfog.tbdm.ui.saved.SavedController(repo, viewModelScope, volumes, ::say, { u -> viewModelScope.launch { _undoable.send(u) } }, blocked = { remote?.let { app.softfog.tbdm.remote.comingIn071(host) } })
+    val saved = app.softfog.tbdm.ui.saved.SavedController(repo, viewModelScope, volumes, ::say, { u -> viewModelScope.launch { _undoable.send(u) } }, host = link)
 
     /**
      * Adding torrents, removing them from TorBox and the Archive (D-097..D-100). Lazy: it reads the
@@ -296,7 +311,7 @@ class LibraryViewModel(
             offerUndo = { u -> viewModelScope.launch { _undoable.send(u) } },
             // After a running refresh, if any: TorBox's list changed since it started.
             refreshLibrary = { viewModelScope.launch { job?.join(); refreshAfterChange() } },
-            blocked = { remote?.let { app.softfog.tbdm.remote.comingIn071(host) } },
+            host = link,
         )
     }
 
@@ -356,7 +371,7 @@ class LibraryViewModel(
      */
     suspend fun preflight(): Preflight = computePreflight(repo, destination.value)
 
-    fun restartFromZero(o: ItemOutcome) { if (!later()) downloads.restartFromZero(o.torrentId, o.fileId) }
+    fun restartFromZero(o: ItemOutcome) { if (!act(app.softfog.tbdm.remote.Act.RestartFromZero(o.torrentId, o.fileId))) downloads.restartFromZero(o.torrentId, o.fileId) }
 
     fun clearProblems() { if (remote == null) downloads.clearProblems() }
 
@@ -755,7 +770,7 @@ class LibraryViewModel(
      * the stale record; the finished download records the new copy.
      */
     fun downloadAgain(r: app.softfog.tbdm.data.SavedFileEntity) {
-        if (later()) return
+        if (act(app.softfog.tbdm.remote.Act.DownloadAgain(r))) return
         viewModelScope.launch {
             val f = repo.file(r.torrentId, r.fileId)?.takeIf { it.path == r.path } ?: repo.fileByPath(r.path)
             if (f == null) { _messages.send("${r.path.substringAfterLast('/')} is no longer in your TorBox library"); return@launch }
@@ -865,28 +880,7 @@ class LibraryViewModel(
      * are already started or finished somewhere else, asks first whether to move them.
      */
     fun chooseDestination(node: Node, newDestination: String?) {
-        if (later()) return
-        viewModelScope.launch {
-            val torrentId = node.owningTorrentId
-            val rel = node.ruleKey
-            val current = repo.rulesNow()
-            val after = current.filterNot { it.torrentId == torrentId && it.relPath == rel } +
-                (newDestination?.let { listOf(DestinationRuleEntity(torrentId, rel, it)) } ?: emptyList())
-            val before = repo.resolver(destination.value, current)
-            val next = repo.resolver(destination.value, after)
-            val name = repo.torrentName(torrentId) ?: ""
-            val below = repo.queueNow().filter { it.torrentId == torrentId && inside(node, TreePaths.of(name, it.path)) }
-            val moves = withContext(Dispatchers.IO) {
-                below.mapNotNull { item ->
-                    val from = before(item).destination
-                    val to = next(item).destination
-                    if (from == to || !(item.job == JobState.Completed || item.bytesOnDisk > 0)) null
-                    else PlannedMove(item, File(from, item.path), File(to, item.path))
-                }
-            }
-            val ask = DestAsk(torrentId, rel, node.name, newDestination, moves)
-            if (moves.isEmpty()) applyDestination(ask, move = false) else _destAsk.value = ask
-        }
+        viewModelScope.launch { ask(destAsk(node.owningTorrentId, node.ruleKey, node.name, newDestination, null)) }
     }
 
     /**
@@ -894,24 +888,44 @@ class LibraryViewModel(
      * torrent are already started or finished elsewhere, asks first whether to move them.
      */
     fun chooseCategory(torrentId: Long, label: String, category: app.softfog.tbdm.data.Category) {
-        if (later()) return
-        viewModelScope.launch {
-            val keys = repo.torrentKeys()
-            val key = keys[torrentId] ?: "id:$torrentId"
+        viewModelScope.launch { ask(destAsk(torrentId, "", label, null, category)) }
+    }
+
+    private fun ask(ask: DestAsk) { if (ask.moves.isEmpty()) applyDestination(ask, move = false) else _destAsk.value = ask }
+
+    /**
+     * The change of a destination rule ([newDestination] for [rel] of [torrentId]) or of the
+     * torrent's sorting folder ([category]), with the files already started or finished at the old
+     * place. On an attached session this reads the mirror; the host works it out again before acting.
+     */
+    private suspend fun destAsk(torrentId: Long, rel: String, label: String, newDestination: String?, category: app.softfog.tbdm.data.Category?): DestAsk {
+        val current = repo.rulesNow()
+        val before = repo.resolver(destination.value, current)
+        val next = if (category != null) {
+            val key = repo.torrentKeys()[torrentId] ?: "id:$torrentId"
             val stored = repo.categoriesNow().mapNotNull { r -> app.softfog.tbdm.data.Category.of(r.category)?.let { r.torrentKey to it } }.toMap()
-            val before = repo.resolver(destination.value)
-            val next = repo.resolver(destination.value, categories = stored + (key to category))
-            val moves = withContext(Dispatchers.IO) {
-                repo.queueNow().filter { it.torrentId == torrentId }.mapNotNull { item ->
-                    val from = before(item).destination
-                    val to = next(item).destination
-                    if (from == to || !(item.job == JobState.Completed || item.bytesOnDisk > 0)) null
-                    else PlannedMove(item, File(from, item.path), File(to, item.path))
-                }
-            }
-            val ask = DestAsk(torrentId, "", label, null, moves, category)
-            if (moves.isEmpty()) applyDestination(ask, move = false) else _destAsk.value = ask
+            repo.resolver(destination.value, categories = stored + (key to category))
+        } else {
+            val after = current.filterNot { it.torrentId == torrentId && it.relPath == rel } +
+                (newDestination?.let { listOf(DestinationRuleEntity(torrentId, rel, it)) } ?: emptyList())
+            repo.resolver(destination.value, after)
         }
+        val name = repo.torrentName(torrentId) ?: ""
+        val below = repo.queueNow().filter { it.torrentId == torrentId && inside(rel, TreePaths.of(name, it.path)) }
+        val moves = withContext(Dispatchers.IO) {
+            below.mapNotNull { item ->
+                val from = before(item).destination
+                val to = next(item).destination
+                if (from == to || !(item.job == JobState.Completed || item.bytesOnDisk > 0)) null
+                else PlannedMove(item, File(from, item.path), File(to, item.path))
+            }
+        }
+        return DestAsk(torrentId, rel, label, newDestination, moves, category)
+    }
+
+    /** The host's session controller (D-114): an attached device's destination change, answered there. */
+    fun applyFromSession(a: app.softfog.tbdm.remote.Act.SetDestination) {
+        viewModelScope.launch { applyDestination(destAsk(a.torrent, a.rel, a.label, a.destination, a.category), a.move) }
     }
 
     /**
@@ -948,7 +962,6 @@ class LibraryViewModel(
      * there too (D-070): active ones (ticked; also those with a folder of their own) and completed ones.
      */
     fun chooseDefaultDestination(newDefault: String) {
-        if (later()) return
         if (File(newDefault).path == File(destination.value).path) return
         viewModelScope.launch {
             _relocate.value = RelocateAsk(app.softfog.tbdm.data.FOLLOW_DEFAULT, newDefault, relocationJobs())
@@ -959,7 +972,6 @@ class LibraryViewModel(
 
     /** Transfers → Move to… (D-070): the selected jobs go to [target], or back to the default folder with [FOLLOW_DEFAULT]. */
     fun moveSelectedJobsTo(target: String) {
-        if (later()) return
         val keys = selectedJobs().mapTo(HashSet()) { it.torrentId to it.fileId }
         if (keys.isEmpty()) return
         viewModelScope.launch {
@@ -973,32 +985,50 @@ class LibraryViewModel(
 
     fun cancelRelocate() { _relocate.value = null }
 
-    /** Checks write access and space on the target, then sets the default and rules and moves the files. */
+    /**
+     * Checks write access and space on the target, then sets the default and rules and moves the
+     * files. On an attached session the host checks its own storage and does it (D-114).
+     */
     fun confirmRelocate(keepFiles: Boolean = false) {
-        if (later()) return
         val ask = (_relocate.value ?: return).copy(keepFiles = keepFiles)
         if (ask.checking) return
         _relocate.value = ask.copy(checking = true, problem = null)
-        viewModelScope.launch {
-            val newDefault = ask.newDefault ?: destination.value
-            val plan = app.softfog.tbdm.data.Relocation.plan(ask.jobs, ask.target, newDefault, ask::chosen, defaultChanges = ask.newDefault != null)
-            val folder = File(if (ask.target == app.softfog.tbdm.data.FOLLOW_DEFAULT) newDefault else ask.target)
-            val problem = withContext(Dispatchers.IO) {
-                probeWrite(folder) ?: plan.need.entries.firstNotNullOfOrNull { (vol, need) ->
-                    val free = StorageAccess.freeBytes(plan.sample[vol] ?: vol)
-                    if (free != null && need + Preflight.MARGIN > free) {
-                        "Not enough space on $vol: this needs ${formatBytes(need)} (files moved there plus what is left to download), ${formatBytes(free)} is free."
-                    } else null
-                }
-            }
-            if (problem != null) {
-                AppLog.e("Destination") { "Move to ${folder.path} refused: $problem" }
-                _relocate.update { it?.copy(checking = false, problem = problem) }
-                return@launch
-            }
-            _relocate.value = null
-            runRelocation(ask, plan, newDefault, folder)
+        val done: (String?) -> Unit = { problem ->
+            if (problem != null) _relocate.update { it?.copy(checking = false, problem = problem) } else _relocate.value = null
         }
+        val keys = ask.jobs.map { app.softfog.tbdm.remote.JobKey(it.item.torrentId, it.item.fileId) }
+        val sent = act(app.softfog.tbdm.remote.Act.Relocate(ask.target, ask.newDefault, keys.takeIf { ask.newDefault == null }, ask.moveActive, ask.moveCompleted, keepFiles)) { r ->
+            done(if (r.ok) null else r.message ?: "$host didn't do it")
+        }
+        if (!sent) viewModelScope.launch { done(relocate(ask)) }
+    }
+
+    /** The host's session controller (D-114): an attached device's relocation, checked against this device's storage. Returns the problem, or null when it runs. */
+    suspend fun relocateFromSession(a: app.softfog.tbdm.remote.Act.Relocate): String? {
+        if (a.newDefault != null && File(a.newDefault).path == File(destination.value).path) return null
+        val jobs = relocationJobs(a.keys?.mapTo(HashSet()) { it.torrent to it.file })
+        return relocate(RelocateAsk(a.target, a.newDefault, jobs, a.moveActive, a.moveCompleted, keepFiles = a.keepFiles))
+    }
+
+    /** Checks the target's write access and space; then runs the relocation and returns null, or returns the problem. */
+    private suspend fun relocate(ask: RelocateAsk): String? {
+        val newDefault = ask.newDefault ?: destination.value
+        val plan = app.softfog.tbdm.data.Relocation.plan(ask.jobs, ask.target, newDefault, ask::chosen, defaultChanges = ask.newDefault != null)
+        val folder = File(if (ask.target == app.softfog.tbdm.data.FOLLOW_DEFAULT) newDefault else ask.target)
+        val problem = withContext(Dispatchers.IO) {
+            probeWrite(folder) ?: plan.need.entries.firstNotNullOfOrNull { (vol, need) ->
+                val free = StorageAccess.freeBytes(plan.sample[vol] ?: vol)
+                if (free != null && need + Preflight.MARGIN > free) {
+                    "Not enough space on $vol: this needs ${formatBytes(need)} (files moved there plus what is left to download), ${formatBytes(free)} is free."
+                } else null
+            }
+        }
+        if (problem != null) {
+            AppLog.e("Destination") { "Move to ${folder.path} refused: $problem" }
+            return problem
+        }
+        runRelocation(ask, plan, newDefault, folder)
+        return null
     }
 
     /** Writes and removes a small file in [dir], through the back end its downloads would use. Null when it works. */
@@ -1092,14 +1122,10 @@ class LibraryViewModel(
         return moved to failures
     }
 
-    private fun inside(node: Node, treePath: String) = when (node) {
-        is Node.Torrent -> true
-        is Node.Folder -> treePath.startsWith(node.path + "/")
-        is Node.File -> treePath == node.path
-    }
+    /** Whether a file at [treePath] is at or below the rule key [rel] ("" = the whole torrent). */
+    private fun inside(rel: String, treePath: String) = rel.isEmpty() || treePath == rel || treePath.startsWith("$rel/")
 
     fun confirmDestination(move: Boolean) {
-        if (later()) { _destAsk.value = null; return }
         val ask = _destAsk.value ?: return
         _destAsk.value = null
         applyDestination(ask, move)
@@ -1107,9 +1133,10 @@ class LibraryViewModel(
 
     fun cancelDestination() { _destAsk.value = null }
 
-    fun cancelMove() { moveJob?.cancel() }
+    fun cancelMove() { if (!act(app.softfog.tbdm.remote.Act.CancelMove)) moveJob?.cancel() }
 
     private fun applyDestination(ask: DestAsk, move: Boolean) {
+        if (act(app.softfog.tbdm.remote.Act.SetDestination(ask.torrentId, ask.relPath, ask.label, ask.newDestination, ask.category, move))) return
         moveJob = viewModelScope.launch {
             if (move) _moveState.value = MoveState(0, ask.moves.size, "", 0, 0)
             try {
@@ -1261,7 +1288,7 @@ class LibraryViewModel(
      */
     init {
         // Not for an attached session: the host refreshes and tidies its own queue (D-110).
-        if (remote == null) initLocal()
+        if (ownSession) initLocal()
     }
 
     private fun initLocal() {
@@ -1282,7 +1309,7 @@ class LibraryViewModel(
     }
 
     /** Retry now (D-104): ends the run's current wait. */
-    fun retryNow() { if (!later()) downloads.retryNow() }
+    fun retryNow() { if (!act(app.softfog.tbdm.remote.Act.RetryNow)) downloads.retryNow() }
 
     /**
      * Interrupted downloads (spec 08-downloads.md, Interrupted-download scan): `*.tbdm`
@@ -1294,7 +1321,7 @@ class LibraryViewModel(
 
     init {
         // Storage scans look at this device's files: an attached session's are on the host (D-110).
-        if (remote == null) viewModelScope.launch {
+        if (ownSession) viewModelScope.launch {
             val placement = combine(repo.rules, repo.categories, repo.autoSort) { r, c, a -> Triple(r, c, a) }
             combine(destination, run.map { it.running }.distinctUntilChanged(), placement, _moveState) { d, r, _, m -> Triple(d, r, m) }
                 .collectLatest { (dest, running, moving) ->
@@ -1558,7 +1585,7 @@ class LibraryViewModel(
 
     /** The long-press menu's "Rescan the queue": states and bytes are re-read from disk. */
     fun rescanQueue() {
-        if (onHostOnly("Rescanning the queue")) return
+        if (act(app.softfog.tbdm.remote.Act.RescanQueue)) return
         viewModelScope.launch {
             if (run.value.running) { _messages.send("A download is running; pause it before rescanning."); return@launch }
             AppLog.i("Queue") { "Manual rescan" }
@@ -1607,11 +1634,20 @@ class LibraryViewModel(
     // Last in the class on purpose: viewModelScope starts coroutines immediately (Main.immediate),
     // so they must not run before the properties they use are initialised (0.4.0 crashed on that).
     init {
-        if (remote == null) {
+        if (ownSession) {
             viewModelScope.launch { offerRestore() }
             viewModelScope.launch { backupQueue() }
         }
+        // An attached session (D-114): moves the host runs for this device show here, and its
+        // changes can be undone from here.
+        remote?.let { r ->
+            viewModelScope.launch { r.control.collect { c -> _moveState.value = c?.move } }
+            viewModelScope.launch { r.undos.collect { u -> _undoable.send(Undoable(u.text) { act(app.softfog.tbdm.remote.Act.Undo(u.id)) }) } }
+        }
     }
+
+    /** The host's session controller ends with the device's connection (D-114). */
+    fun close() { viewModelScope.cancel() }
 
     override fun onCleared() {
         repo.close()

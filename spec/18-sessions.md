@@ -2,7 +2,7 @@
 
 A **session** is one TBxDM's queue, downloads, storage and log, running on that device. Any TBxDM can **host** its session on the local network; another TBxDM **attaches** to it and controls it, like `tmux attach`: the work keeps running on the host, and detaching (or the network dropping) changes nothing there (D-074). Several devices can attach at once. The goal is managing the phone's queue and reading its Diagnostics from the tablet.
 
-Built in 0.6.0: hosting, pairing, the Owner role and the Sessions drawer. Since 0.7.0 an attached session shows the same screens as this device (D-110), fed from a synced copy of the host's data (D-111); 0.7.0 brings every screen and the actions listed under Parity, 0.7.1 the rest (D-113). Decided but not built yet (D-081, D-084): the Guest and Viewer roles, private jobs (`19-private-jobs.md`), an outbox that sends adds made while detached, and pulling one's private blobs over the session.
+Built in 0.6.0: hosting, pairing, the Owner role and the Sessions drawer. Since 0.7.0 an attached session shows the same screens as this device (D-110), fed from a synced copy of the host's data (D-111); 0.7.0 brought every screen and the actions listed under Parity, 0.7.1 the rest through the host's session controller (D-113, D-114). Decided but not built yet (D-081, D-084): the Guest and Viewer roles, private jobs (`19-private-jobs.md`), an outbox that sends adds made while detached, and pulling one's private blobs over the session.
 
 ## Device identity and pairing (D-075)
 - Each install makes one **device key** on first use: an EC P-256 key in Android Keystore (alias `tbdm_remote_identity`, non-exportable), with a self-signed certificate (CN=TBxDM). The device's id is the SHA-256 fingerprint of that certificate, shown in groups of four hex digits.
@@ -56,14 +56,26 @@ Each screen, action and synced table has one entry in the parity registry (`Sess
 | Start, Pause, Skip, Download again, Remove, Move to top/bottom/position, Clear completed, speed limit, battery saver | Same, run on the host (preflight there) | Host's run and battery |
 | Library: tree, filter, sort, categories, Archive tab, Refresh, add files to the queue | Same, host's cache; Refresh asks the host | |
 | History, Saved, Diagnostics, Power | Same, the host's | They describe the host's storage and downloads |
-| Destinations, sorting folders, Move to…, add/remove/restore torrents, Saved actions, auto-sorting switch | 0.7.1 (shown, says "Coming to sessions in 0.7.1") | Need the session controller |
-| Choosing a folder | 0.7.1: a browser of the host's storage roots and folders | The system picker sees only this device |
+| Destinations, sorting folders, Move to…, default download folder, add/remove/restore/delete archived torrents, Saved actions, Watched, auto-sorting switch, Retry now, Restart from zero, Rescan the queue, Undo | Same: asked here, run by the host's session controller (D-114) | |
+| Choosing a folder | The host folder browser: the host's storages, then their folders | The system picker sees only this device |
+| Import of the archive file, Storage volumes (grants) | This device only: "runs on <host> itself" | The file and the grants are the host's |
 | Diagnostics → Self-check | The host's checks; fixes that need no screen apply from here | Others need the host's own settings pages |
 | Settings | The host's session settings, then this device's own (`22-settings.md`, D-109) | Device settings (accounts, notifications, remote access, updates) are each device's own |
 | Android permission prompts (All files access, SD card grant, battery exemption), pairing approval, onboarding, API key, updater | This device only: "Do this on <host>" | Need the host's own system dialogs, or are secrets |
-| Interrupted-download and restore banners, reconcile and saved scans | This device only; the host runs them and its results arrive in the synced tables | They inspect storage |
+| Interrupted-download and restore banners, reconcile scan | This device only; the host runs them and its results arrive in the synced tables | They inspect storage |
+| Saved: whether each copy is here, away or missing | The host's checks, sent by its session controller | They inspect the host's storage |
 | Opening or sharing a saved file, download notifications | This device only | The file is on the host; the host notifies |
 | Private jobs, Guest and Viewer (later) | Filtered by the host before sending | Privacy and roles |
+
+## Session controller (D-114)
+- For each attached device on protocol 4, the host runs a **session controller**: its own Library view model without a screen (`LibraryViewModel` with `headless`), for the active account. No launch refresh, storage scans or backups: the host's own session does those. A change of the active account starts a new one; it ends with the connection.
+- A question is asked on the attaching device from its mirror, with the same dialog (move started files?, which jobs go to the new folder?, remove from TorBox?). The answer travels as an **action** (`req` with op `act` and an `act` object: `setDestination`, `relocate`, `addTorrents`, `removeTorrents`, `restoreTorrent`, `forgetArchived`, Saved actions, `watched`, `setAutoSort`, `retryNow`, `restartFromZero`, `rescanQueue`, `downloadAgain`, `cancelMove`, `undo`). The controller works it out again from the host's own data and storage and runs it through the same code as a tap on the host: the same checks, logs and messages.
+- What the controller says goes to that device only, as `notice`. A change it can undo goes out as `undo` (id, text); Undo in the snackbar sends `act` `undo` with the id. The last 8 stay undoable.
+- `ctl` (host → device) carries what the controller does for the device: a file move in progress (Cancel sends `cancelMove`), adding torrents (i/N and results), and Saved: each record's state on the host, the host's mounted storages, whether it is checking, and the offer to look for a relinked torrent's other missing files. Sent when it changes, at most once a second (10 s in battery saver), always the latest.
+- The space and write checks of Move to… and of a new default folder run on the host; a problem comes back in the reply and shows in the dialog as it would on the host.
+- Adding torrents sends the Add sheet (text, a `.torrent` file in base64, name, seeding); the reply carries what is left in the sheet and every result. Restoring from the Archive uses the host's own record, which keeps the `.torrent` bytes.
+- **Host folder browser**: request `dirs` lists the host's storages (path null) or the folders in one folder on them (hidden folders left out); a path outside the host's storages is refused. Choosing a folder anywhere in an attached session (destinations, Move to…, default folder, Find it…) uses it; the quick choices list the host's storages.
+- A host before 0.7.1 doesn't know `act`: the device says "Update TBxDM on <host> to do this from here".
 
 ## Sync (D-111)
 - The attaching device keeps a **mirror** of each paired host: a Room database with the app's own schema, `library-remote-<first 16 hex of the fingerprint>.db`, in app-private storage. Forget deletes it. The screens read the mirror exactly as they read this device's database.
@@ -74,7 +86,7 @@ Each screen, action and synced table has one entry in the parity registry (`Sess
 - The run (`run`) and host details (`info`) frames stay as in protocol 1; `run` adds the wait text. A host on protocol 2 sends no `rows`: the strip says "Update TBxDM on <host> for this view".
 
 ## Drift guard (D-112)
-Remote sessions must keep pace with the app. Shared composables and the shared view model make most changes reach them by construction. Everything else is declared: `SessionParityTest` fails the build when a navigation destination, a public view model operation or a Room table has no entry in `SessionParity.kt`, when an operation marked Same has no protocol operation, or when a table marked Same has no sync stream. CLAUDE.md states the invariant.
+Remote sessions must keep pace with the app. Shared composables and the shared view model make most changes reach them by construction. Everything else is declared: `SessionParityTest` fails the build when a navigation destination, a public view model operation or a Room table has no entry in `SessionParity.kt`, when an operation marked Same has no protocol operation, when a table marked Same has no sync stream, or when a session controller action (D-114) is used by no entry or an entry names one that doesn't exist. CLAUDE.md states the invariant.
 
 ## Storage
 - Each host's mirror: `library-remote-<16 hex>.db` (above). Deleted when the host is forgotten.

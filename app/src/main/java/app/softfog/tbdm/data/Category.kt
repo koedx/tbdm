@@ -5,6 +5,7 @@ package app.softfog.tbdm.data
  * destination and its torrent folder. [folder] is null for [None] (no sorting folder). Stored by
  * [name] in `torrent_category`.
  */
+@kotlinx.serialization.Serializable
 enum class Category(val folder: String?, val label: String) {
     Shows("Shows", "Shows"),
     Movies("Movies", "Movies"),

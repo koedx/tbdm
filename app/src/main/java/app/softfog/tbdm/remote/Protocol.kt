@@ -8,9 +8,11 @@ import kotlinx.serialization.json.Json
  * The session protocol (spec 18-sessions.md, Connection; D-076): one JSON object per line,
  * its type in "t". Version [PROTOCOL]; unknown fields are ignored so either side can add some.
  */
-const val PROTOCOL = 3
+const val PROTOCOL = 4
 /** Hosts on protocol 3 and later send `rows` (the mirror, D-111). */
 const val SYNC_PROTOCOL = 3
+/** Hosts on protocol 4 and later run actions through their session controller (`act`, `ctl`, `undo`; D-114). */
+const val CONTROL_PROTOCOL = 4
 /** Pairing needs protocol 2 (commitment step, D-085); paired devices on protocol 1 still attach. */
 const val PAIRING_PROTOCOL = 2
 const val DEFAULT_PORT = 47811
@@ -116,6 +118,8 @@ data class Req(
     val confirm: Boolean = false,
     /** [Op.SETTING]: the registry id of the setting; its new value is in [text] (D-109). */
     val setting: String? = null,
+    /** [Op.ACT]: the action the host's session controller runs for this device (D-114). */
+    val act: Act? = null,
 ) : Frame
 
 /**
@@ -168,7 +172,97 @@ data class Reply(
     val log: String? = null,
     /** Self-check results (D-105). */
     val checks: List<app.softfog.tbdm.diag.CheckResult>? = null,
+    /** [Op.DIRS]: the folders in the asked folder, or the storage roots (D-114). */
+    val dirs: List<DirEntry>? = null,
+    /** [Op.ACT] on [Act.AddTorrents]: what is left in the Add sheet after the run. */
+    val left: AddLeft? = null,
 ) : Frame
+
+/** A folder in the host's folder browser: [path] is absolute on the host. */
+@Serializable
+data class DirEntry(val name: String, val path: String, val free: Long? = null)
+
+/** The Add sheet after adding on the host: what failed stays, so a retry sends only that; [run] has each result. */
+@Serializable
+data class AddLeft(val text: String, val keepFile: Boolean, val run: app.softfog.tbdm.ui.addtorrent.AddRun? = null)
+
+/**
+ * The host's side of one attached device's session (D-114), from the session controller it runs
+ * for that device: progress and questions that come from the host's storage or from TorBox.
+ * Sent when it changes, at most once a second (10 s in battery saver), always the latest.
+ */
+@Serializable
+data class ControlState(
+    /** A file move the device asked for, in progress. */
+    val move: app.softfog.tbdm.ui.tree.MoveState? = null,
+    /** Adding torrents the device asked for: i/N and the results. */
+    val addRun: app.softfog.tbdm.ui.addtorrent.AddRun? = null,
+    /** Saved: each record's state on the host, by record key, and the host's mounted storages. */
+    val saved: Map<String, app.softfog.tbdm.data.SavedState> = emptyMap(),
+    val mounted: List<VolumeRow> = emptyList(),
+    val checking: Boolean = false,
+    /** Saved: after a relink, other missing files of the torrent to look for in [RebaseRow.folder]. */
+    val rebase: RebaseRow? = null,
+)
+
+/** A mounted storage volume of the host ([app.softfog.tbdm.storage.MountedVolume]). */
+@Serializable
+data class VolumeRow(val volumeId: String, val root: String, val description: String, val removable: Boolean)
+
+@Serializable
+data class RebaseRow(val folder: String, val torrentName: String, val records: List<app.softfog.tbdm.data.SavedFileEntity>)
+
+/** A file of the library, as an action names it. */
+@Serializable
+data class FileRef(val torrent: Long, val file: Long, val name: String, val path: String, val size: Long)
+
+/**
+ * An action the host's session controller runs for an attached device (D-114). The device asks
+ * its questions itself, from its mirror; the action carries the answer, and the host checks again
+ * against its own data and storage before it acts. `SessionParityTest` ties each to its entry.
+ */
+@Serializable
+sealed interface Act {
+    @Serializable @SerialName("setAutoSort") data class SetAutoSort(val on: Boolean) : Act
+    @Serializable @SerialName("restartFromZero") data class RestartFromZero(val torrent: Long, val file: Long) : Act
+    @Serializable @SerialName("retryNow") data object RetryNow : Act
+    @Serializable @SerialName("rescanQueue") data object RescanQueue : Act
+    @Serializable @SerialName("downloadAgain") data class DownloadAgain(val record: app.softfog.tbdm.data.SavedFileEntity) : Act
+    /** A destination rule ([destination], null = inherit) or a sorting folder ([category]) for [rel] of [torrent]; [move] answers "move started files?". */
+    @Serializable @SerialName("setDestination") data class SetDestination(
+        val torrent: Long, val rel: String, val label: String, val destination: String?, val category: app.softfog.tbdm.data.Category?, val move: Boolean,
+    ) : Act
+    /** A new default folder ([newDefault]) or Move to… [target] for [keys] (null = every job), with the dialog's choices. */
+    @Serializable @SerialName("relocate") data class Relocate(
+        val target: String, val newDefault: String?, val keys: List<JobKey>?, val moveActive: Boolean, val moveCompleted: Boolean, val keepFiles: Boolean,
+    ) : Act
+    @Serializable @SerialName("cancelMove") data object CancelMove : Act
+    /** Undo of a change the host offered it for ([UndoFrame]). */
+    @Serializable @SerialName("undo") data class Undo(val id: Int) : Act
+
+    @Serializable @SerialName("recheckSaved") data object RecheckSaved : Act
+    @Serializable @SerialName("renameEndpoint") data class RenameEndpoint(val endpoint: String, val name: String) : Act
+    @Serializable @SerialName("keepSuggestedName") data class KeepSuggestedName(val endpoint: String) : Act
+    @Serializable @SerialName("addDevice") data class AddDevice(val name: String) : Act
+    @Serializable @SerialName("removeEndpoint") data class RemoveEndpoint(val endpoint: String) : Act
+    @Serializable @SerialName("forgetSaved") data class ForgetSaved(val records: List<app.softfog.tbdm.data.SavedFileEntity>) : Act
+    @Serializable @SerialName("relinkTo") data class RelinkTo(val record: app.softfog.tbdm.data.SavedFileEntity, val endpoint: String) : Act
+    @Serializable @SerialName("relinkIn") data class RelinkIn(val record: app.softfog.tbdm.data.SavedFileEntity, val folder: String, val searchRoot: String) : Act
+    @Serializable @SerialName("markElsewhere") data class MarkElsewhere(val record: app.softfog.tbdm.data.SavedFileEntity, val endpoint: String) : Act
+    @Serializable @SerialName("addDeviceAndMark") data class AddDeviceAndMark(val record: app.softfog.tbdm.data.SavedFileEntity, val name: String) : Act
+    @Serializable @SerialName("confirmRebase") data object ConfirmRebase : Act
+    @Serializable @SerialName("cancelRebase") data object CancelRebase : Act
+    @Serializable @SerialName("markSavedOn") data class MarkSavedOn(val files: List<FileRef>, val endpoint: String) : Act
+    @Serializable @SerialName("watched") data class Watched(val files: List<FileRef>, val on: Boolean) : Act
+
+    /** The Add sheet's text and `.torrent` file (base64), with the name and seeding choices. */
+    @Serializable @SerialName("addTorrents") data class AddTorrents(
+        val text: String, val fileName: String? = null, val file: String? = null, val name: String? = null, val seed: Int? = null,
+    ) : Act
+    @Serializable @SerialName("removeTorrents") data class RemoveTorrents(val ids: List<Long>, val archive: Boolean) : Act
+    @Serializable @SerialName("restoreTorrent") data class RestoreTorrent(val key: String) : Act
+    @Serializable @SerialName("forgetArchived") data class ForgetArchived(val key: String) : Act
+}
 
 /**
  * Rows of one synced stream (D-111): a full snapshot, or what changed since the last `rows` of this
@@ -187,6 +281,14 @@ data class Rows(
 
 @Serializable
 data class RowsBody(val rows: List<kotlinx.serialization.json.JsonObject> = emptyList(), val gone: List<kotlinx.serialization.json.JsonObject> = emptyList())
+
+/** The host's side of this device's session (D-114). Protocol 4. */
+@Serializable @SerialName("ctl")
+data class ControlFrame(val state: ControlState) : Frame
+
+/** A change the host made for this device that can be undone: Undo sends [Act.Undo] with [id]. Protocol 4. */
+@Serializable @SerialName("undo")
+data class UndoFrame(val id: Int, val text: String) : Frame
 
 @Serializable @SerialName("notice")
 data class Notice(val text: String) : Frame
@@ -221,6 +323,10 @@ object Op {
     const val SELF_CHECK = "selfCheck"
     /** Changes one session setting on the host: [Req.setting] and the value in [Req.text] (D-109). */
     const val SETTING = "setting"
+    /** Runs [Req.act] in the host's session controller for this device (D-114). */
+    const val ACT = "act"
+    /** Lists the folders in [Req.text] on the host, or its storage roots when null (D-114). */
+    const val DIRS = "dirs"
 }
 
 object Wire {

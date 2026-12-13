@@ -52,4 +52,15 @@ class SyncTest {
         val sub = Sub(listOf(Sync.Group.CORE, Sync.Group.HISTORY), mapOf("queue" to "abc"))
         assertEquals(sub, Wire.decode(Wire.encode(sub)))
     }
+
+    @Test fun actionsAndControlRoundTrip() {
+        val acts = listOf(
+            Req(7, Op.ACT, act = Act.SetDestination(1, "Show/S01", "S01", "/storage/emulated/0/Download/torbox", null, move = true)),
+            Req(8, Op.ACT, act = Act.RetryNow),
+            Req(9, Op.ACT, act = Act.Relocate("/x", null, listOf(JobKey(1, 2)), true, false, keepFiles = false)),
+        )
+        acts.forEach { assertEquals(it, Wire.decode(Wire.encode(it))) }
+        val ctl = ControlFrame(ControlState(move = app.softfog.tbdm.ui.tree.MoveState(1, 2, "a.mkv", 10, 20), checking = true))
+        assertEquals(ctl, Wire.decode(Wire.encode(ctl)))
+    }
 }

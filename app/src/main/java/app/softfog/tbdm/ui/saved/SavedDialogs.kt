@@ -1,9 +1,5 @@
 package app.softfog.tbdm.ui.saved
 
-import android.net.Uri
-import android.provider.DocumentsContract
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -26,7 +22,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -34,8 +29,6 @@ import app.softfog.tbdm.R
 import app.softfog.tbdm.data.EndpointEntity
 import app.softfog.tbdm.data.SavedFileEntity
 import app.softfog.tbdm.download.formatBytes
-import app.softfog.tbdm.storage.SafBackend
-import app.softfog.tbdm.storage.pathForDocumentId
 
 /** Every dialog of saved copies and endpoints (D-063); shown by the Library and the Saved view. */
 @Composable
@@ -131,16 +124,9 @@ fun placeKind(e: EndpointEntity, mounted: Set<String>): String = when {
 private fun RelinkSheet(ctl: SavedController, r: SavedFileEntity, onDownloadAgain: ((SavedFileEntity) -> Unit)?) {
     val endpoints by ctl.endpoints.collectAsStateWithLifecycle()
     val mounted by ctl.mounted.collectAsStateWithLifecycle()
-    val context = LocalContext.current
     var error by remember { mutableStateOf<String?>(null) }
-    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree: Uri? ->
-        if (tree == null) return@rememberLauncherForActivityResult
-        val path = if (tree.authority == SafBackend.EXTERNAL_STORAGE_AUTHORITY) {
-            pathForDocumentId(DocumentsContract.getTreeDocumentId(tree), SafBackend.primaryRoot)
-        } else null
-        if (path == null) error = "That folder isn't on this device's storage; pick one on internal storage or a card."
-        else ctl.relinkIn(r, path)
-    }
+    // Android's picker here, the host folder browser on an attached session (D-114).
+    val pick = app.softfog.tbdm.ui.common.rememberFolderChooser(onPath = { ctl.relinkIn(r, java.io.File(it)) }, onError = { error = it }, mustCreate = false)
     val here = endpoints.filter { it.volumeId != null && it.volumeId in mounted }
     val where = endpoints.firstOrNull { it.id == r.endpointId }?.name ?: r.endpointId
     ModalBottomSheet(onDismissRequest = ctl::closeRelink) {
@@ -152,7 +138,7 @@ private fun RelinkSheet(ctl: SavedController, r: SavedFileEntity, onDownloadAgai
             here.forEach { e ->
                 SheetRow(R.drawable.ic_offline_pin, e.name) { ctl.relinkTo(r, e) }
             }
-            SheetRow(R.drawable.ic_folder_open, "Find it… (choose a folder)") { pick.launch(null) }
+            SheetRow(R.drawable.ic_folder_open, "Find it… (choose a folder)") { pick.pickAny() }
             // Moved somewhere this device can't see (D-064): another device, or a card that is out.
             val away = endpoints.filter { it.volumeId == null || it.volumeId !in mounted }
             Text("Saved somewhere this device can't see", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))

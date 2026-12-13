@@ -55,6 +55,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.net.ServerSocket
 import java.net.SocketTimeoutException
@@ -102,6 +103,8 @@ class HostServer(private val context: Context, private val graph: AppGraph, priv
         /** Stream groups the device wants now and the versions it holds (D-111). */
         val groups = MutableStateFlow(setOf(Sync.Group.CORE))
         @Volatile var have: Map<String, String> = emptyMap()
+        /** Runs this device's actions (D-114), for the active account; protocol 4 and later. */
+        @Volatile var controller: SessionController? = null
     }
 
     @Synchronized
@@ -297,6 +300,7 @@ class HostServer(private val context: Context, private val graph: AppGraph, priv
             onAttach(c.device)
             broadcast(Notice("$name attached"), except = fp)
             val sync = if (hello.proto >= SYNC_PROTOCOL) scope?.let { startSync(c, it) } else null
+            val control = if (hello.proto >= CONTROL_PROTOCOL) scope?.let { startController(c, it) } else null
             try {
             while (true) {
                 val f = try { link.receive() } catch (_: SocketTimeoutException) { AppLog.i("Remote") { "$name: no ping for 60 s" }; null } ?: break
@@ -307,7 +311,12 @@ class HostServer(private val context: Context, private val graph: AppGraph, priv
                     else -> Unit
                 }
             }
-            } finally { sync?.forEach { it.cancel() } }
+            } finally {
+                sync?.forEach { it.cancel() }
+                control?.cancel()
+                c.controller?.close()
+                c.controller = null
+            }
         } catch (e: Exception) {
             AppLog.d("Remote") { "Connection from ${link.ip} ended: ${e.message}" }
         } finally {
@@ -348,6 +357,32 @@ class HostServer(private val context: Context, private val graph: AppGraph, priv
                     }
             }
         }
+    }
+
+    /**
+     * The session controller for [c] (D-114), one per account: a change of the active account
+     * starts a new one, so the device's actions always go to the account its mirror shows.
+     */
+    private fun startController(c: Conn, s: CoroutineScope): Job = s.launch {
+        graph.profiles.activeProfile.distinctUntilChanged { a, b -> a?.id == b?.id }.collect { p ->
+            c.controller?.close()
+            c.controller = p?.let { prof -> withContext(Dispatchers.Main) { SessionController(context, graph, prof, c.link::trySend, s) } }
+        }
+    }
+
+    /** The host folder browser (D-114): storage roots, or the folders in one folder on them. */
+    private fun dirs(r: Req): Reply {
+        val vols = Volumes.mounted(context).sortedBy { it.removable }
+        val path = r.text ?: return Reply(r.id, true, dirs = vols.map { v ->
+            DirEntry(if (v.removable) "SD card (${v.description})" else "Internal storage", v.root.path, StorageAccess.freeBytes(v.root.path))
+        })
+        val dir = java.io.File(path)
+        if (vols.none { v -> dir.path == v.root.path || dir.path.startsWith(v.root.path.trimEnd('/') + "/") }) {
+            return Reply(r.id, false, "$path isn't on a storage of ${store.deviceName.value}")
+        }
+        val list = dir.listFiles()?.filter { it.isDirectory && !it.name.startsWith(".") }?.sortedBy { it.name.lowercase() }
+            ?: return Reply(r.id, false, "Can't list $path on ${store.deviceName.value}", dirs = emptyList())
+        return Reply(r.id, true, dirs = list.map { DirEntry(it.name, it.path) })
     }
 
     /** Asks the user here; true when accepted (D-075). */
@@ -510,6 +545,12 @@ class HostServer(private val context: Context, private val graph: AppGraph, priv
                 Reply(r.id, true, said, checks = checks.run())
             }
             Op.SETTING -> setSetting(c, r, repo)
+            Op.ACT -> {
+                val a = r.act ?: return Reply(r.id, false, "No action")
+                val ctl = c.controller ?: return Reply(r.id, false, "${store.deviceName.value} is still getting ready; try again")
+                ctl.run(r.id, a, c.name)
+            }
+            Op.DIRS -> dirs(r)
             else -> Reply(r.id, false, "Unknown request ${r.op}; update TBxDM on both devices")
         }
     }

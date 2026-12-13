@@ -147,8 +147,8 @@ class MainActivity : ComponentActivity() {
                                             v, sessionDestination,
                                             onBack = { showSettings = false },
                                             onOpenAccounts = { showAccounts = true },
-                                            // Storage volumes are this device's; the host's come with 0.7.1 (D-113).
-                                            onOpenStorage = { if (onHost) v.say(app.softfog.tbdm.remote.comingIn071(remote?.peer?.value?.display ?: "the host")) else showStorage = true },
+                                            // Storage volumes and their grants need the host's own system dialogs (D-114).
+                                            onOpenStorage = { if (onHost) v.say("Storage volumes and their grants are checked on ${remote?.peer?.value?.display ?: "the host"} itself") else showStorage = true },
                                             onOpenRemoteAccess = { showRemoteAccess = true },
                                             onOpenLog = { showLog = true },
                                             onOpenAbout = { about = AboutPage.About },

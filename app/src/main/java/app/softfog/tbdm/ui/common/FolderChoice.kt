@@ -21,6 +21,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.softfog.tbdm.ui.remote.hostName
 import app.softfog.tbdm.download.StorageAccess
 import app.softfog.tbdm.storage.MountedVolume
 import app.softfog.tbdm.storage.SafBackend
@@ -48,6 +52,8 @@ class FolderChooser internal constructor(val pickAny: () -> Unit, val pickVolume
  */
 @Composable
 fun rememberFolderChooser(onPath: (String) -> Unit, onError: (String?) -> Unit, mustCreate: Boolean = true): FolderChooser {
+    // An attached session chooses among the host's folders (D-114): Android's picker sees only this device.
+    app.softfog.tbdm.ui.remote.LocalRemote.current?.let { return rememberHostFolderChooser(it, onPath) }
     val context = LocalContext.current
     val done by rememberUpdatedState(onPath)
     val fail by rememberUpdatedState(onError)
@@ -86,17 +92,79 @@ fun rememberFolderChooser(onPath: (String) -> Unit, onError: (String?) -> Unit, 
     }
 }
 
-/** The mounted storage volumes, internal first. */
+/** The mounted storage volumes, internal first; on an attached session the host's (D-114). */
 @Composable
 fun rememberVolumes(): List<MountedVolume> {
+    app.softfog.tbdm.ui.remote.LocalRemote.current?.let { r ->
+        val control by r.control.collectAsStateWithLifecycle()
+        return control?.mounted.orEmpty().map { MountedVolume(it.volumeId, File(it.root), it.description, it.removable) }.sortedBy { it.removable }
+    }
     val context = LocalContext.current
     return remember { Volumes.mounted(context).sortedBy { it.removable } }
 }
 
-/** Free space at [path], measured off the main thread; null while unknown. */
+/** Free space at [path], measured off the main thread; null while unknown. On an attached session, the host's storage's. */
 @Composable
-fun freeSpace(path: String): Long? =
-    produceState<Long?>(null, path) { value = withContext(Dispatchers.IO) { StorageAccess.freeBytes(path) } }.value
+fun freeSpace(path: String): Long? {
+    app.softfog.tbdm.ui.remote.LocalRemote.current?.let { r ->
+        val info by r.info.collectAsStateWithLifecycle()
+        return info?.storages?.firstOrNull { s -> val root = s.path.removeSuffix("/$TBXDM_ROOT"); path == root || path.startsWith("$root/") }?.free
+    }
+    return produceState<Long?>(null, path) { value = withContext(Dispatchers.IO) { StorageAccess.freeBytes(path) } }.value
+}
+
+/**
+ * The host folder browser (D-114): the host's storages, then the folders in each, listed by the
+ * host. A quick choice takes a storage's TBxDM root; the host creates it when it first writes there.
+ */
+@Composable
+private fun rememberHostFolderChooser(remote: app.softfog.tbdm.remote.RemoteClient, onPath: (String) -> Unit): FolderChooser {
+    val done by rememberUpdatedState(onPath)
+    var browsing by remember { mutableStateOf(false) }
+    if (browsing) HostFolderDialog(remote, onPick = { browsing = false; done(it) }, onDismiss = { browsing = false })
+    return remember(remote) { FolderChooser(pickAny = { browsing = true }, pickVolume = { v -> done(File(v.root, TBXDM_ROOT).path) }) }
+}
+
+@Composable
+private fun HostFolderDialog(remote: app.softfog.tbdm.remote.RemoteClient, onPick: (String) -> Unit, onDismiss: () -> Unit) {
+    var path by remember { mutableStateOf<String?>(null) }
+    var roots by remember { mutableStateOf<List<String>>(emptyList()) }
+    val listing by produceState<app.softfog.tbdm.remote.Reply?>(null, path) {
+        value = null
+        value = remote.dirs(path).also { r -> if (path == null && r.ok) roots = r.dirs.orEmpty().map { it.path } }
+    }
+    val host = remote.hostName()
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (path == null) "Folders on $host" else path!!.substringAfterLast('/')) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                path?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                val r = listing
+                when {
+                    r == null -> Text("Asking $host…", modifier = Modifier.padding(top = 8.dp))
+                    r.dirs.isNullOrEmpty() -> Text(r.message ?: "No folders here", modifier = Modifier.padding(top = 8.dp))
+                    else -> r.dirs.forEach { d ->
+                        TextButton(onClick = { path = d.path }) {
+                            Text(d.name + (d.free?.let { " · ${formatBytes(it)} free" } ?: ""), maxLines = 1)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { path?.let(onPick) }, enabled = path != null) { Text("Use this folder") } },
+        dismissButton = {
+            TextButton(onClick = {
+                val p = path
+                when {
+                    p == null -> onDismiss()
+                    p in roots -> path = null
+                    else -> path = p.substringBeforeLast('/')
+                }
+            }) { Text(if (path == null) "Cancel" else "Up") }
+        },
+    )
+}
 
 /** One quick choice per storage: "<storage> › Download/torbox", with its free space when [withFree]. */
 @Composable
