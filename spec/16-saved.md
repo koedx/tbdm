@@ -43,7 +43,7 @@ The Saved view (navigation bar, D-055) answers "where are my offline copies?". A
 - Top bar: "Saved", subtitle "N files · size · M place(s)"; refresh icon (check again, spinner while checking); ⋮ → Add another device.
 - Header text: "Where your offline copies are. Mark where files live so you know what's available without downloading again."
 - Endpoints as sections: those mounted here first, then cards that are out, then other devices. Each header shows the name, "here / not inserted / another device", files, bytes and missing count; a tap opens Rename / Remove….
-- Under each, torrents (collapsed at first, natural order) with file count, bytes and missing count; expanded, each saved file with size, state and source ("found on disk", "marked by you").
+- Under each, torrents (collapsed at first, natural order; the top bar's Expand all / Collapse all toggle opens or closes every one, D-119) with file count, bytes and missing count; expanded, each saved file with size, state and source ("found on disk", "marked by you").
 - Long press selects (torrent rows select all their files); the command bar offers **Forget** with Undo.
 - The download strip and navigation bar sit at the bottom, as in every view.
 

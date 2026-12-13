@@ -13,7 +13,7 @@
 - Sub-folders before files, numeric-aware natural sort (1 < 02 < 2 < 10).
 - **Categories** filter chip (D-091), beside Hide saved and Hide watched: the roots split into sections Shows, Movies, Audiobooks, Other, in that fixed order, empty ones hidden. A torrent's category is its sorting folder (`17-auto-sorting.md`) when one is stored, else what the rules detect from its files; "No sorting folder" goes under Other. Each section has a sticky header (pinned while its section scrolls) with `›`/`⌄` and counts, `Shows · 12 torrents · 340 files · 1.2 TiB`; tapping it folds or opens the section. Sort applies inside each section; while filtering, sections stay, rows keep the ranked order and counts cover what is shown. The chip's state is kept per profile.
 - Roots sort by Name, Date added or Size from the Sort icon's menu (Google Drive's pattern): the active field shows ↑ or ↓; tapping it again reverses it; another field starts in its natural direction (A–Z, newest, largest). Ties sort by name.
-- Expand or collapse a node; expand everything below a node.
+- Expand or collapse a node; expand everything below a node. The top bar's Expand all / Collapse all toggle (D-119, Material `unfold_more` / `unfold_less`, after Sort) opens every torrent and folder of the tree as shown, or closes them all; it offers Collapse all while anything is open.
 - The whole row is the touch target (at least 48 dp tall). Tapping the row focuses and expands it. Tapping the checkbox, or long-pressing the row, selects or deselects it.
 
 ## Times

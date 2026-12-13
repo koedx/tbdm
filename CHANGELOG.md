@@ -8,6 +8,10 @@ starts with its highlights; changes land in Unreleased with the commit that make
 ## [Unreleased]
 
 ### Highlights
+- Sessions: progress, speed and time left no longer freeze after you disconnect and attach again. The strip shows the phone's version and warns when it differs from this device's; its colour is softer; in battery saver it says progress updates less often
+- Expand all / Collapse all: one button in the top bar of Library, Completed (with Folders or Categories) and Saved
+- ☰ ends with the version; tap it for About and updates (a dot when an update is offered)
+- The account menu at the top of Library has Add account, so you don't need to go to Settings
 - Several TorBox accounts: Settings → TorBox accounts → Add account. Tap the account name at the top of Library to switch; the Library, refresh, adding and removing torrents follow it, while Transfers, History and Saved show every account. All accounts share one queue, still one file at a time, each file downloading with its own account's key. While the queue mixes accounts, each job shows its account's letter in a coloured circle and chips filter by account. Change an account's letter or colour by tapping it in Settings; Remove forgets an account. In a session, the switcher lists the phone's accounts
 - After an in-app update TBxDM tries to reopen by itself; if Android doesn't allow it, the "updated" notification pops up with an Open button. Diagnostics → Self-check → Installing updates says which it is on this device (SoftFog Core 0.8.0)
 - ☰ opens by swiping right from the left edge too, like MiXplorer; swiping a job anywhere else still skips or removes it. The menu now also holds Storage, TorBox account, Diagnostics, Updates and Settings (Settings moved there from the ⋮ menus). Settings → Gestures turns the edge swipe or any job swipe off

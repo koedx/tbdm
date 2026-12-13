@@ -13,6 +13,7 @@ import androidx.lifecycle.viewmodel.initializer
 import kotlinx.coroutines.flow.map
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
@@ -44,7 +45,7 @@ val LocalRemote = staticCompositionLocalOf<RemoteClient?> { null }
 
 /**
  * Above the top bar of every screen of an attached session (spec 18-sessions.md): "On Phone ·
- * Connected · battery 84% · 1 attached", in the tertiary container colour, so it is always clear
+ * Connected · battery 84% · 1 attached", in the secondary container colour, so it is always clear
  * whose data is shown. Tap for Speed limit, the host's update (D-116), Reconnect and Disconnect.
  */
 @Composable
@@ -59,11 +60,15 @@ fun SessionStrip(client: RemoteClient, onSpeed: () -> Unit, onDisconnect: () -> 
     val power = info?.battery?.let { " · battery $it%" + if (info?.charging == true) ", charging" else "" } ?: ""
     val asOf = receivedAt?.let { " (as of ${LocalTime.dateTime(it)})" } ?: ""
     val attached = info?.attached?.size ?: 0
+    // The host's version (D-119): a mismatch is the first thing to rule out when something looks wrong.
+    val hostVersion = info?.version
+    val mismatch = hostVersion != null && hostVersion != app.softfog.tbdm.AppInfo.APP_VERSION
+    val version = hostVersion?.let { " · v$it" } ?: ""
     val text = when (val s = state) {
         ConnState.Connecting -> "On $name · Connecting…$asOf"
         is ConnState.Pairing -> "Pairing: accept on $name if it shows ${Pairing.spaced(s.code)}"
         ConnState.Connected -> if ((proto ?: SYNC_PROTOCOL) < SYNC_PROTOCOL) "On $name · Update TBxDM on $name for this view"
-            else "On $name · Connected$power · $attached attached"
+            else "On $name$version · Connected$power · $attached attached"
         is ConnState.Reconnecting -> "On $name · Reconnecting in ${s.inSeconds} s$asOf · ${s.why}"
         is ConnState.Failed -> s.why
     }
@@ -74,10 +79,26 @@ fun SessionStrip(client: RemoteClient, onSpeed: () -> Unit, onDisconnect: () -> 
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     fun send(text: String) = scope.launch { onSay(runCatching { client.update(text).message }.getOrElse { it.message } ?: "") }
     val updateLine = update?.status ?: update?.label?.let { "Update $it available on $name" }
-    Surface(color = MaterialTheme.colorScheme.tertiaryContainer, contentColor = MaterialTheme.colorScheme.onTertiaryContainer, modifier = Modifier.fillMaxWidth()) {
+    // The soft tone of SoftFog Core's dev-channel card (D-119), not a loud one: the strip is always there.
+    Surface(color = MaterialTheme.colorScheme.secondaryContainer, contentColor = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.fillMaxWidth()) {
         Box(Modifier.statusBarsPadding()) {
             Column(Modifier.fillMaxWidth().clickable { menu = true }.padding(horizontal = 16.dp, vertical = 6.dp)) {
                 Text(text, style = if (state is ConnState.Pairing) MaterialTheme.typography.titleMedium else MaterialTheme.typography.labelMedium)
+                if (connected && mismatch) androidx.compose.foundation.layout.Row(
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp),
+                ) {
+                    androidx.compose.material3.Icon(
+                        androidx.compose.ui.res.painterResource(app.softfog.tbdm.R.drawable.ic_warning), contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(14.dp),
+                    )
+                    Text(
+                        "$name runs v$hostVersion, this device v${app.softfog.tbdm.AppInfo.APP_VERSION}: update both",
+                        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error,
+                    )
+                }
+                // In battery saver a host with its screen off reports progress once a minute (D-096): say so, never look frozen.
+                if (connected && info?.saver == true) Text("Battery saver on $name: progress updates less often", style = MaterialTheme.typography.labelSmall)
                 if (state is ConnState.Pairing) Text("The code must match on both devices. Waiting up to 2 minutes.", style = MaterialTheme.typography.bodySmall)
                 if (connected && updateLine != null) Text(updateLine, style = MaterialTheme.typography.labelMedium)
             }
@@ -133,8 +154,10 @@ fun AttachedSession(
                     Text("Waiting for $name…", Modifier.padding(24.dp), style = MaterialTheme.typography.bodyLarge)
                 } else {
                     val profile = app.softfog.tbdm.data.Profile(id, email = info?.account ?: name, last4 = "", keyIv = "", keyCiphertext = "")
+                    // One view model per connection (D-119): after Disconnect and a new attach, a view model
+                    // kept by the mirror's id alone still read the closed connection, so progress froze.
                     val vm: app.softfog.tbdm.ui.tree.LibraryViewModel = androidx.lifecycle.viewmodel.compose.viewModel(
-                        key = id,
+                        key = id + "@" + System.identityHashCode(client),
                         factory = androidx.lifecycle.viewmodel.viewModelFactory {
                             initializer {
                                 app.softfog.tbdm.ui.tree.LibraryViewModel(

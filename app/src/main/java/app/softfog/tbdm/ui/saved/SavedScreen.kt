@@ -117,6 +117,12 @@ fun SavedScreen(vm: LibraryViewModel, destination: String, onNavigate: (Dest) ->
                     }
                 },
                 actions = {
+                    // Expand all / Collapse all (D-119): every torrent under every place.
+                    if (records.isNotEmpty()) app.softfog.tbdm.ui.common.ExpandAllAction(
+                        open.values.any { it },
+                        onExpandAll = { records.forEach { open["t:${it.endpointId}:${it.torrentKey}"] = true } },
+                        onCollapseAll = { open.clear() },
+                    )
                     if (checking) {
                         Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp) }
                     } else {
