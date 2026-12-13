@@ -42,12 +42,33 @@ object TorrentInput {
     private val HEX40 = Regex("^[0-9a-fA-F]{40}$")
     private val BASE32 = Regex("^[A-Za-z2-7]{32}$")
 
-    /** Splits [text] into items. Duplicates (same hash, or same magnet) are kept once, in order. */
+    /**
+     * Splits [text] into items. Duplicates (same hash, or same magnet) are kept once, in order.
+     * Items are separated by whitespace, but a magnet copied from a web page often holds raw spaces
+     * in its name (`dn=The Show 2020&tr=…`): on the same line, words after a magnet that are neither
+     * a magnet nor a hash belong to it and are joined back with `%20`, so they aren't reported as
+     * "not recognised" (D-120).
+     */
     fun parse(text: String): Parsed {
+        val tokens = ArrayList<String>()
+        for (line in text.lines()) {
+            var magnetOpen = false
+            for (token in line.split(Regex("\\s+")).map { it.trim() }.filter { it.isNotEmpty() }) {
+                val isMagnet = token.startsWith("magnet:?", ignoreCase = true)
+                if (magnetOpen && !isMagnet && normaliseHash(token) == null) {
+                    val prev = tokens.removeAt(tokens.lastIndex)
+                    val glue = if (prev.endsWith('&') || prev.endsWith('=') || token.startsWith('&')) "" else "%20"
+                    tokens += prev + glue + token
+                    continue
+                }
+                magnetOpen = isMagnet
+                tokens += token
+            }
+        }
         val items = ArrayList<Item>()
         val bad = ArrayList<String>()
         val seen = HashSet<String>()
-        for (token in text.split(Regex("\\s+")).map { it.trim() }.filter { it.isNotEmpty() }) {
+        for (token in tokens) {
             val item = when {
                 token.startsWith("magnet:?", ignoreCase = true) -> Item.Magnet(token, hashOf(token), nameOf(token))
                 else -> normaliseHash(token)?.let { Item.Hash(it) }

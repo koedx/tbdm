@@ -43,4 +43,19 @@ class TorrentInputTest {
         assertNull(TorrentInput.hashOf("magnet:?xt=urn:btmh:1220abcd"))
         assertTrue(TorrentInput.parse("magnet:?xt=urn:btmh:1220abcd").items.single() is TorrentInput.Item.Magnet)
     }
+
+    @Test fun `raw spaces in a magnet's name stay part of it`() {
+        val p = TorrentInput.parse("magnet:?xt=urn:btih:$hex&dn=The Show 2020 1080p&tr=udp%3A%2F%2Ft.example%3A1337\nnonsense")
+        val m = p.items.single() as TorrentInput.Item.Magnet
+        assertEquals("The Show 2020 1080p", m.name)
+        assertEquals(1, TorrentInput.trackers(m.magnet))
+        // Junk on its own line is still reported.
+        assertEquals(listOf("nonsense"), p.unrecognised)
+    }
+
+    @Test fun `a hash after a magnet on the same line is its own item`() {
+        val p = TorrentInput.parse("magnet:?xt=urn:btih:$hex&dn=A ${"f".repeat(40)}")
+        assertEquals(2, p.items.size)
+        assertEquals("A", (p.items[0] as TorrentInput.Item.Magnet).name)
+    }
 }

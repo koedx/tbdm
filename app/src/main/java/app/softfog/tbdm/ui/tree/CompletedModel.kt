@@ -38,7 +38,8 @@ data class SectionInfo(val category: Category, val torrents: Int, val files: Int
 
 /** Category sections, in a fixed order; a torrent set to no sorting folder goes under Other. */
 object Sections {
-    val ORDER = listOf(Category.Shows, Category.Movies, Category.Audiobooks, Category.Other)
+    /** A to Z by label, Other last as the catch-all (D-120). */
+    val ORDER = listOf(Category.Audiobooks, Category.Movies, Category.Shows, Category.Other)
 
     fun of(c: Category?): Category = if (c == null || c == Category.None) Category.Other else c
 

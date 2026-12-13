@@ -605,12 +605,18 @@ private fun InfoPane(node: Node, vm: LibraryViewModel, defaultDestination: Strin
         )
         // Each action is one chip, so a label never wraps away from its action.
         val files = remember(node) { TreeBuilder.filesUnder(node) }
-        val allWatched = files.isNotEmpty() && files.all { it.key in watchedKeys }
+        // Watched acts on the selection (D-120): while files under this item are selected, only
+        // those are marked or cleared, and the chip says how many.
+        val selectedKeys by vm.selected.collectAsStateWithLifecycle()
+        val chosen = remember(files, selectedKeys) { files.filter { it.key in selectedKeys } }
+        val target = chosen.ifEmpty { files }
+        val allWatched = target.isNotEmpty() && target.all { it.key in watchedKeys }
+        val which = if (chosen.isEmpty()) "" else " (${chosen.size} selected)"
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             // Watched (D-063): set or cleared here and from the selection bar; never asked on completion.
             AssistChip(
-                onClick = { if (allWatched) vm.saved.clearWatched(files) else vm.saved.markWatched(files) },
-                label = { Text(if (allWatched) "Clear watched" else "Mark watched") },
+                onClick = { if (allWatched) vm.saved.clearWatched(target) else vm.saved.markWatched(target) },
+                label = { Text((if (allWatched) "Clear watched" else "Mark watched") + which) },
                 leadingIcon = { Icon(painterResource(if (allWatched) R.drawable.ic_visibility_outline else R.drawable.ic_visibility), contentDescription = null, modifier = Modifier.size(18.dp)) },
             )
             if (node !is Node.File) {

@@ -8,6 +8,10 @@ starts with its highlights; changes land in Unreleased with the commit that make
 ## [Unreleased]
 
 ### Highlights
+- Add torrent no longer says part of a pasted magnet wasn't recognised when its name has spaces in it; the line now says what's ready to add, then anything skipped
+- Saved has the Library's filter: type to find a saved file (fzf syntax, ⓘ for help)
+- Library groups by categories from the start, and the sections run A to Z: Audiobooks, Movies, Shows, then Other
+- Mark watched and Clear watched in the info panel act only on the selected files when some are selected
 - Sessions: progress, speed and time left no longer freeze after you disconnect and attach again. The strip shows the phone's version and warns when it differs from this device's; its colour is softer; in battery saver it says progress updates less often
 - Expand all / Collapse all: one button in the top bar of Library, Completed (with Folders or Categories) and Saved
 - ☰ ends with the version; tap it for About and updates (a dot when an update is offered)

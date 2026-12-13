@@ -127,9 +127,11 @@ fun AddTorrentSheet(c: TorrentsController) {
                     Text(
                         when {
                             s.text.isBlank() -> "Paste magnets or 40-character info hashes, one per line"
-                            parsed.unrecognised.isNotEmpty() -> "Not recognised: ${parsed.unrecognised.take(3).joinToString(", ") { it.take(24) }}" +
-                                (if (parsed.items.isNotEmpty()) " · recognised: ${parsed.summary}" else "")
-                            else -> "Recognised: ${parsed.summary}"
+                            // What will be added first, then what will be skipped and why (D-120).
+                            parsed.unrecognised.isNotEmpty() -> (if (parsed.items.isNotEmpty()) "Ready: ${parsed.summary} · " else "") +
+                                "skipped, not a magnet or hash: ${parsed.unrecognised.take(3).joinToString(", ") { "\"${it.take(24)}\"" }}" +
+                                (if (parsed.unrecognised.size > 3) " +${parsed.unrecognised.size - 3}" else "")
+                            else -> "Ready: ${parsed.summary}"
                         },
                         color = if (parsed.unrecognised.isNotEmpty()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
