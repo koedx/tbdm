@@ -2,7 +2,7 @@
 
 A **session** is one TBxDM's queue, downloads, storage and log, running on that device. Any TBxDM can **host** its session on the local network; another TBxDM **attaches** to it and controls it, like `tmux attach`: the work keeps running on the host, and detaching (or the network dropping) changes nothing there (D-074). Several devices can attach at once. The goal is managing the phone's queue and reading its Diagnostics from the tablet.
 
-Built in 0.6.0: hosting, pairing, the Owner role and the drawer. Since 0.7.0 an attached session shows the same screens as this device (D-110), fed from a synced copy of the host's data (D-111); 0.7.0 brought every screen and the actions listed under Parity, 0.7.1 the rest through the host's session controller (D-113, D-114). Decided but not built yet (D-081, D-084): the Guest and Viewer roles, private jobs (`19-private-jobs.md`), an outbox that sends adds made while detached, and pulling one's private blobs over the session.
+Built in 0.6.0: hosting, pairing, the Owner role and the drawer. Since 0.7.0 an attached session shows the same screens as this device (D-110), fed from a synced copy of the host's data (D-111); 0.7.0 brought every screen and the actions listed under Parity, 0.7.1 the rest through the host's session controller (D-113, D-114). 0.7.6 brought the Guest and Viewer roles (D-120). Decided but not built yet (D-082, D-084): Guests adding jobs from their own accounts and private jobs (`19-private-jobs.md`), an outbox that sends adds made while detached, and pulling one's private blobs over the session.
 
 ## Device identity and pairing (D-075)
 - Each install makes one **device key** on first use: an EC P-256 key in Android Keystore (alias `tbdm_remote_identity`, non-exportable), with a self-signed certificate (CN=TBxDM). The device's id is the SHA-256 fingerprint of that certificate, shown in groups of four hex digits.
@@ -10,12 +10,19 @@ Built in 0.6.0: hosting, pairing, the Owner role and the drawer. Since 0.7.0 an 
 - **Device name:** what this device advertises (Remote access → This device's name). Defaults to the model (`Build.MODEL`). Each side can give a paired device a **nickname** and a **note**; the nickname overrides the advertised name on that side only. Shown: nickname if set, else the advertised name; the advertised name follows as secondary text when they differ, and updates on every connection.
 - **Pairing** happens on the first connection between two devices, with a commitment step (D-085, as in Bluetooth's numeric comparison): the host makes a fresh 32-byte random nonce and sends only its commitment (SHA-256 of `tbdm-commit-v2|<nonce>`); the attaching device answers with its own fresh nonce; the host then reveals its nonce, and the attaching device refuses the pairing if it doesn't match the commitment. Both screens show the same 6-digit code: SHA-256 of `tbdm-pair-v2`, the lower fingerprint, the higher one, the host's nonce and the device's nonce, first four bytes as an unsigned number mod 1,000,000, zero-padded. Neither side can choose its nonce after seeing the other's, so someone in the middle can't search for keys or nonces that make the codes match: one chance in a million per attempt, and each attempt asks the user. Pairing needs protocol 2 on both devices; a device on 0.6.0 is told to update. The host asks "Pair with <name> (<ip>)?" with the code, in the app and as a notification; the user compares the codes and taps **Accept** or **Deny**. A request waits 2 minutes, then is refused. A man in the middle shows different codes on the two screens.
 - After pairing every connection is mutual TLS (1.2 or 1.3): each side presents its device certificate; the host lets in only paired fingerprints, and the attaching device accepts only the fingerprint it paired with. A host whose fingerprint changed is refused with "Phone's identity changed: forget it and pair again".
-- **Roles** (D-081), chosen by the host at pairing and changeable in Remote access:
-  - **Owner:** everything the host's own screens can do (meant for your own devices). The only role in 0.6.0.
-  - **Guest:** sees the queue and progress, adds jobs from its **own** accounts only, and controls only its own jobs. Other devices' jobs show only size, progress and who added them. Never sees the host's accounts or library.
-  - **Viewer:** read only, like `tmux attach -r`.
+- **Roles** (D-081, built in 0.7.6 as D-120), chosen by the host at pairing and changeable in Remote access: see Roles below.
 - A job's details (names, paths) are shown to the device that added it and to Owners, except a private job, whose details only the device that added it sees.
 - The host can **Remove** a paired device (Remote access → Paired devices); it is disconnected and must pair again. The attaching side can **Forget** a host.
+
+## Roles (D-120)
+- **Owner:** everything the host's own screens can do. For your own devices. Devices paired before 0.7.6 are Owners.
+- **Guest:** sees the queue and its progress, with the name of every job that isn't its own replaced by "Added by <who>" (size, state, progress and position stay). It receives no library, History, Saved, host meta, accounts, folders, settings, updater state or log, and no notices of what others change (they name files). It may not start, pause, reorder, skip or remove anything yet: it controls only its own jobs, which it adds from its own accounts with private jobs (D-082, not built yet).
+- **Viewer:** sees what an Owner sees, read only, like `tmux attach -r`. It may read the host's library, files, log, power records, folders and self-check (without a fix); everything else is refused.
+- **Pairing:** the host's pairing dialog lists the three roles with what each may do, Guest selected; **Accept as <role>** pairs with it, **Deny** refuses.
+- **Remote access:** paired and attached devices show their role; Edit on a paired device changes it. A device attached at the time is disconnected with "Your role on <host> changed to <role>; reconnecting" and reconnects by itself under the new one.
+- **Enforcement:** `Roles` holds the rules once. The host checks every request against the device's role and refuses with the reason ("View only: Phone lets this device look, not change"; "As a guest on Phone, this device can't change the shared queue"), logged on the host; the attaching device checks the same rules first, so the refusal shows at once. Only Owners get a session controller (D-114). The `queue`, `run` and `info` frames and the `queue` stream are redacted per connection for a Guest; sync versions are of what it receives.
+- `welcome` carries the device's role (`role`); a host before 0.7.6 sends none and is treated as Owner. When the role differs from the last one, the attaching device empties its mirror so the host sends again what the new role may see.
+- **The attached side:** the strip says "On Phone · Guest · …" or "On Phone · View only · …" with a line on what that means; the strip menu offers the speed limit and updates to Owners only; the remote Settings show "Only Owners see Phone's settings" to a Guest and values marked "view only" to a Viewer.
 
 ## Connection (D-076)
 - One TLS connection per attached device, to the host's port (default **47811**, changeable in Remote access). Frames are single lines of JSON (UTF-8), each at most 8 MiB; a longer line closes the connection. No HTTP server library: `SSLServerSocket` and `SSLSocket` from the platform.
@@ -48,7 +55,7 @@ Built in 0.6.0: hosting, pairing, the Owner role and the drawer. Since 0.7.0 an 
 - The strip's menu offers **Update <host> to <build>** when the host offers one, **Check <host> for updates** when it doesn't, and **Cancel the update on <host>** while one runs. One request (`update`, text `check`, `install:<tag>` or `cancel`); the reply shows in the snackbar, and the host logs "<device>: started the update to X" and tells the other attached devices.
 - The host runs its own SoftFog Core updater exactly as if started there: busy hook (downloads pause), delta download, SHA-256 check. Android 10 and 11 then always need someone to tap **Update** on the host's screen (skipping it needs Android 12+ and the app as installer of record); the host's notification opens that screen. Install unknown apps must already be allowed on the host; if not, the line says so and it is changed there.
 - After the install, hosting restarts by itself (D-107) and the attached device reconnects. A host before 0.7.2 sends no `update` and shows no menu item.
-- Any paired device may do this; it is an Owner (D-081). Guests and Viewers, when built, won't.
+- Owners only (D-120); Guests and Viewers don't see the host's updater.
 
 ## Remote session: the same screens (D-110)
 An attached session shows the very screens of this device: Library (TorBox and Archive tabs), Transfers (Active and Completed), History, Saved, Diagnostics with Power, the footer and its HUD. They read a **session**, either this device or an attached host, and don't know which; like tmux, the panes are the same and only the server differs.
@@ -75,7 +82,8 @@ Each screen, action and synced table has one entry in the parity registry (`Sess
 | Interrupted-download and restore banners, reconcile scan | This device only; the host runs them and its results arrive in the synced tables | They inspect storage |
 | Saved: whether each copy is here, away or missing | The host's checks, sent by its session controller | They inspect the host's storage |
 | Opening or sharing a saved file, download notifications | This device only | The file is on the host; the host notifies |
-| Private jobs, Guest and Viewer (later) | Filtered by the host before sending | Privacy and roles |
+| Guest and Viewer (D-120) | Filtered by the host before sending; refused requests say why | Roles |
+| Private jobs (later) | Filtered by the host before sending | Privacy |
 
 ## Session controller (D-114)
 - For each attached device on protocol 4, the host runs a **session controller**: its own Library view model without a screen (`LibraryViewModel` with `headless`), for the active account. No launch refresh, storage scans or backups: the host's own session does those. A change of the active account starts a new one; it ends with the connection.

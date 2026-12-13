@@ -66,6 +66,9 @@ class RemoteClient(initial: Peer, private val store: PeerStore, private val disc
     /** The host's protocol, once welcomed; below [SYNC_PROTOCOL] there is no mirror view. */
     private val _hostProto = MutableStateFlow<Int?>(null)
     val hostProto: StateFlow<Int?> = _hostProto.asStateFlow()
+    /** This device's role on the host (D-120), from its last `welcome`. */
+    private val _role = MutableStateFlow(initial.role)
+    val role: StateFlow<Role> = _role.asStateFlow()
     /** The mirror's profile id (D-111), known once the host's fingerprint is. */
     private val _mirrorId = MutableStateFlow(initial.fp.takeIf { it.isNotEmpty() }?.let(::mirrorIdFor))
     val mirrorId: StateFlow<String?> = _mirrorId.asStateFlow()
@@ -169,8 +172,11 @@ class RemoteClient(initial: Peer, private val store: PeerStore, private val disc
         if (welcome == null || welcome.status != Welcome.OK) throw Exception("Unexpected answer from ${p.address}")
         val now = PeerStore.now()
         _hostProto.value = welcome.proto
+        val role = Role.of(welcome.role)
+        val roleChanged = role != _peer.value.role && _peer.value.fp == hostFp
+        _role.value = role
         _mirrorId.value = mirrorIdFor(hostFp)
-        val updated = _peer.value.copy(fp = hostFp, advertised = welcome.name, lastSeen = now, lastIp = p.address, pairedAt = _peer.value.pairedAt ?: now)
+        val updated = _peer.value.copy(fp = hostFp, advertised = welcome.name, lastSeen = now, lastIp = p.address, pairedAt = _peer.value.pairedAt ?: now, role = role)
         _peer.value = updated
         store.upsert(updated)
         _state.value = ConnState.Connected
@@ -178,6 +184,11 @@ class RemoteClient(initial: Peer, private val store: PeerStore, private val disc
         AppLog.i("Remote") { "Attached to ${updated.display} at ${p.address}:${p.port}" }
         val pinger = scope.launch { while (true) { delay(20_000); if (!l.trySend(Ping)) break } }
         val db = if (welcome.proto >= SYNC_PROTOCOL) app.softfog.tbdm.data.LibraryDb.open(context, mirrorIdFor(hostFp)) else null
+        // A new role sees other things (D-120): what the mirror holds from the old one goes, and the host sends again what the new one may see.
+        if (roleChanged && db != null) {
+            AppLog.i("Remote") { "Role on ${welcome.name} is now ${role.label}; clearing its synced copy" }
+            runCatching { Sync.clearAll(db) }.onFailure { e -> AppLog.e("Remote", e) { "Couldn't clear the synced copy" } }
+        }
         val subs = db?.let { d -> scope.launch { groups.collect { g -> l.trySend(Sub(g.toList(), versions(d))) } } }
         try {
             while (true) {
@@ -220,9 +231,12 @@ class RemoteClient(initial: Peer, private val store: PeerStore, private val disc
         val l = link
         if (l == null || _state.value != ConnState.Connected) return Reply(-1, false, "Not connected to ${_peer.value.display}")
         val id = nextId.getAndIncrement()
+        val req = r(id)
+        // The host checks the role too; checking here says why at once (D-120).
+        if (!Roles.allows(_role.value, req)) return Reply(id, false, Roles.refusal(_role.value, _peer.value.display))
         val d = CompletableDeferred<Reply>()
         pending[id] = d
-        val sent = withContext(Dispatchers.IO) { l.trySend(r(id)) }
+        val sent = withContext(Dispatchers.IO) { l.trySend(req) }
         if (!sent) { pending.remove(id); return Reply(id, false, "Not connected to ${_peer.value.display}") }
         return withTimeoutOrNull(timeoutMs) { d.await() } ?: Reply(id, false, "${_peer.value.display} didn't answer").also { pending.remove(id) }
     }

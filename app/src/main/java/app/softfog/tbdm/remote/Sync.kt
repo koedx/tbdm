@@ -180,6 +180,16 @@ object Sync {
         }
     }
 
+    /** Empties every stream of a mirror and forgets their versions, so the host sends them whole (a role change, D-120). */
+    suspend fun clearAll(db: LibraryDb) {
+        db.withTransaction {
+            streams.forEach { s ->
+                s.clear(db.mirror())
+                db.mirror().putMeta(listOf(MetaEntity(versionKey(s.id), "")))
+            }
+        }
+    }
+
     /** Where a mirror keeps the version of each stream it holds. */
     fun versionKey(stream: String) = "sync.$stream"
 }

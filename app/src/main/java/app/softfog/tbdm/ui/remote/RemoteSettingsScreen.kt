@@ -76,6 +76,7 @@ fun RemoteSettingsScreen(
     val state by client.state.collectAsStateWithLifecycle()
     val info by client.info.collectAsStateWithLifecycle()
     val receivedAt by client.receivedAt.collectAsStateWithLifecycle()
+    val role by client.role.collectAsStateWithLifecycle()
     val host = peer.display
     val connected = state == ConnState.Connected
     val values = info?.settings
@@ -144,6 +145,9 @@ fun RemoteSettingsScreen(
                         val (summary, enabled) = when {
                             !def.remote -> "Change this on $host" to false
                             info == null -> "Not received from $host yet" to false
+                            // Roles (D-120): a Guest isn't sent the host's settings; a Viewer sees them read only.
+                            role == app.softfog.tbdm.remote.Role.Guest -> "Only Owners see $host's settings" to false
+                            role == app.softfog.tbdm.remote.Role.Viewer && value != null -> describe(def, value, info?.storages.orEmpty()) + " · view only" to false
                             value == null -> "Update TBxDM on $host to change this here" to false
                             def.id in saving -> "Saving…" to false
                             else -> describe(def, value, info?.storages.orEmpty()) + stale to connected

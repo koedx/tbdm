@@ -65,7 +65,7 @@ import javax.net.ssl.SSLServerSocket
 import javax.net.ssl.SSLSocket
 
 /** A device asking to pair, shown on the host with the code to compare (D-075). */
-data class PairRequest(val fp: String, val name: String, val ip: String, val code: String, internal val answer: CompletableDeferred<Boolean>)
+data class PairRequest(val fp: String, val name: String, val ip: String, val code: String, internal val answer: CompletableDeferred<Role?>)
 
 /**
  * The host side of a session (spec 18-sessions.md, Hosting): listens on the port, pairs new
@@ -99,7 +99,7 @@ class HostServer(private val context: Context, private val graph: AppGraph, priv
     @Volatile private var lastInfo: HostInfo? = null
     private lateinit var repo: StateFlow<LibraryRepository?>
 
-    private inner class Conn(val link: Link, val fp: String, val name: String, val since: String, val proto: Int = 1) {
+    private inner class Conn(val link: Link, val fp: String, val name: String, val since: String, val proto: Int = 1, val role: Role = Role.Owner) {
         val device get() = AttachedDevice(fp, name, link.ip, since)
         /** Stream groups the device wants now and the versions it holds (D-111). */
         val groups = MutableStateFlow(setOf(Sync.Group.CORE))
@@ -120,13 +120,13 @@ class HostServer(private val context: Context, private val graph: AppGraph, priv
             repo.flatMapLatest { it?.queue ?: flowOf(emptyList()) }
                 .map { list -> list.map { it.toRemote() } }
                 .distinctUntilChanged()
-                .collect { q -> lastQueue = q; broadcast(QueueFrame(q)) }
+                .collect { q -> lastQueue = q; conns.values.forEach { c -> if (!c.link.trySend(queueFor(c))) c.link.close() } }
         }
         s.launch {
             // At most once a second, always the latest (D-076): little traffic on Bluetooth. In
             // battery saver every 10 s (D-096); the latest state always gets through.
             graph.downloads.state.map { it.toRemote() }.distinctUntilChanged().conflate().collect { r ->
-                lastRun = r; broadcast(RunFrame(r)); delay(if (graph.power.saver.value) 10_000 else 1000)
+                lastRun = r; conns.values.forEach { c -> if (!c.link.trySend(runFor(c))) c.link.close() }; delay(if (graph.power.saver.value) 10_000 else 1000)
             }
         }
         s.launch {
@@ -142,7 +142,7 @@ class HostServer(private val context: Context, private val graph: AppGraph, priv
                 .combine(graph.profiles.profiles) { i, ps -> i.copy(accounts = ps.map { it.tag() }) }
                 .combine(graph.profiles.activeProfile) { i, p -> i.copy(activeAccount = p?.id) }
                 .distinctUntilChanged()
-                .collect { i -> lastInfo = i; broadcast(InfoFrame(i)) }
+                .collect { i -> lastInfo = i; conns.values.forEach { c -> if (!c.link.trySend(infoFor(c, i))) c.link.close() } }
         }
     }
 
@@ -214,7 +214,7 @@ class HostServer(private val context: Context, private val graph: AppGraph, priv
 
     /**
      * Applies one session setting from an attached device (D-109), checked against the registry and
-     * the values the host's own screen offers. Every paired device is an Owner today (D-081).
+     * the values the host's own screen offers. Only Owners get here (D-120).
      */
     private suspend fun setSetting(c: Conn, r: Req, repo: LibraryRepository): Reply {
         val def = SettingsRegistry.all.firstOrNull { it.id == r.setting }
@@ -289,7 +289,7 @@ class HostServer(private val context: Context, private val graph: AppGraph, priv
         conns.values.forEach { it.link.trySend(Bye("Hosting turned off")); it.link.close() }
         conns.clear()
         _attached.value = emptyList()
-        _pairRequest.value?.answer?.complete(false)
+        _pairRequest.value?.answer?.complete(null)
         _pairRequest.value = null
         runCatching { server?.close() }
         server = null
@@ -337,19 +337,20 @@ class HostServer(private val context: Context, private val graph: AppGraph, priv
                 if (!pair(link, fp, name)) return
             }
             store.update { all -> all.map { if (it.kind == Peer.Kind.Client && it.fp == fp) it.copy(advertised = name, lastSeen = PeerStore.now(), lastIp = link.ip) else it } }
-            val c = Conn(link, fp, name, PeerStore.now(), hello.proto)
+            val role = store.client(fp)?.role ?: Role.Owner
+            val c = Conn(link, fp, name, PeerStore.now(), hello.proto, role)
             conns.put(fp, c)?.let { old -> old.link.trySend(Bye("Attached again from ${link.ip}")); old.link.close() }
             conn = c
-            link.send(Welcome(hostName, Welcome.OK, AppInfo.APP_VERSION, proto = PROTOCOL))
-            lastInfo?.let { link.send(InfoFrame(it)) }
-            link.send(QueueFrame(lastQueue))
-            link.send(RunFrame(lastRun))
+            link.send(Welcome(hostName, Welcome.OK, AppInfo.APP_VERSION, proto = PROTOCOL, role = role.name))
+            lastInfo?.let { link.send(infoFor(c, it)) }
+            link.send(queueFor(c))
+            link.send(runFor(c))
             refreshAttached()
-            AppLog.i("Remote") { "$name attached from ${link.ip}" }
+            AppLog.i("Remote") { "$name attached from ${link.ip} as ${role.label}" }
             onAttach(c.device)
             broadcast(Notice("$name attached"), except = fp)
             val sync = if (hello.proto >= SYNC_PROTOCOL) scope?.let { startSync(c, it) } else null
-            val control = if (hello.proto >= CONTROL_PROTOCOL) scope?.let { startController(c, it) } else null
+            val control = if (hello.proto >= CONTROL_PROTOCOL && Roles.controls(role)) scope?.let { startController(c, it) } else null
             try {
             while (true) {
                 val f = try { link.receive() } catch (_: SocketTimeoutException) { AppLog.i("Remote") { "$name: no ping for 60 s" }; null } ?: break
@@ -385,12 +386,17 @@ class HostServer(private val context: Context, private val graph: AppGraph, priv
      * doesn't hold this version, then only what changed, at most once a second (10 s in battery
      * saver), always the latest.
      */
-    private fun startSync(c: Conn, s: CoroutineScope): List<Job> = Sync.streams.map { spec ->
+    private fun startSync(c: Conn, s: CoroutineScope): List<Job> = Sync.streams.filter { Roles.streams(c.role)(it.id) }.map { spec ->
+        // A Guest's queue rows come with other people's names hidden (D-120); versions are of what it gets.
+        val redact: ((Sync.Snapshot) -> Sync.Snapshot)? = if (c.role == Role.Guest && spec.id == "queue") { snap ->
+            Sync.Snapshot(snap.rows.mapValues { Roles.redactJob(it.value, store.deviceName.value) })
+        } else null
         s.launch {
             c.groups.map { spec.group == Sync.Group.CORE || spec.group in it }.distinctUntilChanged().collectLatest { on ->
                 if (!on) return@collectLatest
                 var last: Sync.Snapshot? = null
                 repo.flatMapLatest { r -> r?.let { spec.snapshots(it.mirror) } ?: flowOf(Sync.Snapshot.EMPTY) }
+                    .map { redact?.invoke(it) ?: it }
                     .conflate()
                     .collect { snap ->
                         val prev = last
@@ -444,24 +450,36 @@ class HostServer(private val context: Context, private val graph: AppGraph, priv
         link.send(PairReveal(mine))
         val code = Pairing.code(DeviceIdentity.fingerprint, fp, mine, theirs!!)
         val req = PairRequest(fp, name, link.ip, code, CompletableDeferred())
-        _pairRequest.value?.answer?.complete(false)
+        _pairRequest.value?.answer?.complete(null)
         _pairRequest.value = req
         AppLog.i("Remote") { "$name (${link.ip}) asks to pair, code $code" }
         onPairRequest(req)
-        val ok = withTimeoutOrNull(120_000) { req.answer.await() } ?: false
+        val role = withTimeoutOrNull(120_000) { req.answer.await() }
         _pairRequest.update { if (it === req) null else it }
-        if (!ok) {
+        if (role == null) {
             AppLog.i("Remote") { "Pairing with $name refused" }
             link.trySend(Bye("Pairing refused on ${store.deviceName.value}"))
             return false
         }
         val now = PeerStore.now()
-        store.update { all -> all.filterNot { it.kind == Peer.Kind.Client && it.fp == fp } + Peer(Peer.Kind.Client, fp, name, address = link.ip, lastIp = link.ip, lastSeen = now, pairedAt = now) }
-        AppLog.i("Remote") { "Paired with $name (${Pairing.pretty(fp)})" }
+        store.update { all -> all.filterNot { it.kind == Peer.Kind.Client && it.fp == fp } + Peer(Peer.Kind.Client, fp, name, address = link.ip, lastIp = link.ip, lastSeen = now, pairedAt = now, role = role) }
+        AppLog.i("Remote") { "Paired with $name (${Pairing.pretty(fp)}) as ${role.label}" }
         return true
     }
 
-    fun answerPairing(accept: Boolean) { _pairRequest.value?.answer?.complete(accept) }
+    /** Accepts the pairing with [role], or denies it (null). */
+    fun answerPairing(role: Role?) { _pairRequest.value?.answer?.complete(role) }
+
+    /**
+     * Changes what a paired device may do here (D-120). An attached one is disconnected and
+     * reconnects by itself under its new role, so everything it holds is sent again as that role allows.
+     */
+    fun setRole(peer: Peer, role: Role) {
+        if (peer.role == role) return
+        store.update { all -> all.map { if (it.kind == Peer.Kind.Client && it.fp == peer.fp) it.copy(role = role) else it } }
+        AppLog.i("Remote") { "${peer.display} is now ${role.label}" }
+        disconnect(peer.fp, "Your role on ${store.deviceName.value} changed to ${role.label}; reconnecting")
+    }
 
     fun disconnect(fp: String, reason: String = "Disconnected by ${store.deviceName.value}") {
         conns.remove(fp)?.let { it.link.trySend(Bye(reason)); it.link.close(); refreshAttached() }
@@ -495,10 +513,26 @@ class HostServer(private val context: Context, private val graph: AppGraph, priv
     /** Logs a change made by an attached device and tells the others. */
     private fun changed(c: Conn, what: String) {
         AppLog.i("Remote") { "${c.name}: $what" }
-        broadcast(Notice("${c.name}: $what"), except = c.fp)
+        // Guests don't hear what others change: it names files and accounts (D-120).
+        val n = Notice("${c.name}: $what")
+        conns.values.forEach { o -> if (o.fp != c.fp && Roles.hearsChanges(o.role) && !o.link.trySend(n)) o.link.close() }
     }
 
+    /** The queue, run and host details as [c]'s role lets it see them (D-120). */
+    private fun queueFor(c: Conn): QueueFrame =
+        if (c.role == Role.Guest) QueueFrame(lastQueue.map { Roles.redactJob(it, store.deviceName.value) }) else QueueFrame(lastQueue)
+
+    private fun runFor(c: Conn): RunFrame =
+        if (c.role == Role.Guest) RunFrame(Roles.redactRun(lastRun, store.deviceName.value)) else RunFrame(lastRun)
+
+    private fun infoFor(c: Conn, i: HostInfo): InfoFrame = InfoFrame(if (c.role == Role.Guest) Roles.redactInfo(i) else i)
+
     private suspend fun serve(c: Conn, r: Req): Reply {
+        // Every request is checked against the device's role here, whatever the device itself checked (D-120).
+        if (!Roles.allows(c.role, r)) {
+            AppLog.i("Remote") { "${c.name} (${c.role.label}) asked for ${r.op}: refused" }
+            return Reply(r.id, false, Roles.refusal(c.role, store.deviceName.value))
+        }
         // Updating needs no TorBox account (D-116).
         if (r.op == Op.UPDATE) return update(c, r)
         if (r.op == Op.ACCOUNT) return switchAccount(c, r)

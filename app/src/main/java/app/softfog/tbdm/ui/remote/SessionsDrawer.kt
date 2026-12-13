@@ -174,12 +174,13 @@ fun EditPeerDialog(p: Peer, isHost: Boolean, onDismiss: () -> Unit, onSave: (Pee
     var note by remember(p) { mutableStateOf(p.note.orEmpty()) }
     var address by remember(p) { mutableStateOf(p.address) }
     var port by remember(p) { mutableStateOf(p.port.toString()) }
+    var role by remember(p) { mutableStateOf(p.role) }
     var confirmForget by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(p.display) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
                     listOfNotNull(
                         p.advertised.takeIf { it.isNotBlank() }?.let { "Calls itself \"$it\"" },
@@ -193,13 +194,17 @@ fun EditPeerDialog(p: Peer, isHost: Boolean, onDismiss: () -> Unit, onSave: (Pee
                 if (isHost) {
                     OutlinedTextField(address, { address = it.trim() }, label = { Text("Address") }, singleLine = true)
                     OutlinedTextField(port, { port = it.filter(Char::isDigit).take(5) }, label = { Text("Port") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                } else {
+                    // What it may do here (D-120); a change reconnects it under the new role.
+                    Text("Role", style = MaterialTheme.typography.titleSmall)
+                    RolePicker(role) { role = it }
                 }
                 TextButton(onClick = { confirmForget = true }) { Text(if (isHost) "Forget this session…" else "Remove this device…") }
             }
         },
         confirmButton = {
             TextButton(onClick = {
-                onSave(p.copy(nickname = nick.trim().ifBlank { null }, note = note.trim().ifBlank { null }, address = address.ifBlank { p.address }, port = port.toIntOrNull()?.takeIf { it in 1..65535 } ?: p.port))
+                onSave(p.copy(nickname = nick.trim().ifBlank { null }, note = note.trim().ifBlank { null }, address = address.ifBlank { p.address }, port = port.toIntOrNull()?.takeIf { it in 1..65535 } ?: p.port, role = if (isHost) p.role else role))
             }) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
