@@ -297,7 +297,7 @@ private fun RemoveAccountDialog(graph: AppGraph, profile: Profile, onDismiss: ()
                             (jobs?.takeIf { it > 0 }?.let { ", $it job(s) still to download" } ?: "") + " and its History.",
                         "Files already downloaded stay where they are.",
                         if (others <= 0) "It is the only account: TBxDM asks for a key again." else null,
-                    ).joinToString(" "),
+                    ).joinToString(" ")
                 },
             )
         },
