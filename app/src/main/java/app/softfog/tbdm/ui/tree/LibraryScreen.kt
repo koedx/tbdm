@@ -711,7 +711,7 @@ private fun AccountSwitcher(vm: LibraryViewModel, profile: Profile, onManage: ()
                             a.plan?.let { Text(app.softfog.tbdm.ui.settings.planName(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                         }
                     },
-                    trailingIcon = { if (a.id == shown) Text("✓", color = MaterialTheme.colorScheme.primary) },
+                    trailingIcon = { if (a.id == shown) Icon(painterResource(R.drawable.ic_check), contentDescription = "Shown now", tint = MaterialTheme.colorScheme.primary) },
                     onClick = { open = false; vm.switchAccount(a.id) },
                 )
             }
