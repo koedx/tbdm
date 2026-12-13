@@ -57,4 +57,11 @@ class RowStatusTest {
         assertEquals(200L, ask.freshSize)
         assertEquals("3 files: 3 new.", LibraryViewModel.QueueAsk("A", files.take(3), emptyList(), 0, 0, 3).summary)
     }
+
+    @Test fun `changes waiting for a session's host show last`() {
+        val row = TreeRow(torrent, 0, false, total = 10, queuedFiles = 2, queuedSize = 200, stagedFiles = 2)
+        val p = RowStatus.parts(row)
+        assertEquals("waiting to send: 2", p.last().text)
+        assertEquals(RowStatus.Lead.Staged, p.last().lead)
+    }
 }

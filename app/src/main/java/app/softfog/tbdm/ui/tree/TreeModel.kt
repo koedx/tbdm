@@ -127,6 +127,8 @@ data class TreeRow(
     val saved: app.softfog.tbdm.data.SavedMark? = null,
     /** The kinds of place the saved files below are on, as a mask of [app.softfog.tbdm.data.StorageKind.bit] (D-123). */
     val savedKinds: Int = 0,
+    /** Files below with a change waiting to be sent to a session's host (D-124). */
+    val stagedFiles: Int = 0,
 ) {
     /** Progress of the queued files below (D-035); null when nothing below is queued. */
     val progress: Float? get() = if (queuedSize > 0) (queuedDone.toDouble() / queuedSize).toFloat().coerceIn(0f, 1f) else null
@@ -179,12 +181,13 @@ object TreeBuilder {
         jobs: Map<String, JobProgress> = emptyMap(),
         saved: Map<String, app.softfog.tbdm.data.SavedMark> = emptyMap(),
         watched: Set<String> = emptySet(),
+        staged: Set<String> = emptySet(),
     ): List<TreeRow> {
         class Count(
             var marked: Int = 0, var total: Int = 0, var queuedSize: Long = 0, var queuedDone: Long = 0,
             var queuedFiles: Int = 0, var firstPosition: Int = 0, var savedFiles: Int = 0, var savedBytes: Long = 0,
             var awayFiles: Int = 0, var missingFiles: Int = 0, var watchedFiles: Int = 0, var queuedSavedBytes: Long = 0,
-            var savedKinds: Int = 0,
+            var savedKinds: Int = 0, var stagedFiles: Int = 0,
         )
         val counts = HashMap<String, Count>()
         fun count(node: Node): Count = when (node) {
@@ -204,6 +207,7 @@ object TreeBuilder {
                     queuedSavedBytes = if (done) j!!.size else 0,
                     // A finished job without a record yet is on this device's own storage.
                     savedKinds = if (!isSaved) 0 else (mark?.kind?.bit ?: app.softfog.tbdm.data.StorageKind.Internal.bit),
+                    stagedFiles = if (node.key in staged) 1 else 0,
                 )
             }
             else -> node.children.fold(Count()) { acc, child ->
@@ -213,6 +217,7 @@ object TreeBuilder {
                 acc.awayFiles += c.awayFiles; acc.missingFiles += c.missingFiles; acc.watchedFiles += c.watchedFiles
                 acc.queuedSavedBytes += c.queuedSavedBytes
                 acc.savedKinds = acc.savedKinds or c.savedKinds
+                acc.stagedFiles += c.stagedFiles
                 if (c.firstPosition > 0 && (acc.firstPosition == 0 || c.firstPosition < acc.firstPosition)) acc.firstPosition = c.firstPosition
                 acc
             }
@@ -227,7 +232,7 @@ object TreeBuilder {
                 node, depth, open, c.marked, c.total, c.queuedSize, c.queuedDone, if (node is Node.File) jobs[node.key] else null,
                 c.queuedFiles, c.firstPosition, c.savedFiles, c.savedBytes,
                 c.awayFiles, c.missingFiles, c.watchedFiles, c.queuedSavedBytes, if (node is Node.File) saved[node.key] else null,
-                c.savedKinds,
+                c.savedKinds, c.stagedFiles,
             )
             if (open) node.children.forEach { walk(it, depth + 1) }
         }

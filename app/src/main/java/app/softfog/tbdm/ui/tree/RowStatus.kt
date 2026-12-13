@@ -18,6 +18,8 @@ object RowStatus {
         data object Missing : Lead
         /** The `visibility` eye: [all] filled, else outlined. */
         data class Watched(val all: Boolean) : Lead
+        /** `cloud_upload`: a change made while a session's host was away, not sent yet (D-124). */
+        data object Staged : Lead
     }
 
     /**
@@ -26,7 +28,15 @@ object RowStatus {
      */
     data class Part(val text: String, val lead: Lead? = null, val problem: Boolean = false, val relink: Boolean = false)
 
-    fun parts(row: TreeRow): List<Part> {
+    fun parts(row: TreeRow): List<Part> = base(row) + listOfNotNull(
+        when {
+            row.stagedFiles == 0 -> null
+            row.node is Node.File -> Part("waiting to send", Lead.Staged)
+            else -> Part("waiting to send: ${row.stagedFiles}", Lead.Staged)
+        },
+    )
+
+    private fun base(row: TreeRow): List<Part> {
         val node = row.node
         val watched = when {
             row.watchedFiles == 0 -> null
