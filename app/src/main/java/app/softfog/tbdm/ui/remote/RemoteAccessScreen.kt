@@ -128,7 +128,7 @@ fun RemoteAccessScreen(graph: AppGraph, onBack: () -> Unit) {
                 val p = peers.firstOrNull { it.kind == Peer.Kind.Client && it.fp == a.fp }
                 ListItem(
                     headlineContent = { Text(p?.display ?: a.name) },
-                    supportingContent = { Text("${a.ip} · since ${LocalTime.timeIso(a.since)}") },
+                    supportingContent = { Text(listOfNotNull(p?.role?.label, a.ip, "since ${LocalTime.timeIso(a.since)}").joinToString(" · ")) },
                     trailingContent = { TextButton(onClick = { graph.host.disconnect(a.fp) }) { Text("Disconnect") } },
                 )
             }
@@ -140,7 +140,7 @@ fun RemoteAccessScreen(graph: AppGraph, onBack: () -> Unit) {
                 ListItem(
                     headlineContent = { Text(p.display) },
                     supportingContent = {
-                        Text(listOfNotNull(p.secondary, "Owner", p.lastIp, p.lastSeen?.let { "seen " + LocalTime.shortDateTimeIso(it) }, p.note).joinToString(" · "))
+                        Text(listOfNotNull(p.secondary, p.role.label, p.lastIp, p.lastSeen?.let { "seen " + LocalTime.shortDateTimeIso(it) }, p.note).joinToString(" · "))
                     },
                     trailingContent = { TextButton(onClick = { editing = p }) { Text("Edit") } },
                 )
@@ -148,7 +148,11 @@ fun RemoteAccessScreen(graph: AppGraph, onBack: () -> Unit) {
         }
     }
     editing?.let { p ->
-        EditPeerDialog(p, isHost = false, onDismiss = { editing = null }, onSave = { store.upsert(it); editing = null }, onForget = { graph.host.unpair(p); editing = null })
+        EditPeerDialog(p, isHost = false, onDismiss = { editing = null }, onSave = { np ->
+            store.upsert(np.copy(role = p.role))
+            graph.host.setRole(p, np.role)
+            editing = null
+        }, onForget = { graph.host.unpair(p); editing = null })
     }
     if (askBattery) AlertDialog(
         onDismissRequest = { askBattery = false },

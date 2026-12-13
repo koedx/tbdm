@@ -55,6 +55,7 @@ fun SessionStrip(client: RemoteClient, onSpeed: () -> Unit, onDisconnect: () -> 
     val info by client.info.collectAsStateWithLifecycle()
     val receivedAt by client.receivedAt.collectAsStateWithLifecycle()
     val proto by client.hostProto.collectAsStateWithLifecycle()
+    val role by client.role.collectAsStateWithLifecycle()
     val name = peer.display
     // The host's battery (D-103), so a run that drains it too fast shows at a glance.
     val power = info?.battery?.let { " · battery $it%" + if (info?.charging == true) ", charging" else "" } ?: ""
@@ -68,7 +69,7 @@ fun SessionStrip(client: RemoteClient, onSpeed: () -> Unit, onDisconnect: () -> 
         ConnState.Connecting -> "On $name · Connecting…$asOf"
         is ConnState.Pairing -> "Pairing: accept on $name if it shows ${Pairing.spaced(s.code)}"
         ConnState.Connected -> if ((proto ?: SYNC_PROTOCOL) < SYNC_PROTOCOL) "On $name · Update TBxDM on $name for this view"
-            else "On $name$version · Connected$power · $attached attached"
+            else "On $name${role.strip}$version · Connected$power · $attached attached"
         is ConnState.Reconnecting -> "On $name · Reconnecting in ${s.inSeconds} s$asOf · ${s.why}"
         is ConnState.Failed -> s.why
     }
@@ -100,11 +101,15 @@ fun SessionStrip(client: RemoteClient, onSpeed: () -> Unit, onDisconnect: () -> 
                 // In battery saver a host with its screen off reports progress once a minute (D-096): say so, never look frozen.
                 if (connected && info?.saver == true) Text("Battery saver on $name: progress updates less often", style = MaterialTheme.typography.labelSmall)
                 if (state is ConnState.Pairing) Text("The code must match on both devices. Waiting up to 2 minutes.", style = MaterialTheme.typography.bodySmall)
+                // What this device may do there (D-120), so a refused tap is no surprise.
+                if (connected && role == app.softfog.tbdm.remote.Role.Guest) Text("Guest on $name: you see the queue's progress; others' file names are hidden", style = MaterialTheme.typography.labelSmall)
+                if (connected && role == app.softfog.tbdm.remote.Role.Viewer) Text("View only: $name lets this device look, not change", style = MaterialTheme.typography.labelSmall)
                 if (connected && updateLine != null) Text(updateLine, style = MaterialTheme.typography.labelMedium)
             }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                DropdownMenuItem(text = { Text("Speed limit on $name…") }, onClick = { menu = false; onSpeed() })
-                if (connected && update != null) {
+                val owner = role == app.softfog.tbdm.remote.Role.Owner
+                if (owner) DropdownMenuItem(text = { Text("Speed limit on $name…") }, onClick = { menu = false; onSpeed() })
+                if (connected && owner && update != null) {
                     val offered = update.offered
                     when {
                         update.busy || update.needsTap -> DropdownMenuItem(text = { Text("Cancel the update on $name") }, onClick = { menu = false; send(HostUpdate.CANCEL) })
