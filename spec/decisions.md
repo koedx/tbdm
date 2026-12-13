@@ -579,3 +579,9 @@ What: 0.7.2. An attached device can update the host. The host's `info` carries `
 Why: User request (2026-12-13): push an update from a remote session. On Android 10 and 11 an app can't install without the user's confirmation (`USER_ACTION_NOT_REQUIRED` is API 31+ and needs the app as installer of record), so the attached device can do everything but the final tap. Design doc approved as recommended (2026-12-13).
 Self-check: the host's "Installing updates" check covers it (Install unknown apps must be allowed on the host); it runs from the attached device through remote Self-check.
 Supersedes: nothing.
+
+## D-117 · 2026-12-13
+What: 0.7.3. tbdm moves to SoftFog Core 0.8.0 (softfog D-013): after an in-app update TBxDM tries to reopen itself (install result to an activity while on screen, or Display over other apps if allowed), with the "updated" notification on a high-importance channel with Open as the fallback. Self-check's "Installing updates" adds Core's one-line summary: whether it reopens by itself here and how it came back after the last update. The update card in About offers Allow Display over other apps where it would help.
+Why: User request (2026-12-13): an update closes the app and it has to be reopened by hand. Design doc approved as recommended; the fix lives in Core so every SoftFog app gets it.
+Self-check: "Installing updates" covers it (the reopen line above).
+Supersedes: the default-importance "updated" notification as the only way back (D-056's notification behaviour).
