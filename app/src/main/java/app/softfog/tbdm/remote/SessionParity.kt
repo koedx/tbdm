@@ -67,6 +67,8 @@ object SessionParity {
         "Onboarding" to here("needs this device's API key"),
         "About" to here("this install's version and updater"),
         "RemoteAccess" to here("pairing and hosting need this device's own prompts"),
+        "Drawer" to Entry(Parity.Adapted, Kind.View, why = "Storage, Diagnostics and Settings open the host's; TorBox account, Remote access and Updates stay this device's (D-115)"),
+        "Gestures" to Entry(Parity.Adapted, Kind.View, why = "the viewing device's own edge swipe and swipe actions, like other view preferences (D-115)"),
     )
 
     /** Public operations of `LibraryViewModel`. */

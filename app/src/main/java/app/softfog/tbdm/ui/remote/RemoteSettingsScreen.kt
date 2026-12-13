@@ -84,6 +84,10 @@ fun RemoteSettingsScreen(
     // Settings sent and not yet confirmed by the host: their rows say "Saving…".
     val saving = remember { mutableStateListOf<String>() }
     var dialog by remember { mutableStateOf<String?>(null) }
+    val graph = (context.applicationContext as app.softfog.tbdm.TbdmApp).graph
+    val gestures by graph.gestures.value.collectAsStateWithLifecycle()
+    var swipeDialog by remember { mutableStateOf(false) }
+    if (swipeDialog) app.softfog.tbdm.ui.settings.SwipeActionsDialog(gestures, onChange = graph.gestures::set, onDismiss = { swipeDialog = false })
 
     val send: (String, String) -> Unit = { id, value ->
         saving += id
@@ -171,6 +175,10 @@ fun RemoteSettingsScreen(
                             )
                         }
                         "remoteAccess" -> "Hosting and paired devices on this device" to onOpenRemoteAccess
+                        // Gestures are the viewing device's own (D-115).
+                        "drawerSwipe" -> (if (gestures.drawerSwipe) "On: swipe from the left edge opens ☰" else "Off: open it with ☰") to
+                            { graph.gestures.set(gestures.copy(drawerSwipe = !gestures.drawerSwipe)) }
+                        "swipeActions" -> gestures.summary to { swipeDialog = true }
                         "about" -> AppInfo.HUD to onOpenAbout
                         else -> "Open it from Settings outside the session" to {}
                     }

@@ -65,10 +65,10 @@ class SettingsSyncTest {
 
     @Test fun onlyQuickActionsInOverflowMenus() {
         val notQuick = SettingsRegistry.all.filter { !it.quickAction }.map { it.title } +
-            // Old menu labels of settings that moved into Settings (D-108).
-            listOf("Retries…", "Sort into Shows, Movies…", "Download location…", "About")
+            // Old menu labels of settings that moved into Settings (D-108), and Settings itself, now in the drawer (D-115).
+            listOf("Retries…", "Sort into Shows, Movies…", "Download location…", "About", "Settings")
         val item = Regex("""DropdownMenuItem\(\s*text = \{ Text\("([^"]+)"\)""")
-        val offenders = sources.filter { it.name != "SettingsNav.kt" }.flatMap { f ->
+        val offenders = sources.flatMap { f ->
             item.findAll(f.readText()).map { it.groupValues[1] }.filter { it in notQuick }.map { "${f.name}: $it" }
         }
         assertTrue("Settings in an ⋮ menu (move them to Settings, or mark quickAction): $offenders", offenders.isEmpty())

@@ -53,8 +53,8 @@ val LocalAttachedCount = staticCompositionLocalOf { 0 }
 fun DrawerButton() {
     val open = LocalOpenDrawer.current ?: return
     val n = LocalAttachedCount.current
-    if (n == 0) IconAction(R.drawable.ic_menu, "Sessions", onClick = open)
-    else BadgedBox(badge = { Badge { Text("$n") } }) { IconAction(R.drawable.ic_menu, "Sessions ($n attached here)", onClick = open) }
+    if (n == 0) IconAction(R.drawable.ic_menu, "Menu", onClick = open)
+    else BadgedBox(badge = { Badge { Text("$n") } }) { IconAction(R.drawable.ic_menu, "Menu ($n attached here)", onClick = open) }
 }
 
 @Composable
@@ -62,8 +62,9 @@ fun ProvideDrawer(open: () -> Unit, attached: Int, content: @Composable () -> Un
     CompositionLocalProvider(LocalOpenDrawer provides open, LocalAttachedCount provides attached, content = content)
 
 /**
- * The drawer's content: This device, remembered hosts, Add session and Remote access (D-077).
- * [currentId] is the open remote session's peer id, null for this device.
+ * The drawer's content (D-077, D-115): Sessions (This device, remembered hosts, Add session), then
+ * the places used now and then (Storage, TorBox account, Remote access, Diagnostics, Updates),
+ * and Settings last. [currentId] is the open remote session's peer id, null for this device.
  */
 @Composable
 fun SessionsDrawerSheet(
@@ -73,12 +74,19 @@ fun SessionsDrawerSheet(
     onOpen: (Peer) -> Unit,
     onAdd: () -> Unit,
     onRemoteAccess: () -> Unit,
+    onStorage: () -> Unit,
+    onAccount: () -> Unit,
+    onDiagnostics: () -> Unit,
+    onUpdates: () -> Unit,
+    onSettings: () -> Unit,
 ) {
     val peers by graph.peers.peers.collectAsStateWithLifecycle()
     val hosting by graph.peers.hosting.collectAsStateWithLifecycle()
     val attached by graph.host.attached.collectAsStateWithLifecycle()
     val name by graph.peers.deviceName.collectAsStateWithLifecycle()
     var editing by remember { mutableStateOf<Peer?>(null) }
+    val account by graph.profiles.activeProfile.collectAsStateWithLifecycle(initialValue = null)
+    val offer by app.softfog.core.SoftFog.updater.offer.collectAsStateWithLifecycle()
     ModalDrawerSheet {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 12.dp)) {
             Text("Sessions", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(16.dp))
@@ -113,6 +121,38 @@ fun SessionsDrawerSheet(
                 onClick = onRemoteAccess,
                 icon = { Icon(painterResource(R.drawable.ic_visibility), null) },
             )
+            NavigationDrawerItem(
+                label = { Column { Text("Storage"); Text("Download location and storage volumes", style = MaterialTheme.typography.labelSmall) } },
+                selected = false,
+                onClick = onStorage,
+                icon = { Icon(painterResource(R.drawable.ic_folder_open), null) },
+            )
+            NavigationDrawerItem(
+                label = { Column { Text("TorBox account"); Text(account?.label ?: "No account", style = MaterialTheme.typography.labelSmall) } },
+                selected = false,
+                onClick = onAccount,
+                icon = { Icon(painterResource(R.drawable.ic_account_circle), null) },
+            )
+            NavigationDrawerItem(
+                label = { Column { Text("Diagnostics"); Text("Self-check, log and power records", style = MaterialTheme.typography.labelSmall) } },
+                selected = false,
+                onClick = onDiagnostics,
+                icon = { Icon(painterResource(R.drawable.ic_check_circle), null) },
+            )
+            NavigationDrawerItem(
+                label = {
+                    Column {
+                        Text("Updates")
+                        Text(offer.available?.let { "${it.label} available" } ?: app.softfog.tbdm.AppInfo.HUD, style = MaterialTheme.typography.labelSmall)
+                    }
+                },
+                selected = false,
+                onClick = onUpdates,
+                icon = { Icon(painterResource(R.drawable.ic_info), null) },
+                badge = { if (offer.available != null) Badge() },
+            )
+            HorizontalDivider(Modifier.padding(vertical = 8.dp))
+            NavigationDrawerItem(label = { Text("Settings") }, selected = false, onClick = onSettings, icon = { Icon(painterResource(R.drawable.ic_settings), null) })
             Spacer(Modifier.height(16.dp))
         }
     }
