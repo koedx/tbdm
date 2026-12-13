@@ -22,8 +22,28 @@ enum class SavedState(val label: String) {
     Missing("missing"),
 }
 
-/** A file's best saved copy, for the tree and the Saved view: its state and the endpoint's name. */
-data class SavedMark(val state: SavedState, val endpoint: String, val record: SavedFileEntity)
+/**
+ * What kind of place a saved copy is on (D-123), for its glyph: internal storage (`smartphone`),
+ * an SD card (`sd_card`) or another device (`devices`).
+ */
+enum class StorageKind(val bit: Int) {
+    Internal(1), Card(2), Device(4);
+
+    companion object {
+        /** The kind of [endpoint]; an unknown endpoint counts as another device. */
+        fun of(endpoint: EndpointEntity?): StorageKind = when (endpoint?.volumeId) {
+            null -> Device
+            SavedPaths.PRIMARY -> Internal
+            else -> Card
+        }
+
+        /** The single kind in a bit mask of kinds, or null when it holds none or several. */
+        fun single(mask: Int): StorageKind? = entries.firstOrNull { it.bit == mask }
+    }
+}
+
+/** A file's best saved copy, for the tree and the Saved view: its state, the endpoint's name and kind. */
+data class SavedMark(val state: SavedState, val endpoint: String, val record: SavedFileEntity, val kind: StorageKind = StorageKind.Device)
 
 object SavedPaths {
     const val PRIMARY = "primary"
@@ -78,7 +98,8 @@ object SavedPaths {
         val out = HashMap<String, SavedMark>(records.size * 2)
         for (r in records) {
             val st = states[recordKey(r)] ?: continue
-            val mark = SavedMark(st, endpoints[r.endpointId]?.name ?: r.endpointId, r)
+            val e = endpoints[r.endpointId]
+            val mark = SavedMark(st, e?.name ?: r.endpointId, r, StorageKind.of(e))
             val k = fileKey(r.torrentKey, r.path)
             val cur = out[k]
             if (cur == null || st.ordinal < cur.state.ordinal) out[k] = mark

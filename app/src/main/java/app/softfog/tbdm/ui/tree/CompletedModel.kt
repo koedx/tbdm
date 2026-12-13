@@ -45,16 +45,18 @@ object Sections {
 
     /**
      * Splits the Library's flat rows into sections by their torrent's category, keeping the row
-     * order inside each. Counts cover the rows shown (filtered, chips applied).
+     * order inside each. Counts cover the rows shown (filtered, chips applied). While [ranked]
+     * (filtering), sections follow their best match: the order in which [rows], already ranked,
+     * first reach each one (D-123); else [ORDER].
      */
-    fun library(rows: List<TreeRow>, categoryOf: (Long) -> Category?): List<Pair<SectionInfo, List<TreeRow>>> {
-        val buckets = HashMap<Category, MutableList<TreeRow>>()
+    fun library(rows: List<TreeRow>, ranked: Boolean = false, categoryOf: (Long) -> Category?): List<Pair<SectionInfo, List<TreeRow>>> {
+        val buckets = LinkedHashMap<Category, MutableList<TreeRow>>()
         var current: MutableList<TreeRow>? = null
         for (r in rows) {
             if (r.depth == 0) current = buckets.getOrPut(of(categoryOf(r.node.owningTorrentId))) { ArrayList() }
             current?.add(r)
         }
-        return ORDER.mapNotNull { c ->
+        return (if (ranked) buckets.keys.toList() else ORDER).mapNotNull { c ->
             buckets[c]?.let { list ->
                 val roots = list.filter { it.depth == 0 }
                 SectionInfo(c, roots.size, roots.sumOf { it.node.fileCount }, roots.sumOf { it.node.size }) to list

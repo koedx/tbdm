@@ -8,6 +8,12 @@ starts with its highlights; changes land in Unreleased with the commit that make
 ## [Unreleased]
 
 ### Highlights
+- Library rows are calmer: the first line under the name is TorBox's facts, the second what TBxDM did with it, with a small glyph for where copies are (phone, SD card, another device; hollow when the card is out). The right edge has only ⊕ or ⊖; ⊕ is coloured when some files are already queued or saved
+- Tapping ⊕ on something partly queued or saved asks first: only the new files by default, or also download again the ones saved elsewhere. Files saved here are never downloaded again
+- The details panel shows where a file goes as one breadcrumb: tap the storage to change the folder, the category to change the sorting folder; long press for the full path and Copy
+- Hide saved, Hide watched and By category moved into the filter (funnel) button at the end of the search field; it shows a dot and how many are hidden. Completed's Folders and Categories moved there too
+- While filtering, categories follow the best match. Long lists get a scroll handle on the right edge to jump through them
+- Watched rows dim only their title, so their details stay readable
 - Add torrent no longer says part of a pasted magnet wasn't recognised when its name has spaces in it; the line now says what's ready to add, then anything skipped
 - Saved has the Library's filter: type to find a saved file (fzf syntax, ⓘ for help)
 - Library groups by categories from the start, and the sections run A to Z: Audiobooks, Movies, Shows, then Other
