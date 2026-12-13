@@ -45,12 +45,12 @@ class CompletedModelTest {
         assertEquals(listOf("Show/", "Film.mkv/", "  Film.mkv"), names(CompletedModel.lines(listOf(a, b, c), CompletedView(folders = true), collapsedFolders = setOf("t1"))))
     }
 
-    @Test fun `categories make fixed sections, none goes under Other, counts per section`() {
+    @Test fun `categories make sections A to Z with Other last, none goes under Other, counts per section`() {
         val lines = CompletedModel.lines(listOf(a, b, c, d), CompletedView(categories = true))
-        assertEquals(listOf("#Shows", "a.mkv", "b.mkv", "#Movies", "Film.mkv", "#Other", "c.m4b"), names(lines))
-        val shows = lines.first() as CompletedLine.Header
+        assertEquals(listOf("#Movies", "Film.mkv", "#Shows", "a.mkv", "b.mkv", "#Other", "c.m4b"), names(lines))
+        val shows = lines.first { it is CompletedLine.Header && it.info.category == Category.Shows } as CompletedLine.Header
         assertEquals(SectionInfo(Category.Shows, 1, 2, 20), shows.info)
-        assertEquals(listOf("#Shows", "#Movies", "Film.mkv", "#Other", "c.m4b"),
+        assertEquals(listOf("#Movies", "Film.mkv", "#Shows", "#Other", "c.m4b"),
             names(CompletedModel.lines(listOf(a, b, c, d), CompletedView(categories = true), collapsedSections = setOf(Category.Shows))))
     }
 
