@@ -36,4 +36,13 @@ Partly saved is no longer a glyph: it reads as the tinted ⊕ and line 2's "of N
 
 ## Filter menu and scrub handle (D-123)
 - Filter options live in a funnel (`filter_list`) menu at the end of a view's filter field or summary row, not in a chip row: checkable items under section titles, **Show** for filters that hide things and **Group** for layout (by category, by folder). The menu stays open while items change. While a Show item hides something, the funnel carries a dot and the view says "N hidden by filters · Show all". Library and Completed use it.
-- Long lists (taller than three screens) get the scrub handle (`05-tree-ui.md`).
+- Long lists (taller than three screens) get the scrub handle (`05-tree-ui.md`): Library, Completed (bubble: the section) and Saved (no bubble).
+
+## Screen chrome (D-125)
+- **Filter as a search bar**: the view's fzf field takes Material's search bar shape (filled, fully rounded, no outline) under the top bar. Its end holds Clear (while typing) and the funnel menu; the funnel's **View** section ends with **Filter syntax help** (it replaces the ⓘ icon).
+- **Compact top bars**: below 600 dp wide, Sort and Expand all / Collapse all move from the top bar into the funnel menu (**Sort by**, with the active field's direction arrow; **View**). Wider screens keep them as icons. Top bar order is otherwise unchanged.
+- **Contextual selection bar**: while anything is selected, the selection bar replaces the top bar (Files and Gmail's pattern), tinted secondary container, under the status bar. Back clears the selection.
+- **One banner slot**: notices that need the user (TorBox rejected the key, restore from backup, interrupted downloads, in that order) share one slot; only the most urgent shows, with "Next notice (N more)" under it to step through the rest. None is hidden silently. The offline banner and SoftFog's update banner stay apart (they are status, not asks).
+- **Details as a bottom sheet**: the Library's details pane is a standard (non-modal) bottom sheet: rounded top, drag handle, ×. Swiping the handle down, ×, or Back closes it; the list above stays usable.
+- **Tabular figures**: the app's title, body and label styles use tabular figures (`tnum`), so sizes, percentages, speeds and counts don't shift as they change, and columns of numbers line up.
+- **Right edge = action only** also on Completed and Saved rows: relink (`error`) when a file is missing; saved state is on the status line (Completed: the storage glyph before the stats; Saved: the place header's glyph and "here" / "on <place>").

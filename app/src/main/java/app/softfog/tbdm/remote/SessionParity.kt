@@ -134,6 +134,7 @@ object SessionParity {
         "cancelDestination" to view(),
         "cancelMove" to act("cancelMove"),
         "tap" to view(),
+        "closeDetails" to view(),
         "offerUndo" to view(),
         "expandAllBelow" to view(),
         "collapseAllBelow" to view(),
