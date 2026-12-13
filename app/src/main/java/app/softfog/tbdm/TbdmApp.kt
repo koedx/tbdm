@@ -29,6 +29,7 @@ import app.softfog.tbdm.remote.Sessions
 import android.app.NotificationManager
 import android.content.Context
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import okhttp3.OkHttpClient
@@ -68,6 +69,7 @@ class TbdmApp : Application() {
             ),
         )
         retireOldUpdater()
+        forgetRemovedAccounts()
         // Hosting restarts with the app if it was on (spec 18-sessions.md, Hosting); after a reboot
         // or an update, BootReceiver starts the app for this (D-107).
         if (graph.peers.hosting.value) HostingService.start(this)
@@ -78,6 +80,25 @@ class TbdmApp : Application() {
      * file and two notification channels. Once, on the first start after moving to softfog core:
      * keep following dev builds (tbdm has no stable release yet), then remove the old state (D-056).
      */
+    /**
+     * Deletes the cache of each account removed in Settings (D-118). Done at the next start, when
+     * nothing has its database open any more; a session's mirrors ("remote-…") are not accounts.
+     */
+    private fun forgetRemovedAccounts() {
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+            val keep = graph.profiles.profiles.first().mapTo(HashSet()) { it.id }
+            // No profiles read (none yet, or unreadable settings): never guess, keep every cache.
+            if (keep.isEmpty()) return@launch
+            databaseList().filter { it.startsWith("library-") && it.endsWith(".db") }
+                .map { it.removePrefix("library-").removeSuffix(".db") }
+                .filter { id -> !id.startsWith("remote-") && id !in keep }
+                .forEach { id ->
+                    AppLog.i("Accounts") { "Deleted the cache of a removed account" }
+                    deleteDatabase("library-$id.db")
+                }
+        }
+    }
+
     private fun retireOldUpdater() {
         val old = File(filesDir, "datastore/updates.preferences_pb")
         if (!old.exists()) return
@@ -160,8 +181,14 @@ class AppGraph(app: Application) {
 
     fun api(apiKey: String) = TorBoxApi(http, apiKey)
 
-    /** The cached library of [profile]; shares one database instance per profile. */
+    /**
+     * Every account's cache read together, browsing [profile]'s library (D-118); one database
+     * instance per profile, shared.
+     */
     fun library(profile: Profile) = LibraryRepository(context, profile, profiles, http)
+
+    /** A session's mirror of a host (D-111): one database with the host's accounts. */
+    fun mirrorLibrary(profile: Profile) = LibraryRepository(context, profile, profiles, http, single = true)
 
     /** The one download queue runner (strictly one file at a time, app-wide). */
     /** Picks how each path is written: directly, or through a granted SD card folder (D-031). */

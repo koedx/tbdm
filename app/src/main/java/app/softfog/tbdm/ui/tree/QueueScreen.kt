@@ -87,7 +87,15 @@ import kotlinx.coroutines.launch
 @Composable
 fun QueueScreen(vm: LibraryViewModel, onBack: () -> Unit, onNavigate: (Dest) -> Unit, onOpenLog: () -> Unit) {
     BackHandler(onBack = onBack)
-    val queue by vm.queue.collectAsStateWithLifecycle()
+    val fullQueue by vm.queue.collectAsStateWithLifecycle()
+    // One queue for every account (D-080): markers and account chips only while it mixes accounts.
+    val accounts by vm.accounts.collectAsStateWithLifecycle()
+    val accountFilter by vm.accountFilter.collectAsStateWithLifecycle()
+    val inQueue = remember(fullQueue) { fullQueue.mapNotNull { it.account }.distinct() }
+    val mixed = inQueue.size > 1
+    val markers = remember(accounts, mixed) { if (mixed) accounts.associateBy { it.id } else emptyMap() }
+    LaunchedEffect(mixed, inQueue) { if (accountFilter != null && (!mixed || accountFilter !in inQueue)) vm.setAccountFilter(null) }
+    val queue = if (mixed && accountFilter != null) fullQueue.filter { it.account == accountFilter } else fullQueue
     val present by vm.libraryFileKeys.collectAsStateWithLifecycle()
     var selected by remember { mutableStateOf<QueueItemEntity?>(null) }
     val snackbar = remember { SnackbarHostState() }
@@ -140,6 +148,7 @@ fun QueueScreen(vm: LibraryViewModel, onBack: () -> Unit, onNavigate: (Dest) -> 
                     Tab(selected = tab == 0, onClick = { if (tab != 0) { vm.clearSelection(); tab = 0 } }, text = { Text("Active (${pending.size + skipped.size})") })
                     Tab(selected = tab == 1, onClick = { if (tab != 1) { vm.clearSelection(); tab = 1 } }, text = { Text("Completed (${completed.size})") })
                 }
+                if (mixed) AccountChips(inQueue.mapNotNull { markers[it] }, accountFilter, onPick = { vm.clearSelection(); vm.setAccountFilter(it) })
             }
         },
         bottomBar = {
@@ -174,6 +183,7 @@ fun QueueScreen(vm: LibraryViewModel, onBack: () -> Unit, onNavigate: (Dest) -> 
         },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
+      androidx.compose.runtime.CompositionLocalProvider(LocalAccountMarkers provides markers) {
         if (tab == 1) {
             CompletedTab(vm, completed, journal, present, selectedKeys, Modifier.fillMaxSize().padding(padding), onTap = { tap(it) })
         } else if (pending.isEmpty() && skipped.isEmpty() && run.problems.isEmpty()) {
@@ -263,6 +273,7 @@ fun QueueScreen(vm: LibraryViewModel, onBack: () -> Unit, onNavigate: (Dest) -> 
                 }
             }
         }
+      }
     }
 
     selected?.let { item -> ReorderDialog(vm, item, onDismiss = { selected = null }, onRemove = { vm.removeFromQueue(item) }) }
@@ -317,11 +328,12 @@ private fun CompletedTab(
     val marks by vm.saved.marks.collectAsStateWithLifecycle()
     val away by vm.awayFromDefault.collectAsStateWithLifecycle()
     val view by vm.completedView.collectAsStateWithLifecycle()
-    val torrents by vm.torrents.collectAsStateWithLifecycle()
+    // Names of every account's torrents (D-118): a Completed job may be from an account not shown in the Library.
+    val torrents by vm.allTorrents.collectAsStateWithLifecycle()
     val categories by vm.torrentCategories.collectAsStateWithLifecycle()
     var closedSections by remember { mutableStateOf(setOf<app.softfog.tbdm.data.Category>()) }
     var closedFolders by remember { mutableStateOf(setOf<String>()) }
-    val names = remember(torrents) { torrents.orEmpty().associate { it.id to it.name } }
+    val names = remember(torrents) { torrents.associate { it.id to it.name } }
     val lines = remember(completed, journal, names, categories, view, closedSections, closedFolders) {
         val jobs = completed.map { q ->
             CompletedJob(q, journal[q.torrentId to q.fileId]?.finishedAt ?: q.changedAt ?: "", names[q.torrentId], Sections.of(categories[q.torrentId]))
@@ -413,7 +425,7 @@ private fun CompletedJobLine(
         verticalAlignment = Alignment.Top,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(item.path.substringAfterLast('/'), style = MaterialTheme.typography.bodyMedium)
+            JobTitle(item)
             Text(
                 formatBytes(item.size) + if (gone) " · no longer on TorBox" else "",
                 style = MaterialTheme.typography.bodySmall,
@@ -502,7 +514,7 @@ private fun QueueLine(
         // Only jobs still to download carry a number (D-089); skipped ones keep the space blank.
         Text(if (item.job.pending) "${item.position}." else "", style = MaterialTheme.typography.titleSmall, modifier = Modifier.width(44.dp).padding(top = 12.dp))
         Column(Modifier.weight(1f).padding(vertical = 10.dp)) {
-            Text(item.path.substringAfterLast('/'), style = MaterialTheme.typography.bodyMedium)
+            JobTitle(item)
             Text(
                 item.path + " · " + formatBytes(item.size) + if (gone) " · no longer on TorBox" else "",
                 style = MaterialTheme.typography.bodySmall,
@@ -652,4 +664,37 @@ private fun MoveToDialog(vm: LibraryViewModel, count: Int, onDismiss: () -> Unit
         confirmButton = { TextButton(onClick = chooser.pickAny) { Text("Choose folder…") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
+}
+
+/** Account markers by profile id, provided while the shown jobs mix accounts (D-080); empty otherwise. */
+val LocalAccountMarkers = androidx.compose.runtime.staticCompositionLocalOf<Map<String, app.softfog.tbdm.data.AccountTag>> { emptyMap() }
+
+/** A job's file name, after its account's marker when the queue mixes accounts (D-080). */
+@Composable
+private fun JobTitle(item: QueueItemEntity) {
+    val marker = item.account?.let { LocalAccountMarkers.current[it] }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        marker?.let { app.softfog.tbdm.ui.common.AccountMarker(it, size = 18.dp) }
+        Text(item.path.substringAfterLast('/'), style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+/** Filter chips by account on Transfers (D-080): All, then each account with jobs here. */
+@Composable
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+private fun AccountChips(accounts: List<app.softfog.tbdm.data.AccountTag>, selected: String?, onPick: (String?) -> Unit) {
+    androidx.compose.foundation.layout.FlowRow(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        androidx.compose.material3.FilterChip(selected = selected == null, onClick = { onPick(null) }, label = { Text("All accounts") })
+        accounts.forEach { a ->
+            androidx.compose.material3.FilterChip(
+                selected = selected == a.id,
+                onClick = { onPick(if (selected == a.id) null else a.id) },
+                label = { Text(a.label, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
+                leadingIcon = { app.softfog.tbdm.ui.common.AccountMarker(a, size = 18.dp) },
+            )
+        }
+    }
 }

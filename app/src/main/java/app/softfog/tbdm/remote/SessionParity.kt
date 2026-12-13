@@ -64,6 +64,8 @@ object SessionParity {
         "SelfCheck" to Entry(Parity.Adapted, Kind.Read, Op.SELF_CHECK, "the host's checks; only fixes that need no screen apply from here"),
         "Settings" to Entry(Parity.Adapted, Kind.Action, Op.SETTING, "the host's session settings, then this device's own (D-109)"),
         "Accounts" to here("API keys never leave the device"),
+        "AccountSwitcher" to Entry(Parity.Adapted, Kind.Action, Op.ACCOUNT, "lists the host's accounts (no keys) and switches the host's Library, as one shared session does (D-118); this device's own accounts join it with private jobs (D-082)"),
+        "AccountMarkers" to Entry(Parity.Same, Kind.View, why = "the host's markers, from its account list in info (D-118)"),
         "Onboarding" to here("needs this device's API key"),
         "About" to here("this install's version and updater"),
         "RemoteAccess" to here("pairing and hosting need this device's own prompts"),
@@ -146,6 +148,8 @@ object SessionParity {
         "keyReplaced" to here("API keys never leave the device"),
         "backupNow" to here("the queue backup is written to the host's storage by the host"),
         "close" to controller(),
+        "switchAccount" to Entry(Parity.Adapted, Kind.Action, Op.ACCOUNT, "switches the host's Library to one of its accounts (D-118)"),
+        "setAccountFilter" to view(),
     )
 
     /** Public operations of `SavedController` (Saved view, relink, Watched). */

@@ -186,6 +186,10 @@ class LibraryViewModel(
     private val headless: Boolean = false,
     /** For tests and the host: how an attached session reaches the host; from [remote] by default. */
     private val link: app.softfog.tbdm.remote.HostLink? = remote?.let { app.softfog.tbdm.remote.HostLink.of(it) },
+    /** This device's accounts (D-080); an attached session reads the host's from its `info`. */
+    private val accountsFlow: Flow<List<app.softfog.tbdm.data.AccountTag>> = kotlinx.coroutines.flow.flowOf(emptyList()),
+    /** Makes another of this device's accounts the one the Library shows (D-080). */
+    private val switchLocal: suspend (String) -> Unit = {},
 ) : ViewModel() {
 
     /** The host's name, for messages on an attached session. */
@@ -326,7 +330,7 @@ class LibraryViewModel(
      * the rules detect from its files as TorBox lists them. Rebuilt off the main thread.
      */
     val torrentCategories: StateFlow<Map<Long, Category>> =
-        combine(repo.torrents, repo.files, repo.categories) { t, f, stored ->
+        combine(repo.allTorrents, repo.allFiles, repo.categories) { t, f, stored ->
             val byKey = stored.associate { it.torrentKey to Category.of(it.category) }
             val files = f.groupBy { it.torrentId }
             t.associate { tor ->
@@ -377,6 +381,42 @@ class LibraryViewModel(
 
     val torrents: StateFlow<List<TorrentEntity>?> =
         repo.torrents.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** Every account's torrents (D-118): names for Transfers and Completed rows of any account. */
+    val allTorrents: StateFlow<List<TorrentEntity>> =
+        repo.allTorrents.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    // ---- accounts (D-080, D-118, spec 03-accounts-onboarding.md) ----
+
+    /** The accounts the switcher lists: this device's, or the host's in an attached session. */
+    val accounts: StateFlow<List<app.softfog.tbdm.data.AccountTag>> =
+        (remote?.info?.map { it?.accounts.orEmpty() } ?: accountsFlow)
+            .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    /** The account the Library shows. */
+    val shownAccount: StateFlow<String?> =
+        (remote?.info?.map { it?.activeAccount } ?: kotlinx.coroutines.flow.flowOf(repo.profileId))
+            .stateIn(viewModelScope, SharingStarted.Eagerly, if (remote == null) repo.profileId else null)
+
+    /** Switches the Library to another account; jobs, History and Saved stay as they are, a run goes on. */
+    fun switchAccount(id: String) {
+        if (id == shownAccount.value) return
+        viewModelScope.launch {
+            val r = remote
+            if (r != null) {
+                val reply = runCatching { r.request({ app.softfog.tbdm.remote.Req(it, app.softfog.tbdm.remote.Op.ACCOUNT, text = id) }) }.getOrNull()
+                if (reply == null || !reply.ok) _messages.send(reply?.message ?: "Couldn't reach ${link?.name?.invoke() ?: "the host"}")
+            } else {
+                AppLog.i("Accounts") { "Library switched to another account" }
+                switchLocal(id)
+            }
+        }
+    }
+
+    /** Transfers' account chip (D-080): only that account's jobs, or null for all. Cleared when the queue stops mixing accounts. */
+    private val _accountFilter = MutableStateFlow<String?>(null)
+    val accountFilter: StateFlow<String?> = _accountFilter.asStateFlow()
+    fun setAccountFilter(id: String?) { _accountFilter.value = id }
 
     private val _sort = MutableStateFlow(Sort())
     val sort: StateFlow<Sort> = _sort.asStateFlow()
@@ -1182,9 +1222,9 @@ class LibraryViewModel(
         }
     }
 
-    /** Keys of files present in the library, to flag queue items that left TorBox. */
+    /** Keys of files present in any account's library (D-118), to flag queue items that left TorBox. */
     val libraryFileKeys: StateFlow<Set<Pair<Long, Long>>> =
-        repo.files.map { f -> f.mapTo(HashSet()) { it.torrentId to it.fileId } as Set<Pair<Long, Long>> }
+        repo.allFiles.map { f -> f.mapTo(HashSet()) { it.torrentId to it.fileId } as Set<Pair<Long, Long>> }
             .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
 
 
@@ -1379,11 +1419,12 @@ class LibraryViewModel(
     /** Backup errors already shown this session (D-079). */
     private val reportedBackupErrors = HashSet<String>()
 
-    private fun backupFile(dest: String = destination.value) = File(dest, QueueBackup.fileName(repo.accountId))
+    /** Each account keeps its own backup file, named by its TorBox account id (D-118). */
+    private fun backupFile(dest: String = destination.value, accountId: Long? = repo.accountId) = File(dest, QueueBackup.fileName(accountId))
 
     /** Where the backup is written: internal storage's Download/torbox, and the default folder when it is elsewhere (D-071). */
-    private fun backupFiles(dest: String): List<File> =
-        listOf(backupFile(File(app.softfog.tbdm.storage.SafBackend.primaryRoot, app.softfog.tbdm.ui.common.TBXDM_ROOT).path), backupFile(dest))
+    private fun backupFiles(dest: String, accountId: Long? = repo.accountId): List<File> =
+        listOf(backupFile(File(app.softfog.tbdm.storage.SafBackend.primaryRoot, app.softfog.tbdm.ui.common.TBXDM_ROOT).path, accountId), backupFile(dest, accountId))
             .distinctBy { it.absoluteFile.normalize().path }
 
     /** Jobs found in the queue backup when this profile's queue is empty (D-032). */
@@ -1401,9 +1442,11 @@ class LibraryViewModel(
         // The saved destination, not the placeholder the state starts with.
         val dest = destinationFlow.first()
         val backup = withContext(Dispatchers.IO) {
-            // Offered when the queue is empty, or when saved and watched records are (D-063).
-            val emptyQueue = repo.queueNow().isEmpty()
-            val emptyMarks = repo.savedNow().isEmpty() && repo.watchedNow().isEmpty()
+            // Offered when the queue is empty, or when saved and watched records are (D-063): this
+            // account's own, whatever the other accounts hold (D-118).
+            val own = repo.members.first().first()
+            val emptyQueue = own.queueNow().isEmpty()
+            val emptyMarks = own.savedNow().isEmpty() && own.watchedNow().isEmpty()
             if (!emptyQueue && !emptyMarks) return@withContext null
             // The default first, then each storage's TBxDM root (D-069): after a reinstall the default
             // starts on internal storage, while the backup may sit on the SD card it was moved to.
@@ -1479,21 +1522,26 @@ class LibraryViewModel(
      * back end for the destination (an SD card goes through SAF). An empty queue is written
      * only after this session has seen jobs, so a fresh install never erases a backup.
      */
-    @OptIn(FlowPreview::class)
     private suspend fun backupQueue() {
         restoreChecked.first { it }
+        // One backup per account, each with its own jobs and records (D-118).
+        repo.members.collectLatest { ms -> kotlinx.coroutines.coroutineScope { ms.forEach { m -> launch { backupAccount(m) } } } }
+    }
+
+    @OptIn(FlowPreview::class)
+    private suspend fun backupAccount(account: app.softfog.tbdm.data.AccountLibrary) {
         var sawJobs = false
         // The files last written: when the default download folder changes, the backup moves with it (D-069).
-        var written: Set<File> = backupFiles(destinationFlow.first()).toSet()
-        val records = combine(repo.saved, repo.watched, repo.categories) { sv, w, c -> Triple(sv, w, c) }
-        combine(repo.queue, repo.rules, repo.endpoints, records, destination) { q, rules, eps, (sv, w, c), d -> Marks(q, rules, eps, sv, w, c, d) }
+        var written: Set<File> = backupFiles(destinationFlow.first(), account.accountId).toSet()
+        val records = combine(account.saved, account.watched, account.categories) { sv, w, c -> Triple(sv, w, c) }
+        combine(account.queue, account.rules, account.endpoints, records, destination) { q, rules, eps, (sv, w, c), d -> Marks(q, rules, eps, sv, w, c, d) }
             .combine(backupKick) { m, _ -> m }
             .debounce(BACKUP_DEBOUNCE_MS).collectLatest { (q, rules, eps, sv, w, cats, d) ->
             if (q.isNotEmpty() || sv.isNotEmpty() || w.isNotEmpty()) sawJobs = true
             if (!sawJobs || _restore.value != null) return@collectLatest
-            val files = backupFiles(d)
+            val files = backupFiles(d, account.accountId)
             val backup = QueueBackup(
-                accountId = repo.accountId,
+                accountId = account.accountId,
                 writtenAt = Instant.now().truncatedTo(ChronoUnit.SECONDS).toString(),
                 jobs = q.map { QueueBackup.Job(it.torrentId, it.fileId, it.path, it.size, it.state, it.reason) },
                 rules = rules.map { QueueBackup.Rule(it.torrentId, it.relPath, it.destination) },
@@ -1545,11 +1593,13 @@ class LibraryViewModel(
         val resolve = repo.resolver(dest.path)
         val keys = repo.torrentKeys()
         val decided = repo.categoriesNow().mapTo(HashSet()) { it.torrentKey }
+        val accounts = repo.members.first().mapNotNull { it.accountId }.toSet()
         val keep = HashSet<String>()
         roots.asSequence().flatMap { it.walkTopDown() }.filter { it.isFile && it.name.endsWith(Sidecar.SUFFIX) }.forEach { f ->
             val sc = Sidecar.read(f)
             if (sc == null) { unknown++; return@forEach }
-            if (sc.accountId != null && repo.accountId != null && sc.accountId != repo.accountId) return@forEach
+            // A sidecar of an account that isn't saved here is left alone (D-118).
+            if (sc.accountId != null && accounts.isNotEmpty() && sc.accountId !in accounts) return@forEach
             // Match by ids when the path still agrees, else by path (ids can change on re-add).
             val entity = repo.file(sc.torrentId, sc.fileId)?.takeIf { it.path == sc.path } ?: repo.fileByPath(sc.path)
             if (entity == null) { unknown++; return@forEach }

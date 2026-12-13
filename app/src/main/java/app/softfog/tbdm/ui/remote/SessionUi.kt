@@ -138,7 +138,7 @@ fun AttachedSession(
                         factory = androidx.lifecycle.viewmodel.viewModelFactory {
                             initializer {
                                 app.softfog.tbdm.ui.tree.LibraryViewModel(
-                                    graph.library(profile),
+                                    graph.mirrorLibrary(profile),
                                     graph.downloads,
                                     client.info.map { it?.destination ?: "" },
                                     graph.storage,

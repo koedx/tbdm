@@ -75,7 +75,7 @@ object SelfCheckCatalog {
         CheckDef("leftovers", DATA, "Leftover temporary files", listOf("D-003", "D-079")),
         CheckDef("api-key", NETWORK, "API key", listOf("D-007")),
         CheckDef("network", NETWORK, "Connection and TorBox", listOf("D-009", "D-104")),
-        CheckDef("queue-health", QUEUE, "Queue health", listOf("D-033", "D-064", "D-104")),
+        CheckDef("queue-health", QUEUE, "Queue health", listOf("D-033", "D-064", "D-104", "D-118")),
         CheckDef("hosting", SESSIONS, "Hosting", listOf("D-074", "D-075", "D-076", "D-085", "D-107")),
     )
 

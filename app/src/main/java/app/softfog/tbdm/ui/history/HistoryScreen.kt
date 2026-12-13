@@ -73,6 +73,11 @@ import java.util.Locale
 @Composable
 fun HistoryScreen(vm: LibraryViewModel, onNavigate: (Dest) -> Unit, onOpenLog: () -> Unit) {
     val all by vm.history.collectAsStateWithLifecycle()
+    // Account markers only while History mixes accounts (D-080).
+    val accounts by vm.accounts.collectAsStateWithLifecycle()
+    val markers = remember(all, accounts) {
+        if (all.mapNotNullTo(HashSet()) { it.account }.size > 1) accounts.associateBy { it.id } else emptyMap()
+    }
     val queue by vm.queue.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     val startDownloads = rememberDownloadStarter(vm, snackbar)
@@ -109,6 +114,7 @@ fun HistoryScreen(vm: LibraryViewModel, onNavigate: (Dest) -> Unit, onOpenLog: (
         },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
+      androidx.compose.runtime.CompositionLocalProvider(app.softfog.tbdm.ui.tree.LocalAccountMarkers provides markers) {
         LazyColumn(Modifier.fillMaxSize().padding(padding)) {
             item(key = "periods") { PeriodChips(periodKey, months, onPick = { periodKey = it }) }
             item(key = "totals") { TotalsCard(period.label, totals) }
@@ -141,6 +147,7 @@ fun HistoryScreen(vm: LibraryViewModel, onNavigate: (Dest) -> Unit, onOpenLog: (
                 }
             }
         }
+      }
     }
 }
 
@@ -254,7 +261,11 @@ private fun SectionHeader(title: String, t: Totals, expanded: Boolean?, indent: 
 @Composable
 private fun EntryLine(e: JournalEntity) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-        Text(e.path.substringAfterLast('/'), style = MaterialTheme.typography.bodyMedium)
+        val marker = e.account?.let { app.softfog.tbdm.ui.tree.LocalAccountMarkers.current[it] }
+        androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)) {
+            marker?.let { app.softfog.tbdm.ui.common.AccountMarker(it, size = 18.dp) }
+            Text(e.path.substringAfterLast('/'), style = MaterialTheme.typography.bodyMedium)
+        }
         Text(
             "${formatBytes(e.size)} · ${LocalTime.shortDateTimeIso(e.startedAt)}–${LocalTime.timeIso(e.finishedAt)} · ${formatDuration(e.seconds)}",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,

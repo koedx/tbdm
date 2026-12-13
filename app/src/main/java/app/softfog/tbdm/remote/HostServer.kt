@@ -13,6 +13,7 @@ import app.softfog.tbdm.AppGraph
 import app.softfog.tbdm.AppInfo
 import app.softfog.tbdm.data.JobState
 import app.softfog.tbdm.data.LibraryRepository
+import app.softfog.tbdm.data.tag
 import app.softfog.tbdm.data.QueueItemEntity
 import app.softfog.tbdm.download.DownloadService
 import app.softfog.tbdm.download.RunState
@@ -137,6 +138,9 @@ class HostServer(private val context: Context, private val graph: AppGraph, priv
                 .combine(settingsFlow()) { i, s -> i.copy(settings = s) }
                 .combine(graph.profiles.destination.map { storageChoices() }) { i, st -> i.copy(storages = st) }
                 .combine(updateFlow()) { i, u -> i.copy(update = u) }
+                // The accounts, without keys, for an attached device's account switcher (D-118).
+                .combine(graph.profiles.profiles) { i, ps -> i.copy(accounts = ps.map { it.tag() }) }
+                .combine(graph.profiles.activeProfile) { i, p -> i.copy(activeAccount = p?.id) }
                 .distinctUntilChanged()
                 .collect { i -> lastInfo = i; broadcast(InfoFrame(i)) }
         }
@@ -476,6 +480,18 @@ class HostServer(private val context: Context, private val graph: AppGraph, priv
         conns.values.forEach { c -> if (c.fp != except && !c.link.trySend(f)) c.link.close() }
     }
 
+    /**
+     * An attached Owner picks the account the Library shows (D-118): the host's own switcher
+     * changes too, as one shared session does (tmux-like, D-110). Keys never cross.
+     */
+    private suspend fun switchAccount(c: Conn, r: Req): Reply {
+        val target = graph.profiles.profiles.first().firstOrNull { it.id == r.text }
+            ?: return Reply(r.id, false, "That account isn't on ${store.deviceName.value} any more")
+        graph.profiles.setActive(target.id)
+        changed(c, "switched the Library to ${target.label}")
+        return Reply(r.id, true, "Library shows ${target.label}")
+    }
+
     /** Logs a change made by an attached device and tells the others. */
     private fun changed(c: Conn, what: String) {
         AppLog.i("Remote") { "${c.name}: $what" }
@@ -485,6 +501,7 @@ class HostServer(private val context: Context, private val graph: AppGraph, priv
     private suspend fun serve(c: Conn, r: Req): Reply {
         // Updating needs no TorBox account (D-116).
         if (r.op == Op.UPDATE) return update(c, r)
+        if (r.op == Op.ACCOUNT) return switchAccount(c, r)
         val repo = repo.value ?: return Reply(r.id, false, "No TorBox account on ${store.deviceName.value}")
         val keys = r.keys.orEmpty().map { it.torrent to it.file }.toSet()
         return when (r.op) {

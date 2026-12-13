@@ -75,7 +75,7 @@ class SavedController(
 
     /** Each library file's best copy, by tree key ("f<torrent>:<file>"). */
     val marks: StateFlow<Map<String, SavedMark>> =
-        combine(repo.files, repo.torrents, records, endpoints, _states) { files, torrents, recs, eps, st ->
+        combine(repo.allFiles, repo.allTorrents, records, endpoints, _states) { files, torrents, recs, eps, st ->
             if (recs.isEmpty()) return@combine emptyMap<String, SavedMark>()
             val keyOf = torrents.associate { it.id to SavedPaths.torrentKey(it.hash, it.id) }
             val best = SavedPaths.best(recs, eps.associateBy { it.id }, st)
@@ -89,7 +89,7 @@ class SavedController(
 
     /** Library files marked watched, by tree key. */
     val watchedKeys: StateFlow<Set<String>> =
-        combine(repo.files, repo.torrents, repo.watched) { files, torrents, watched ->
+        combine(repo.allFiles, repo.allTorrents, repo.watched) { files, torrents, watched ->
             if (watched.isEmpty()) return@combine emptySet<String>()
             val keyOf = torrents.associate { it.id to SavedPaths.torrentKey(it.hash, it.id) }
             val marked = watched.mapTo(HashSet()) { watchedKey(it) }

@@ -31,6 +31,12 @@ data class TorrentEntity(
     val fileCount: Int,
     /** When TorBox first cached it (any user), epoch milliseconds. Shown in the info pane only. Added in schema 2. */
     val cachedAt: Long? = null,
+    /**
+     * The profile whose library this is (D-118). Each profile keeps its own database, so it is
+     * null there and filled in when the accounts are read together; a session's mirror stores the
+     * host's value. Added in schema 8.
+     */
+    val account: String? = null,
 )
 
 /**
@@ -84,6 +90,8 @@ data class QueueItemEntity(
     @ColumnInfo(defaultValue = "0") val bytesOnDisk: Long = 0,
     /** UTC time of the last state change. */
     val changedAt: String? = null,
+    /** The profile the job downloads with (D-118); see [TorrentEntity.account]. Added in schema 8. */
+    val account: String? = null,
 ) {
     val job: JobState get() = JobState.of(state)
 }
@@ -115,6 +123,8 @@ data class JournalEntity(
     val avgBytesPerSecond: Long,
     val peakBytesPerSecond: Long,
     val resumed: Boolean,
+    /** The profile it downloaded with (D-118); see [TorrentEntity.account]. Added in schema 8. */
+    val account: String? = null,
 )
 
 /**
@@ -303,6 +313,27 @@ interface LibraryDao {
         clearQueue()
         insertQueue(queueOrder(ordered).mapIndexed { i, q -> q.copy(position = i + 1) })
     }
+
+    /**
+     * Writes [rows] with the positions they carry: this profile's share of the one queue of every
+     * account, whose positions are numbered across all of them (D-118).
+     */
+    @Transaction
+    suspend fun replaceQueue(rows: List<QueueItemEntity>) {
+        clearQueue()
+        insertQueue(rows)
+    }
+
+    @Query("DELETE FROM queue_item WHERE torrentId = :torrentId AND fileId = :fileId")
+    suspend fun deleteJob(torrentId: Long, fileId: Long)
+
+    /** Whether this profile's database knows the torrent: its library, queue, rules or journal (D-118). */
+    @Query("SELECT EXISTS(SELECT 1 FROM torrent WHERE id = :id) OR EXISTS(SELECT 1 FROM queue_item WHERE torrentId = :id) OR EXISTS(SELECT 1 FROM destination_rule WHERE torrentId = :id) OR EXISTS(SELECT 1 FROM download_journal WHERE torrentId = :id)")
+    suspend fun knowsTorrent(id: Long): Boolean
+
+    /** Whether this profile's database has records under a torrent key (saved, watched, sorting folder or torrent record). */
+    @Query("SELECT EXISTS(SELECT 1 FROM saved_file WHERE torrentKey = :key) OR EXISTS(SELECT 1 FROM watched WHERE torrentKey = :key) OR EXISTS(SELECT 1 FROM torrent_category WHERE torrentKey = :key) OR EXISTS(SELECT 1 FROM torrent_record WHERE torrentKey = :key)")
+    suspend fun knowsKey(key: String): Boolean
 
     /** Renumbers a queue stored by 0.6.6 or earlier, where finished jobs kept their places. */
     @Transaction
@@ -497,6 +528,8 @@ interface LibraryDao {
 
     companion object {
         const val META_REFRESHED_AT = "refreshed_at"
+        /** In a session's mirror: the host's profile its Library shows (D-118). Never stored on a host. */
+        const val META_ACTIVE_ACCOUNT = "active_account"
         /** Auto-sorting on ("1", the default when absent) or off ("0") (D-066). */
         const val META_AUTO_SORT = "auto_sort"
         /** Set once torrents with files from before auto-sorting were kept unsorted (D-066). */
@@ -511,10 +544,10 @@ interface LibraryDao {
 @Database(
     entities = [TorrentEntity::class, FileEntity::class, MetaEntity::class, QueueItemEntity::class, DestinationRuleEntity::class, JournalEntity::class,
         EndpointEntity::class, SavedFileEntity::class, WatchedEntity::class, TorrentCategoryEntity::class, TorrentRecordEntity::class],
-    version = 7,
+    version = 8,
     exportSchema = true,
     // Schema JSON lives in app/schemas/ (committed; CI warns when one isn't); each new version adds an automatic migration here.
-    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5), AutoMigration(from = 5, to = 6), AutoMigration(from = 6, to = 7)],
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5), AutoMigration(from = 5, to = 6), AutoMigration(from = 6, to = 7), AutoMigration(from = 7, to = 8)],
 )
 abstract class LibraryDb : RoomDatabase() {
     abstract fun dao(): LibraryDao

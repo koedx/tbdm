@@ -27,6 +27,8 @@ import app.softfog.tbdm.ui.tree.LibraryScreen
 import app.softfog.tbdm.ui.tree.LibraryViewModel
 import app.softfog.tbdm.ui.tree.QueueScreen
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
+import app.softfog.tbdm.data.tag
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.fillMaxSize
 import app.softfog.tbdm.ui.remote.edgeSwipeToOpen
@@ -72,6 +74,8 @@ class MainActivity : ComponentActivity() {
                                     volumes = { app.softfog.tbdm.storage.Volumes.mounted(applicationContext) },
                                     setDefault = { graph.profiles.setDestination(it) },
                                     network = graph.network,
+                                    accountsFlow = graph.profiles.profiles.map { ps -> ps.map { it.tag() } },
+                                    switchLocal = { graph.profiles.setActive(it) },
                                 )
                             }
                         })
@@ -187,6 +191,7 @@ class MainActivity : ComponentActivity() {
                                             onOpenAbout = { about = AboutPage.About },
                                             onOpenLog = { showLog = true },
                                             onNavigate = nav,
+                                            onManageAccounts = { showAccounts = true },
                                         )
                                     }
                                 }

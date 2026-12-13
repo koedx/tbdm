@@ -21,7 +21,7 @@ Statuses: OK (`check_circle`), Check (`warning`), Problem (`error`), Info (`info
 | `leftovers` | Data | Leftover temporary files | D-003, D-079 | `.tmp` files of TBxDM's own (queue backup, archive file, sidecar) older than 2 minutes beside their finished file, and the volumes check's folder | Remove leftovers (refused during a run) |
 | `api-key` | Network and account | API key | D-007 | The key unseals from Android Keystore, offline. The key is never shown or logged | – |
 | `network` | Network and account | Connection and TorBox | D-009, D-104 | Android's network status, a run's waiting reason, TorBox's `user/me` answering (20 s limit) | – |
-| `queue-health` | Queue | Queue health | D-033, D-064, D-104 | Jobs per state, the commonest needs-attention reasons, Retrying files, finished files missing from disk, waiting jobs of torrents gone from the cached library | – |
+| `queue-health` | Queue | Queue health | D-033, D-064, D-104, D-118 | Jobs per state, the commonest needs-attention reasons, Retrying files, finished files missing from disk, waiting jobs of torrents gone from the cached library; with several accounts, jobs per account and any torrent id found in two accounts' libraries (TBxDM assumes none is) | – |
 | `hosting` | Sessions | Hosting | D-074, D-075, D-076, D-085, D-107 | Hosting on or off, listening port and protocol, local addresses, paired and attached devices | – |
 
 ## Screen

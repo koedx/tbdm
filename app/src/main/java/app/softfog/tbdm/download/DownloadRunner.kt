@@ -376,7 +376,7 @@ class DownloadRunner(
 
     private suspend fun runOne(repo: LibraryRepository, destination: File, item: QueueItemEntity, restart: Boolean): FileResult {
         val target = File(destination, item.path)
-        val sidecar = Sidecar(item.torrentId, item.fileId, item.path, item.size, repo.accountId, Instant.now().truncatedTo(ChronoUnit.SECONDS).toString())
+        val sidecar = Sidecar(item.torrentId, item.fileId, item.path, item.size, repo.accountIdFor(item.torrentId), Instant.now().truncatedTo(ChronoUnit.SECONDS).toString())
         // A finished or foreign file is decided before going online.
         if (!restart && target.exists() && !Sidecar.fileFor(target).exists()) {
             return if (target.length() == item.size) FileResult.AlreadyComplete else FileResult.Conflict(target.length())
