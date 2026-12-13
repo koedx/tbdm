@@ -149,9 +149,9 @@ class TreeModelTest {
         val roots = TreeBuilder.build(torrents, files, RootOrder.Alpha)
         val rec = app.softfog.tbdm.data.SavedFileEntity("e", "r", "k", "p", 1, 0, 10, "2026-12-08T00:00:00Z", "download")
         val saved = mapOf(
-            "f1:0" to app.softfog.tbdm.data.SavedMark(app.softfog.tbdm.data.SavedState.Here, "Internal", rec),
-            "f1:1" to app.softfog.tbdm.data.SavedMark(app.softfog.tbdm.data.SavedState.Away, "SD", rec),
-            "f1:2" to app.softfog.tbdm.data.SavedMark(app.softfog.tbdm.data.SavedState.Missing, "SD", rec),
+            "f1:0" to app.softfog.tbdm.data.SavedMark(app.softfog.tbdm.data.SavedState.Here, "Internal", rec, app.softfog.tbdm.data.StorageKind.Internal),
+            "f1:1" to app.softfog.tbdm.data.SavedMark(app.softfog.tbdm.data.SavedState.Away, "SD", rec, app.softfog.tbdm.data.StorageKind.Card),
+            "f1:2" to app.softfog.tbdm.data.SavedMark(app.softfog.tbdm.data.SavedState.Missing, "SD", rec, app.softfog.tbdm.data.StorageKind.Card),
         )
         val rows = TreeBuilder.flatten(roots, expanded = null, saved = saved, watched = setOf("f1:0", "f1:1"))
         val show = rows.first { it.node.key == "t1" }
@@ -160,6 +160,10 @@ class TreeModelTest {
         assertEquals(1, show.awayFiles)
         assertEquals(1, show.missingFiles)
         assertEquals(2, show.watchedFiles)
+        // Kinds of the saved files only (D-123): the missing copy's card doesn't count.
+        assertEquals(app.softfog.tbdm.data.StorageKind.Internal.bit or app.softfog.tbdm.data.StorageKind.Card.bit, show.savedKinds)
+        assertEquals(app.softfog.tbdm.data.StorageKind.Card.bit, rows.first { it.node.key == "f1:1" }.savedKinds)
+        assertEquals(0, rows.first { it.node.key == "f1:2" }.savedKinds)
         assertTrue(!show.allWatched)
         assertTrue(rows.first { it.node.key == "f1:0" }.allWatched)
         // A completed job with no record yet counts as saved; a missing record doesn't.

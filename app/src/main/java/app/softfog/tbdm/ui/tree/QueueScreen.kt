@@ -358,17 +358,21 @@ private fun CompletedTab(
     }
     LazyColumn(modifier) {
         item(key = "summary") {
-            // Filter chips (D-090): their state reads in words.
-            Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                app.softfog.tbdm.ui.common.ToggleChip("Folders", view.folders) { vm.setCompletedView(view.copy(folders = it)) }
-                app.softfog.tbdm.ui.common.ToggleChip("Categories", view.categories) { vm.setCompletedView(view.copy(categories = it)) }
-            }
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     "${completed.size} file(s) · ${formatBytes(completed.sumOf { it.size })}",
                     style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f),
                 )
                 TextButton(onClick = { vm.clearCompleted() }) { Text("Clear completed") }
+                // The filter menu (D-123), as in the Library: Folders and Categories group the list.
+                app.softfog.tbdm.ui.common.FilterMenuButton(
+                    listOf(
+                        app.softfog.tbdm.ui.common.MenuSection("Group", listOf(
+                            app.softfog.tbdm.ui.common.MenuToggle("By folder", view.folders, filter = false) { vm.setCompletedView(view.copy(folders = it)) },
+                            app.softfog.tbdm.ui.common.MenuToggle("By category", view.categories, filter = false) { vm.setCompletedView(view.copy(categories = it)) },
+                        )),
+                    ),
+                )
             }
             HorizontalDivider()
         }

@@ -19,14 +19,20 @@ Glyphs are welcome where they make a screen quicker to scan or save space (glanc
 
 | Meaning | Glyph | Where |
 |---|---|---|
-| Saved (offline copy, every file) | `offline_pin`, filled, tertiary | Library, Completed, Saved |
-| Partly saved | `offline_pin`, outlined, small | Library |
-| Saved, not on this device now | small `cloud_off` on the badge | Library, Completed, Saved |
+| Saved on internal storage | phone (`ic_phone`), solid, tertiary | Library line 2, Saved, breadcrumb (D-123) |
+| Saved on an SD card that is in / out | `sd_card`, solid tertiary / hollow muted | Library line 2, Saved, breadcrumb (D-123) |
+| Saved on another device | `devices`, muted | Library line 2, Saved (D-123) |
+| Saved on several kinds of place (visible / all away) | `offline_pin`, solid / outlined | Library line 2 (D-123) |
+| Saved, in rows not yet on the new anatomy | `offline_pin` badge, small `cloud_off` when away | Completed, Saved records (until 0.7.11) |
 | Problem that needs you: a missing file, a failed self-check | `error` (!), error colour | Library, Completed, Saved, Self-check |
 | Self-check passed | `check_circle`, primary | Self-check |
 | Self-check: worth a look | `warning`, tertiary | Self-check |
 | Information only | `info`, muted | Self-check |
-| Watched / partly watched | `visibility` / outlined | Library |
+| Watched / partly watched | `visibility` / outlined, before "watched" on line 2 | Library (D-123) |
 | Queued, finished, paused, skipped | none: words | everywhere |
 
-Actions are not states: ⊕/⊖ (add to and remove from the queue), the filter chip's check, sort arrows, + (Add torrent), `unarchive` (Restore from the Archive, D-100; never ⊕, which is Add to queue), `delete` (the Remove from TorBox dialog's icon).
+Partly saved is no longer a glyph: it reads as the tinted ⊕ and line 2's "of N" counts (D-123). Actions are not states: ⊕/⊖ (add to and remove from the queue; ⊕ in the primary colour when partly queued or saved), `filter_list` (the filter menu, D-123), the filter chip's check, sort arrows, + (Add torrent), `unarchive` (Restore from the Archive, D-100; never ⊕, which is Add to queue), `delete` (the Remove from TorBox dialog's icon).
+
+## Filter menu and scrub handle (D-123)
+- Filter options live in a funnel (`filter_list`) menu at the end of a view's filter field or summary row, not in a chip row: checkable items under section titles, **Show** for filters that hide things and **Group** for layout (by category, by folder). The menu stays open while items change. While a Show item hides something, the funnel carries a dot and the view says "N hidden by filters · Show all". Library and Completed use it.
+- Long lists (taller than three screens) get the scrub handle (`05-tree-ui.md`).

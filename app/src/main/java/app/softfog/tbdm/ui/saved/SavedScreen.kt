@@ -304,10 +304,8 @@ private fun PlaceHeader(e: EndpointEntity, kind: String, files: Int, bytes: Long
             .clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(
-            painterResource(if (kind == "here") R.drawable.ic_offline_pin else R.drawable.ic_cloud_off),
-            contentDescription = null, tint = MaterialTheme.colorScheme.tertiary,
-        )
+        // The place's storage glyph (D-123): solid while visible here, hollow when it's away.
+        app.softfog.tbdm.ui.common.StorageGlyph(app.softfog.tbdm.data.StorageKind.of(e).bit, away = kind != "here", size = 24.dp)
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
             Text(e.name, style = MaterialTheme.typography.titleSmall)
             Text(

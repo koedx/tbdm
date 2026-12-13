@@ -6,8 +6,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -51,16 +49,3 @@ fun SectionHeaderRow(info: SectionInfo, collapsed: Boolean, onToggle: () -> Unit
 }
 
 private fun count(n: Int, what: String) = if (n == 1) "1 $what" else "$n ${what}s"
-
-/** A Material filter chip with a check while on (D-063, D-090): its state reads in words. */
-@Composable
-fun ToggleChip(label: String, on: Boolean, onChange: (Boolean) -> Unit) {
-    FilterChip(
-        selected = on,
-        onClick = { onChange(!on) },
-        label = { Text(label) },
-        leadingIcon = if (on) {
-            { Icon(painterResource(R.drawable.ic_check), contentDescription = null, modifier = Modifier.size(FilterChipDefaults.IconSize)) }
-        } else null,
-    )
-}
