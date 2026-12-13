@@ -28,6 +28,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.softfog.tbdm.remote.ConnState
+import app.softfog.tbdm.remote.HostUpdate
+import kotlinx.coroutines.launch
 import app.softfog.tbdm.remote.Pairing
 import app.softfog.tbdm.remote.RemoteClient
 import app.softfog.tbdm.remote.SYNC_PROTOCOL
@@ -43,10 +45,10 @@ val LocalRemote = staticCompositionLocalOf<RemoteClient?> { null }
 /**
  * Above the top bar of every screen of an attached session (spec 18-sessions.md): "On Phone ·
  * Connected · battery 84% · 1 attached", in the tertiary container colour, so it is always clear
- * whose data is shown. Tap for Speed limit, Reconnect and Disconnect.
+ * whose data is shown. Tap for Speed limit, the host's update (D-116), Reconnect and Disconnect.
  */
 @Composable
-fun SessionStrip(client: RemoteClient, onSpeed: () -> Unit, onDisconnect: () -> Unit) {
+fun SessionStrip(client: RemoteClient, onSpeed: () -> Unit, onDisconnect: () -> Unit, onSay: (String) -> Unit = {}) {
     val peer by client.peer.collectAsStateWithLifecycle()
     val state by client.state.collectAsStateWithLifecycle()
     val info by client.info.collectAsStateWithLifecycle()
@@ -66,14 +68,29 @@ fun SessionStrip(client: RemoteClient, onSpeed: () -> Unit, onDisconnect: () -> 
         is ConnState.Failed -> s.why
     }
     var menu by remember { mutableStateOf(false) }
+    // The host's updater (D-116): what it offers and what it is doing, in a second line.
+    val update = info?.update
+    val connected = state == ConnState.Connected
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    fun send(text: String) = scope.launch { onSay(runCatching { client.update(text).message }.getOrElse { it.message } ?: "") }
+    val updateLine = update?.status ?: update?.label?.let { "Update $it available on $name" }
     Surface(color = MaterialTheme.colorScheme.tertiaryContainer, contentColor = MaterialTheme.colorScheme.onTertiaryContainer, modifier = Modifier.fillMaxWidth()) {
         Box(Modifier.statusBarsPadding()) {
             Column(Modifier.fillMaxWidth().clickable { menu = true }.padding(horizontal = 16.dp, vertical = 6.dp)) {
                 Text(text, style = if (state is ConnState.Pairing) MaterialTheme.typography.titleMedium else MaterialTheme.typography.labelMedium)
                 if (state is ConnState.Pairing) Text("The code must match on both devices. Waiting up to 2 minutes.", style = MaterialTheme.typography.bodySmall)
+                if (connected && updateLine != null) Text(updateLine, style = MaterialTheme.typography.labelMedium)
             }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 DropdownMenuItem(text = { Text("Speed limit on $name…") }, onClick = { menu = false; onSpeed() })
+                if (connected && update != null) {
+                    val offered = update.offered
+                    when {
+                        update.busy || update.needsTap -> DropdownMenuItem(text = { Text("Cancel the update on $name") }, onClick = { menu = false; send(HostUpdate.CANCEL) })
+                        offered != null -> DropdownMenuItem(text = { Text("Update $name to ${update.label ?: offered}") }, onClick = { menu = false; send(HostUpdate.INSTALL + offered) })
+                        else -> DropdownMenuItem(text = { Text("Check $name for updates") }, onClick = { menu = false; send(HostUpdate.CHECK) })
+                    }
+                }
                 DropdownMenuItem(text = { Text("Reconnect") }, onClick = { menu = false; client.reconnect() })
                 DropdownMenuItem(text = { Text("Disconnect") }, onClick = { menu = false; onDisconnect() })
             }
@@ -104,10 +121,12 @@ fun AttachedSession(
     val info by client.info.collectAsStateWithLifecycle()
     val name = client.hostName()
     var speed by remember { mutableStateOf(false) }
+    // The strip's own messages (the host's update replies) go to the screen's snackbar.
+    val said = remember { kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 4) }
     androidx.compose.runtime.LaunchedEffect(client, dest) { client.want(groupsFor(dest)) }
     androidx.compose.runtime.CompositionLocalProvider(LocalRemote provides client) {
         Column(Modifier.fillMaxSize()) {
-            SessionStrip(client, onSpeed = { speed = true }, onDisconnect = onDisconnect)
+            SessionStrip(client, onSpeed = { speed = true }, onDisconnect = onDisconnect, onSay = { if (it.isNotBlank()) said.tryEmit(it) })
             Box(Modifier.weight(1f).consumeWindowInsets(WindowInsets.statusBars)) {
                 val id = mirrorId
                 if (id == null) {
@@ -130,6 +149,7 @@ fun AttachedSession(
                     )
                     // Another device's change on the host, as on the host itself (D-076).
                     androidx.compose.runtime.LaunchedEffect(client, vm) { client.notices.collect { vm.say(it) } }
+                    androidx.compose.runtime.LaunchedEffect(vm) { said.collect { vm.say(it) } }
                     screens(vm, profile)
                 }
             }

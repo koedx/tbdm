@@ -88,6 +88,8 @@ data class HostInfo(
     val settings: Map<String, String>? = null,
     /** Download location choices: each mounted storage's `Download/torbox`, with free space (D-109). */
     val storages: List<StorageChoice>? = null,
+    /** The host's updater (D-116); null from hosts before 0.7.2, which can't be updated from here. */
+    val update: HostUpdate? = null,
 )
 
 @Serializable
@@ -327,6 +329,8 @@ object Op {
     const val ACT = "act"
     /** Lists the folders in [Req.text] on the host, or its storage roots when null (D-114). */
     const val DIRS = "dirs"
+    /** The host's in-app updater (D-116): text [HostUpdate.CHECK], [HostUpdate.INSTALL] + tag, or [HostUpdate.CANCEL]. */
+    const val UPDATE = "update"
 }
 
 object Wire {

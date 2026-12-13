@@ -1,5 +1,6 @@
 package app.softfog.tbdm
 
+import app.softfog.tbdm.ui.settings.GestureSettings
 import android.app.Application
 import app.softfog.tbdm.api.TorBoxApi
 import app.softfog.tbdm.data.LibraryRepository
@@ -178,6 +179,9 @@ class AppGraph(app: Application) {
 
     /** Retries per file, longest wait, lazy rounds (D-104). */
     val retrySettings = RetrySettings(context)
+
+    /** Edge swipe for ☰ and swipe actions on jobs, this device's own (D-115). */
+    val gestures = GestureSettings(context)
 
     val downloads = DownloadRunner(
         FileDownloader(http, storage, speedLimit = { speedCap.limit.value }, writeChunk = power::writeChunk, counters = power.counters),

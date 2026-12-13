@@ -28,6 +28,8 @@ import app.softfog.tbdm.ui.tree.LibraryViewModel
 import app.softfog.tbdm.ui.tree.QueueScreen
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.layout.fillMaxSize
+import app.softfog.tbdm.ui.remote.edgeSwipeToOpen
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -80,6 +82,8 @@ class MainActivity : ComponentActivity() {
                         var showLog by rememberSaveable { mutableStateOf(false) }
                         // Settings (D-108) and its TorBox accounts page; sub-screens opened from it return to it.
                         var showSettings by rememberSaveable { mutableStateOf(false) }
+                        // The drawer's Storage item opens Settings at its Storage section (D-115).
+                        var settingsAt by rememberSaveable { mutableStateOf<app.softfog.tbdm.ui.settings.SettingSection?>(null) }
                         var showAccounts by rememberSaveable { mutableStateOf(false) }
                         val nav: (Dest) -> Unit = { dest = it }
                         // Back from any other view returns to Library (Material's top-level navigation).
@@ -103,9 +107,16 @@ class MainActivity : ComponentActivity() {
                                 if (remote != null) graph.sessions.openLocal()
                             }
                         }
+                        val gestures by graph.gestures.value.collectAsStateWithLifecycle()
+                        // A drawer item replaces whatever secondary screen is open.
+                        val closeScreens = {
+                            showStorage = false; showLog = false; about = AboutPage.None
+                            showSettings = false; showAccounts = false; showRemoteAccess = false; settingsAt = null
+                        }
                         androidx.compose.material3.ModalNavigationDrawer(
                             drawerState = drawer,
-                            // Swipe only closes it: a swipe to open would clash with swiping jobs.
+                            // Material's own drag listens across the whole screen, which would clash with
+                            // swiping jobs; it only closes the drawer. Opening is by the edge strip below (D-115).
                             gesturesEnabled = drawer.isOpen,
                             drawerContent = {
                                 app.softfog.tbdm.ui.remote.SessionsDrawerSheet(
@@ -113,10 +124,23 @@ class MainActivity : ComponentActivity() {
                                     onLocal = { graph.sessions.openLocal(); showRemoteAccess = false; showSettings = false; closeDrawer() },
                                     onOpen = { graph.sessions.open(it); showRemoteAccess = false; showSettings = false; closeDrawer() },
                                     onAdd = { addSession = true; closeDrawer() },
-                                    onRemoteAccess = { showRemoteAccess = true; closeDrawer() },
+                                    onRemoteAccess = { closeScreens(); showRemoteAccess = true; closeDrawer() },
+                                    onStorage = { closeScreens(); settingsAt = app.softfog.tbdm.ui.settings.SettingSection.Storage; showSettings = true; closeDrawer() },
+                                    onAccount = { closeScreens(); showAccounts = true; closeDrawer() },
+                                    onDiagnostics = { closeScreens(); showLog = true; closeDrawer() },
+                                    onUpdates = { closeScreens(); about = AboutPage.About; closeDrawer() },
+                                    onSettings = { closeScreens(); showSettings = true; closeDrawer() },
                                 )
                             },
                         ) {
+                            val density = androidx.compose.ui.platform.LocalDensity.current
+                            // Only the main views, where ☰ is; sub-screens keep their edges.
+                            val onMainView = !(showSettings || showAccounts || showStorage || showLog || about != AboutPage.None || showRemoteAccess)
+                            androidx.compose.foundation.layout.Box(
+                                androidx.compose.ui.Modifier.fillMaxSize().then(
+                                    androidx.compose.ui.Modifier.edgeSwipeToOpen(gestures.drawerSwipe && !drawer.isOpen && onMainView, density) { drawerScope.launch { drawer.open() } },
+                                ),
+                            ) {
                             app.softfog.tbdm.ui.remote.ProvideDrawer(open = { drawerScope.launch { drawer.open() } }, attached = attached.size) {
                             app.softfog.tbdm.ui.settings.ProvideSettings(open = { showSettings = true }) {
                                 // The same screens for this device and for an attached host (D-110); only the
@@ -145,7 +169,8 @@ class MainActivity : ComponentActivity() {
                                         )
                                         showSettings -> app.softfog.tbdm.ui.settings.SettingsScreen(
                                             v, sessionDestination,
-                                            onBack = { showSettings = false },
+                                            onBack = { showSettings = false; settingsAt = null },
+                                            startAt = settingsAt,
                                             onOpenAccounts = { showAccounts = true },
                                             // Storage volumes and their grants need the host's own system dialogs (D-114).
                                             onOpenStorage = { if (onHost) v.say("Storage volumes and their grants are checked on ${remote?.peer?.value?.display ?: "the host"} itself") else showStorage = true },
@@ -172,6 +197,7 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
 
+                            }
                             }
                         }
                         if (addSession) app.softfog.tbdm.ui.remote.AddSessionDialog(graph, onDismiss = { addSession = false }, onAdded = { addSession = false; showRemoteAccess = false })

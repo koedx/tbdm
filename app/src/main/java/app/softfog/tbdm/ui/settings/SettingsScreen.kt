@@ -8,7 +8,15 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -47,7 +55,7 @@ import app.softfog.tbdm.ui.tree.speedLabel
  * Settings (spec 22-settings.md, D-108): one scrolling page of Material 3 list rows under section
  * headers, drawn from [SettingsRegistry] in its order. Small choices open the same dialogs as
  * before; tools of their own (accounts, storage volumes, remote access, Diagnostics, About) open
- * their screens. This is this device's own session; an attached session's Settings comes in 0.6.17.
+ * their screens. An attached session has its own Settings screen (`RemoteSettingsScreen`, D-109).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -60,6 +68,8 @@ fun SettingsScreen(
     onOpenRemoteAccess: () -> Unit,
     onOpenLog: () -> Unit,
     onOpenAbout: () -> Unit,
+    /** Opened from the drawer's Storage item: starts scrolled to that section (D-115). */
+    startAt: SettingSection? = null,
 ) {
     BackHandler(onBack = onBack)
     val context = LocalContext.current
@@ -72,6 +82,7 @@ fun SettingsScreen(
     val saver by graph.power.saver.collectAsStateWithLifecycle()
     val hosting by graph.peers.hosting.collectAsStateWithLifecycle()
     val attached by graph.host.attached.collectAsStateWithLifecycle()
+    val gestures by graph.gestures.value.collectAsStateWithLifecycle()
 
     // Storage access is re-read whenever the user comes back from Android's settings screen.
     var granted by remember { mutableStateOf(StorageAccess.granted(context)) }
@@ -84,12 +95,25 @@ fun SettingsScreen(
         "speedLimit" -> SpeedLimitDialog(onDismiss = { dialog = null })
         "retries" -> RetriesDialog(onDismiss = { dialog = null })
         "downloadLocation" -> DefaultLocationDialog(destination, onChoose = vm::chooseDefaultDestination, onDismiss = { dialog = null })
+        "swipeActions" -> SwipeActionsDialog(gestures, onChange = graph.gestures::set, onDismiss = { dialog = null })
     }
     // A default change asks whether to move jobs along (D-069), here as everywhere else.
     app.softfog.tbdm.ui.tree.RelocateDialog(vm)
 
     Scaffold(topBar = { TopAppBar(title = { Text("Settings") }, navigationIcon = { BackAction(onBack) }) }) { padding ->
-        LazyColumn(Modifier.fillMaxSize().padding(padding)) {
+        val list = rememberLazyListState()
+        LaunchedEffect(startAt) {
+            if (startAt == null) return@LaunchedEffect
+            // Each shown section is a header item followed by its rows.
+            var index = 0
+            for (section in SettingSection.entries) {
+                val n = SettingsRegistry.all.count { it.section == section }
+                if (n == 0) continue
+                if (section == startAt) { list.scrollToItem(index); break }
+                index += 1 + n
+            }
+        }
+        LazyColumn(Modifier.fillMaxSize().padding(padding), state = list) {
             SettingSection.entries.forEach { section ->
                 val defs = SettingsRegistry.all.filter { it.section == section }
                 if (defs.isEmpty()) return@forEach
@@ -138,6 +162,12 @@ fun SettingsScreen(
                                 },
                             )
                             "storageVolumes" -> SettingRow(def, "Check SD card writes and folder grants", onClick = onOpenStorage)
+                            "drawerSwipe" -> SwitchRow(
+                                def,
+                                if (gestures.drawerSwipe) "Swipe right from the left edge to open ☰; swipes elsewhere stay with the rows" else "Off: open it with ☰",
+                                gestures.drawerSwipe,
+                            ) { graph.gestures.set(gestures.copy(drawerSwipe = it)) }
+                            "swipeActions" -> SettingRow(def, gestures.summary, onClick = { dialog = def.id })
                             "notifications" -> SettingRow(def, "Android's settings for TBxDM's notifications", onClick = {
                                 // Android's own per-app screen (each channel, sound, on/off), the standard since Android 8.
                                 context.startActivity(
@@ -155,6 +185,37 @@ fun SettingsScreen(
                 }
             }
         }
+    }
+}
+
+/** Settings → Swipe actions on jobs (D-115): each direction on or off. */
+@Composable
+fun SwipeActionsDialog(g: Gestures, onChange: (Gestures) -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Swipe actions on jobs") },
+        text = {
+            Column {
+                CheckRow("Swipe right: Skip (Download again when skipped)", g.swipeRight) { onChange(g.copy(swipeRight = it)) }
+                CheckRow("Swipe left: Remove, with Undo", g.swipeLeft) { onChange(g.copy(swipeLeft = it)) }
+                CheckRow("Swipe left on Completed: Clear, with Undo", g.swipeCompleted) { onChange(g.copy(swipeCompleted = it)) }
+                Text(
+                    "A partly downloaded job, or the one downloading now, always asks before it is removed. Selection and the command bar do the same things.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
+    )
+}
+
+@Composable
+private fun CheckRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable { onChange(!checked) }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Switch(checked = checked, onCheckedChange = null)
+        Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 12.dp))
     }
 }
 

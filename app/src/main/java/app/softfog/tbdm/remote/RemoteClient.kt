@@ -246,6 +246,9 @@ class RemoteClient(initial: Peer, private val store: PeerStore, private val disc
     /** Changes one of the host's session settings (D-109); the host answers with ok and why not. */
     suspend fun setSetting(id: String, value: String) = request({ Req(it, Op.SETTING, text = value, setting = id) })
 
+    /** Checks for, starts ([HostUpdate.INSTALL] + tag) or cancels the host's update (D-116). */
+    suspend fun update(text: String) = request({ Req(it, Op.UPDATE, text = text) })
+
     companion object {
         /** The mirror database's profile id for a host fingerprint (D-111). */
         fun mirrorIdFor(fp: String) = "remote-" + fp.take(16).lowercase()

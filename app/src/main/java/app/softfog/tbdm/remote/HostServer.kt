@@ -136,8 +136,53 @@ class HostServer(private val context: Context, private val graph: AppGraph, priv
                 .combine(batteryFlow()) { i, b -> i.copy(battery = b.first, charging = b.second) }
                 .combine(settingsFlow()) { i, s -> i.copy(settings = s) }
                 .combine(graph.profiles.destination.map { storageChoices() }) { i, st -> i.copy(storages = st) }
+                .combine(updateFlow()) { i, u -> i.copy(update = u) }
                 .distinctUntilChanged()
                 .collect { i -> lastInfo = i; broadcast(InfoFrame(i)) }
+        }
+    }
+
+    /** The host's updater for attached devices (D-116), sent in `info`. */
+    private fun updateFlow(): Flow<HostUpdate> {
+        val updater = app.softfog.core.SoftFog.updater
+        return combine(updater.state, updater.offer, store.deviceName) { st, offer, name ->
+            HostUpdate.of(st, offer.available?.tag, offer.available?.label, name)
+        }.distinctUntilChanged()
+    }
+
+    /**
+     * An attached Owner checks for, starts or cancels this device's update (D-116). The updater
+     * runs as if started here (busy hook, delta, SHA-256); Android then needs a tap on this
+     * device's screen to confirm, which no session can give.
+     */
+    private fun update(c: Conn, r: Req): Reply {
+        val updater = app.softfog.core.SoftFog.updater
+        val host = store.deviceName.value
+        val text = r.text.orEmpty()
+        return when {
+            text == HostUpdate.CHECK -> {
+                updater.checkNow()
+                Reply(r.id, true, "Checking for updates on $host")
+            }
+            text == HostUpdate.CANCEL -> {
+                updater.cancel()
+                changed(c, "cancelled the update")
+                Reply(r.id, true, "Update cancelled on $host")
+            }
+            text.startsWith(HostUpdate.INSTALL) -> {
+                val tag = text.removePrefix(HostUpdate.INSTALL)
+                val rel = updater.offer.value.available
+                when {
+                    updater.state.value.active -> Reply(r.id, false, "$host is already updating")
+                    rel == null || rel.tag != tag -> Reply(r.id, false, "$host no longer offers that build; check again")
+                    else -> {
+                        updater.install(rel)
+                        changed(c, "started the update to ${rel.label}")
+                        Reply(r.id, true, "Updating $host to ${rel.label}. When Android asks, tap Update on $host")
+                    }
+                }
+            }
+            else -> Reply(r.id, false, "Unknown update request on $host")
         }
     }
 
@@ -438,6 +483,8 @@ class HostServer(private val context: Context, private val graph: AppGraph, priv
     }
 
     private suspend fun serve(c: Conn, r: Req): Reply {
+        // Updating needs no TorBox account (D-116).
+        if (r.op == Op.UPDATE) return update(c, r)
         val repo = repo.value ?: return Reply(r.id, false, "No TorBox account on ${store.deviceName.value}")
         val keys = r.keys.orEmpty().map { it.torrent to it.file }.toSet()
         return when (r.op) {

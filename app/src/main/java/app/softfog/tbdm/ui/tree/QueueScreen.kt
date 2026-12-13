@@ -133,7 +133,6 @@ fun QueueScreen(vm: LibraryViewModel, onBack: () -> Unit, onNavigate: (Dest) -> 
                         // Completed's Sort (D-090): the Library's pattern, before Select all.
                         if (tab == 1 && completed.isNotEmpty()) CompletedSortAction(vm)
                         if (tabJobs.isNotEmpty()) IconAction(R.drawable.ic_select_all, "Select all in this tab", onClick = { vm.toggleAllJobs(tabJobs) })
-                        app.softfog.tbdm.ui.settings.SettingsOverflow()
                     },
                 )
                 app.softfog.tbdm.ui.common.OfflineBanner()
@@ -566,9 +565,15 @@ private fun jobKey(q: QueueItemEntity) = "${q.torrentId}:${q.fileId}"
  * Swipe a job (D-054): right = Skip, or Download again when skipped; left = Remove from the
  * queue at once, with Undo in the message (a partly downloaded job asks first, D-057). In the
  * Completed tab only left works, and it clears the job (D-059). The background names the action.
+ * Settings → Gestures turns each direction off (D-115).
  */
 @Composable
 private fun SwipeJob(item: QueueItemEntity, vm: LibraryViewModel, enabled: Boolean = true, completed: Boolean = false, content: @Composable () -> Unit) {
+    // Each direction can be turned off in Settings → Gestures (D-115); the viewing device's choice.
+    val gestures by (androidx.compose.ui.platform.LocalContext.current.applicationContext as app.softfog.tbdm.TbdmApp).graph.gestures.value.collectAsStateWithLifecycle()
+    val right = !completed && gestures.swipeRight
+    val left = if (completed) gestures.swipeCompleted else gestures.swipeLeft
+    if (!right && !left) { content(); return }
     val state = rememberSwipeToDismissBoxState()
     LaunchedEffect(state.currentValue) {
         when (state.currentValue) {
@@ -583,7 +588,8 @@ private fun SwipeJob(item: QueueItemEntity, vm: LibraryViewModel, enabled: Boole
     SwipeToDismissBox(
         state = state,
         gesturesEnabled = enabled,
-        enableDismissFromStartToEnd = !completed,
+        enableDismissFromStartToEnd = right,
+        enableDismissFromEndToStart = left,
         backgroundContent = {
             val toRight = state.dismissDirection == SwipeToDismissBoxValue.StartToEnd
             val label = if (toRight) (if (item.job == JobState.Skipped) "Download again" else "Skip") else if (completed) "Clear" else "Remove"

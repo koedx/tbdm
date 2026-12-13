@@ -2,7 +2,7 @@
 
 A **session** is one TBxDM's queue, downloads, storage and log, running on that device. Any TBxDM can **host** its session on the local network; another TBxDM **attaches** to it and controls it, like `tmux attach`: the work keeps running on the host, and detaching (or the network dropping) changes nothing there (D-074). Several devices can attach at once. The goal is managing the phone's queue and reading its Diagnostics from the tablet.
 
-Built in 0.6.0: hosting, pairing, the Owner role and the Sessions drawer. Since 0.7.0 an attached session shows the same screens as this device (D-110), fed from a synced copy of the host's data (D-111); 0.7.0 brought every screen and the actions listed under Parity, 0.7.1 the rest through the host's session controller (D-113, D-114). Decided but not built yet (D-081, D-084): the Guest and Viewer roles, private jobs (`19-private-jobs.md`), an outbox that sends adds made while detached, and pulling one's private blobs over the session.
+Built in 0.6.0: hosting, pairing, the Owner role and the drawer. Since 0.7.0 an attached session shows the same screens as this device (D-110), fed from a synced copy of the host's data (D-111); 0.7.0 brought every screen and the actions listed under Parity, 0.7.1 the rest through the host's session controller (D-113, D-114). Decided but not built yet (D-081, D-084): the Guest and Viewer roles, private jobs (`19-private-jobs.md`), an outbox that sends adds made while detached, and pulling one's private blobs over the session.
 
 ## Device identity and pairing (D-075)
 - Each install makes one **device key** on first use: an EC P-256 key in Android Keystore (alias `tbdm_remote_identity`, non-exportable), with a self-signed certificate (CN=TBxDM). The device's id is the SHA-256 fingerprint of that certificate, shown in groups of four hex digits.
@@ -34,11 +34,20 @@ Built in 0.6.0: hosting, pairing, the Owner role and the Sessions drawer. Since 
 - The host runs every request against its active account's queue, exactly as its own screens would (same repository and download service), logs it as "<device>: <what>", and sends a `notice` to the other attached devices.
 - Start from a remote device runs the host's free-space preflight. A queue that doesn't fit is refused with the numbers; a need of 1 GiB or more comes back as a question that the remote device confirms before the run starts (08-downloads.md, Preflight).
 
-## Sessions drawer (D-077)
-- A Material 3 modal navigation drawer from the left, opened by ☰ at the top left of Library, Transfers, History and Saved (and of a remote session). It doesn't open by swiping: Material's drawer takes horizontal swipes across the whole screen, which would clash with swiping jobs, and on gesture navigation the back gesture takes the edge. A swipe closes it.
-- Rows: **This device** first, then each remembered host: name (nickname rules above), address, last seen (local time). The open session is highlighted. Tap opens that session; this device's own session keeps running.
-- Row ⋮: **Edit** (nickname, note, address and port), **Forget** (asks first).
-- Bottom: **Add session** and **Remote access** (shows "Hosting · 2 attached" or "Not hosting").
+## Drawer (D-077, D-115)
+- A Material 3 modal navigation drawer from the left, opened by ☰ at the top left of Library, Transfers, History and Saved (and of a remote session), or by swiping right from the left edge.
+- **Edge swipe** (D-115): only a drag that starts within 20 dp of the left edge and moves right opens it, as in `DrawerLayout` apps (MiXplorer, Files). Material's own Compose drawer listens for drags across the whole screen, which would take row swipes, so its gestures only close the drawer and a strip of our own opens it: it watches before the rows, and takes a drag only once it is clearly rightward from the edge; taps, scrolls and swipes that start elsewhere stay with the rows. With gesture navigation, Back owns the edges; the strip asks for the 200 dp band below the top bar back (Android's limit per edge) and Back works elsewhere. Both of the user's devices use 3-button navigation. Settings → Gestures turns the swipe off; ☰ always works.
+- **Sessions**: **This device** first, then each remembered host: name (nickname rules above), address, last seen (local time). The open session is highlighted. Tap opens that session; this device's own session keeps running. Row ⋮: **Edit** (nickname, note, address and port), **Forget** (asks first). Then **Add session**.
+- Divider, then the places used now and then: **Remote access** ("Hosting · 2 attached" or "Not hosting"), **Storage** (Settings at its Storage section), **TorBox account** (the accounts screen), **Diagnostics** (Self-check, log, power records), **Updates** (About with the update card; the line names an offered build and the item has a dot).
+- Divider, then **Settings** last (D-115).
+- In a remote session, Storage, Diagnostics and Settings open the host's (the same screens, D-110); TorBox account, Remote access and Updates stay this device's.
+
+## Updating the host (D-116)
+- The host sends its updater's state in `info` (`update`: the offered build's tag and label, what the updater is doing in words, busy, waiting for a tap). The strip shows it as a second line: "Update 0.7.3 (90) available on Phone", "Downloading the update · 42%", "Tap Update on Phone to finish".
+- The strip's menu offers **Update <host> to <build>** when the host offers one, **Check <host> for updates** when it doesn't, and **Cancel the update on <host>** while one runs. One request (`update`, text `check`, `install:<tag>` or `cancel`); the reply shows in the snackbar, and the host logs "<device>: started the update to X" and tells the other attached devices.
+- The host runs its own SoftFog Core updater exactly as if started there: busy hook (downloads pause), delta download, SHA-256 check. Android 10 and 11 then always need someone to tap **Update** on the host's screen (skipping it needs Android 12+ and the app as installer of record); the host's notification opens that screen. Install unknown apps must already be allowed on the host; if not, the line says so and it is changed there.
+- After the install, hosting restarts by itself (D-107) and the attached device reconnects. A host before 0.7.2 sends no `update` and shows no menu item.
+- Any paired device may do this; it is an Owner (D-081). Guests and Viewers, when built, won't.
 
 ## Remote session: the same screens (D-110)
 An attached session shows the very screens of this device: Library (TorBox and Archive tabs), Transfers (Active and Completed), History, Saved, Diagnostics with Power, the footer and its HUD. They read a **session**, either this device or an attached host, and don't know which; like tmux, the panes are the same and only the server differs.
