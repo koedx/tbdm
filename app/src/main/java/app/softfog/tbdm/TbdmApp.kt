@@ -221,4 +221,11 @@ class AppGraph(app: Application) {
     val peers = PeerStore(context)
     val host by lazy { HostServer(context, this, peers) }
     val sessions = Sessions(context, peers)
+
+    /** Private jobs and jobs from other devices' own accounts (D-122): the host's side, this person's key, and what this device sent where. */
+    val guestJobs = app.softfog.tbdm.remote.GuestJobs(storage) { host.takeIf { it.listening.value } }
+    val privateKeys = app.softfog.tbdm.remote.PrivateKeys(context)
+    val sentJobs = app.softfog.tbdm.remote.SentJobs(context)
+
+    init { downloads.guests = guestJobs }
 }

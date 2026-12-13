@@ -145,6 +145,8 @@ fun RemoteAccessScreen(graph: AppGraph, onBack: () -> Unit) {
                     trailingContent = { TextButton(onClick = { editing = p }) { Text("Edit") } },
                 )
             }
+            HorizontalDivider()
+            PrivateFilesSection(graph)
         }
     }
     editing?.let { p ->

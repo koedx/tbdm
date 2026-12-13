@@ -8,6 +8,7 @@ starts with its highlights; changes land in Unreleased with the commit that make
 ## [Unreleased]
 
 ### Highlights
+- Sessions: queue your own files on another device. Select files in your Library, then ⋮ → Queue on another device…. Your TorBox key stays on your device; only download links are sent. Private (on by default) shows them on the other device as "Private · <your device>" and encrypts their names and the start and end of each file; get them back with Remote access → Private files → Find private files, then Unpack (no extra space needed). Export key… / Import key… there lets your other devices unpack too. Guests can now add, start, skip and remove their own jobs. Update both devices
 - Sessions: roles. When a device pairs, choose Owner (everything, for your own devices), Guest (sees the queue's progress, but not your file names, accounts, library, History or Saved) or Viewer (sees everything, changes nothing). Change it later in Remote access → Edit. Devices paired before keep Owner. Update both devices
 - Sessions: progress, speed and time left no longer freeze after you disconnect and attach again. The strip shows the phone's version and warns when it differs from this device's; its colour is softer; in battery saver it says progress updates less often
 - Expand all / Collapse all: one button in the top bar of Library, Completed (with Folders or Categories) and Saved

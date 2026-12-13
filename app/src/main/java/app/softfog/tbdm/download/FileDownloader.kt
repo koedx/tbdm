@@ -79,7 +79,9 @@ class FileDownloader(
 ) {
 
     /**
-     * [restart] = the user chose "restart from zero" after a [FileResult.NoResume].
+     * [restart] = the user chose "restart from zero" after a [FileResult.NoResume]. [transform]
+     * changes bytes in place before they are written (buffer, offset, length, their offset in the
+     * file): a private job's encryption (D-122).
      */
     suspend fun download(
         url: String,
@@ -87,6 +89,7 @@ class FileDownloader(
         sidecar: Sidecar,
         progress: ProgressSink,
         restart: Boolean = false,
+        transform: ((ByteArray, Int, Int, Long) -> Unit)? = null,
     ): FileResult = withContext(Dispatchers.IO) {
         val expected = sidecar.expectedSize
         val sideFile = Sidecar.fileFor(target)
@@ -173,6 +176,8 @@ class FileDownloader(
                             val n = input.read(chunk, filled, minOf(BUFFER, chunk.size - filled))
                             if (n < 0) break
                             if (have + n > expected) return@withContext FileResult.Failed("Server sent more than ${formatBytes(expected)}; stopped")
+                            // Once per byte, as it arrives: a flush that is tried again never transforms twice.
+                            transform?.invoke(chunk, filled, n, have)
                             filled += n
                             have += n
                             counters?.bytes?.addAndGet(n.toLong())

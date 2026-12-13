@@ -197,6 +197,13 @@ class LibraryRepository(
         writeQueue(if (state.pending) rest.filter { it.job.pending } + item + rest.filterNot { it.job.pending } else now)
     }
 
+    /** Stores what only this device keeps for another device's job (D-122): a fresh link, say. */
+    suspend fun setGuest(torrentId: Long, fileId: Long, guest: String?) = queueLock.withLock {
+        val old = queueAll().firstOrNull { it.torrentId == torrentId && it.fileId == fileId } ?: return@withLock
+        val owner = all().firstOrNull { it.owner.id == old.account } ?: ownerOf(torrentId)
+        owner.dao.setGuestRow(torrentId, fileId, guest)
+    }
+
     /** Renumbers after an account changed its own share of the queue (removing a torrent). */
     private suspend fun renumber() = normalizeQueue()
 

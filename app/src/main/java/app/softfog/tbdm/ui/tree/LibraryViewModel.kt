@@ -1397,7 +1397,8 @@ class LibraryViewModel(
         val records = repo.savedNow().groupBy { app.softfog.tbdm.data.SavedPaths.fileKey(it.torrentKey, it.path) }
         val endpoints = repo.endpointsNow().associateBy { it.id }
         val roots = saved.mounted.value.mapValues { it.value.root }
-        for (item in repo.queueNow()) {
+        // Other devices' jobs (D-122) live elsewhere and aren't this device's library: the run checks them.
+        for (item in repo.queueNow().filter { it.owner == null }) {
             val target = File(resolve(item).destination, item.path)
             val disk = DiskFacts(target.isFile, if (target.isFile) target.length() else 0, Sidecar.fileFor(target).exists() || Sidecar.tmpFor(target).exists())
             var next = reconcile(item.job, item.reason, item.bytesOnDisk, item.size, disk, target.path)
@@ -1555,7 +1556,8 @@ class LibraryViewModel(
             val backup = QueueBackup(
                 accountId = account.accountId,
                 writtenAt = Instant.now().truncatedTo(ChronoUnit.SECONDS).toString(),
-                jobs = q.map { QueueBackup.Job(it.torrentId, it.fileId, it.path, it.size, it.state, it.reason) },
+                // Other devices' jobs aren't backed up (D-122): their links and keys stay in the database only.
+                jobs = q.filter { it.owner == null }.map { QueueBackup.Job(it.torrentId, it.fileId, it.path, it.size, it.state, it.reason) },
                 rules = rules.map { QueueBackup.Rule(it.torrentId, it.relPath, it.destination) },
                 endpoints = eps.map { QueueBackup.Endpoint(it.id, it.name, it.volumeId, it.createdAt) },
                 saved = sv.map { QueueBackup.Saved(it.endpointId, it.relPath, it.torrentKey, it.path, it.torrentId, it.fileId, it.size, it.finishedAt, it.source) },

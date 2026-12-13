@@ -92,6 +92,20 @@ data class QueueItemEntity(
     val changedAt: String? = null,
     /** The profile the job downloads with (D-118); see [TorrentEntity.account]. Added in schema 8. */
     val account: String? = null,
+    /**
+     * A job another device added from its own TorBox account (D-122): that device's fingerprint,
+     * or null for this device's own jobs. Added in schema 9.
+     */
+    val owner: String? = null,
+    /** The adding device's name when it added the job, for "Added by" and "Private · <name>". */
+    val ownerName: String? = null,
+    /** A private job (D-082, D-122): [path] is only "Private · <name>"; the real names stay on the adding device. */
+    @ColumnInfo(defaultValue = "0") val private: Boolean = false,
+    /**
+     * What only this device keeps for a guest job ([app.softfog.tbdm.remote.GuestMeta] as JSON): its
+     * download link, the Keystore-sealed file key, the blob's name and trailer. Never synced or backed up.
+     */
+    val guest: String? = null,
 ) {
     val job: JobState get() = JobState.of(state)
 }
@@ -372,6 +386,10 @@ interface LibraryDao {
     @Query("UPDATE queue_item SET state = :state, reason = :reason, bytesOnDisk = COALESCE(:bytes, bytesOnDisk), changedAt = :at WHERE torrentId = :torrentId AND fileId = :fileId")
     suspend fun setJobRow(torrentId: Long, fileId: Long, state: String, reason: String?, bytes: Long?, at: String)
 
+    /** Another device's job: its link, key and blob details (D-122). */
+    @Query("UPDATE queue_item SET guest = :guest WHERE torrentId = :torrentId AND fileId = :fileId")
+    suspend fun setGuestRow(torrentId: Long, fileId: Long, guest: String?)
+
     /**
      * Records a job's state; [bytes] null keeps the stored bytes on disk. A job that finishes or is
      * skipped releases its number; one that is to download again (unskip, Download again) joins
@@ -544,10 +562,10 @@ interface LibraryDao {
 @Database(
     entities = [TorrentEntity::class, FileEntity::class, MetaEntity::class, QueueItemEntity::class, DestinationRuleEntity::class, JournalEntity::class,
         EndpointEntity::class, SavedFileEntity::class, WatchedEntity::class, TorrentCategoryEntity::class, TorrentRecordEntity::class],
-    version = 8,
+    version = 9,
     exportSchema = true,
     // Schema JSON lives in app/schemas/ (committed; CI warns when one isn't); each new version adds an automatic migration here.
-    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5), AutoMigration(from = 5, to = 6), AutoMigration(from = 6, to = 7), AutoMigration(from = 7, to = 8)],
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5), AutoMigration(from = 5, to = 6), AutoMigration(from = 6, to = 7), AutoMigration(from = 7, to = 8), AutoMigration(from = 8, to = 9)],
 )
 abstract class LibraryDb : RoomDatabase() {
     abstract fun dao(): LibraryDao

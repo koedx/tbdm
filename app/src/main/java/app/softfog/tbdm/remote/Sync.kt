@@ -170,12 +170,16 @@ object Sync {
         return out.toByteArray()
     }
 
-    /** Writes one frame into a mirror database, in one transaction, and records the stream's version. */
-    suspend fun applyTo(db: LibraryDb, f: Rows) {
+    /**
+     * Writes one frame into a mirror database, in one transaction, and records the stream's version.
+     * [fix] may change rows on the way in: this device's own private jobs get back their real names (D-122).
+     */
+    suspend fun applyTo(db: LibraryDb, f: Rows, fix: ((String, JsonObject) -> JsonObject)? = null) {
         val spec = spec(f.stream) ?: return
         val body = body(f)
+        val rows = if (fix == null) body.rows else body.rows.map { fix(f.stream, it) }
         db.withTransaction {
-            spec.apply(db.mirror(), f.full, body.rows, body.gone)
+            spec.apply(db.mirror(), f.full, rows, body.gone)
             db.mirror().putMeta(listOf(MetaEntity(versionKey(spec.id), f.version)))
         }
     }
