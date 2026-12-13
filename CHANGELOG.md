@@ -8,6 +8,7 @@ starts with its highlights; changes land in Unreleased with the commit that make
 ## [Unreleased]
 
 ### Highlights
+- After an in-app update TBxDM tries to reopen by itself; if Android doesn't allow it, the "updated" notification pops up with an Open button. Diagnostics → Self-check → Installing updates says which it is on this device (SoftFog Core 0.8.0)
 - ☰ opens by swiping right from the left edge too, like MiXplorer; swiping a job anywhere else still skips or removes it. The menu now also holds Storage, TorBox account, Diagnostics, Updates and Settings (Settings moved there from the ⋮ menus). Settings → Gestures turns the edge swipe or any job swipe off
 - Sessions: update the phone from the tablet. Tap the session strip → Update Phone; the tablet shows the download, and the phone only needs one tap on Android's Update button. Update both devices to this version first
 - Sessions can now do everything this device can: change where a torrent saves or its sorting folder, move jobs or change the default folder (with the same "move started files?" questions), add, remove and restore torrents, relink or forget saved copies, mark watched, and Undo. Folders are picked from the phone's own storage with a folder browser. Update both devices

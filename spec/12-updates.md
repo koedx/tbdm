@@ -11,6 +11,9 @@ Keeping current: `.gitmodules` follows softfog's `release` branch and Dependabot
 - The updater's log lines go into Diagnostics under "Update" (`SoftFogConfig.log`, softfog D-009). The updater itself never waits forever (softfog D-009): Cancel and "Open the confirmation" while Android's confirmation is awaited.
 - Channel: tbdm has had only dev builds so far. On the first start after moving from tbdm's own updater (its DataStore file `datastore/updates.preferences_pb` still exists), the Dev channel and Developer options are turned on, the old state file is deleted and the old notification channels (`update_progress`, `updates`) are removed. New installs start on Stable, softfog's default: About → tap the version 7 times → Developer options → Dev.
 
+## Reopening after an update (D-117)
+SoftFog Core 0.8.0 (softfog D-013) tries to reopen TBxDM after an in-app update, and otherwise pops up the "updated" notification with Open. Self-check → Installing updates says which applies on this device and how the last update came back. The "updated" notification is on channel "App updated" (high importance).
+
 ## From another device (D-116)
 An attached device can check for, start or cancel this device's update from the session strip (`18-sessions.md`, Updating the host). The updater runs here as if started here; Android's confirmation still needs a tap on this device.
 
