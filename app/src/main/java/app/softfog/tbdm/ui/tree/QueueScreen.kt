@@ -110,6 +110,7 @@ fun QueueScreen(vm: LibraryViewModel, onBack: () -> Unit, onNavigate: (Dest) -> 
     // Newest finished first: by the journal's finish time, else the job's last change.
     val completed = queue.filter { it.job == JobState.Completed }
         .sortedByDescending { journal[it.torrentId to it.fileId]?.finishedAt ?: it.changedAt ?: "" }
+    val fold = remember { CompletedFold() }
     // Active and Completed tabs (D-059). Selection belongs to one tab: switching clears it.
     var tab by rememberSaveable { mutableIntStateOf(0) }
     val tabJobs = if (tab == 0) pending + skipped else completed
@@ -140,6 +141,15 @@ fun QueueScreen(vm: LibraryViewModel, onBack: () -> Unit, onNavigate: (Dest) -> 
                         app.softfog.tbdm.ui.power.SaverAction(vm::say)
                         // Completed's Sort (D-090): the Library's pattern, before Select all.
                         if (tab == 1 && completed.isNotEmpty()) CompletedSortAction(vm)
+                        // Expand all / Collapse all (D-119) while Completed shows folders or sections.
+                        if (tab == 1 && completed.isNotEmpty() && (fold.allFolders.value.isNotEmpty() || fold.allSections.value.isNotEmpty())) {
+                            val open = (fold.allFolders.value - fold.folders.value).isNotEmpty() || (fold.allSections.value - fold.sections.value).isNotEmpty()
+                            app.softfog.tbdm.ui.common.ExpandAllAction(
+                                open,
+                                onExpandAll = { fold.folders.value = emptySet(); fold.sections.value = emptySet() },
+                                onCollapseAll = { fold.folders.value = fold.allFolders.value; fold.sections.value = fold.allSections.value },
+                            )
+                        }
                         if (tabJobs.isNotEmpty()) IconAction(R.drawable.ic_select_all, "Select all in this tab", onClick = { vm.toggleAllJobs(tabJobs) })
                     },
                 )
@@ -185,7 +195,7 @@ fun QueueScreen(vm: LibraryViewModel, onBack: () -> Unit, onNavigate: (Dest) -> 
     ) { padding ->
       androidx.compose.runtime.CompositionLocalProvider(LocalAccountMarkers provides markers) {
         if (tab == 1) {
-            CompletedTab(vm, completed, journal, present, selectedKeys, Modifier.fillMaxSize().padding(padding), onTap = { tap(it) })
+            CompletedTab(vm, completed, journal, present, selectedKeys, Modifier.fillMaxSize().padding(padding), fold, onTap = { tap(it) })
         } else if (pending.isEmpty() && skipped.isEmpty() && run.problems.isEmpty()) {
             Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
                 Text(
@@ -316,7 +326,7 @@ private fun CompletedSortAction(vm: LibraryViewModel) {
 @Composable
 private fun CompletedTab(
     vm: LibraryViewModel, completed: List<QueueItemEntity>, journal: Map<Pair<Long, Long>, JournalEntity>,
-    present: Set<Pair<Long, Long>>, selectedKeys: Set<String>, modifier: Modifier, onTap: (QueueItemEntity) -> Unit,
+    present: Set<Pair<Long, Long>>, selectedKeys: Set<String>, modifier: Modifier, fold: CompletedFold, onTap: (QueueItemEntity) -> Unit,
 ) {
     if (completed.isEmpty()) {
         Box(modifier, contentAlignment = Alignment.Center) {
@@ -331,14 +341,20 @@ private fun CompletedTab(
     // Names of every account's torrents (D-118): a Completed job may be from an account not shown in the Library.
     val torrents by vm.allTorrents.collectAsStateWithLifecycle()
     val categories by vm.torrentCategories.collectAsStateWithLifecycle()
-    var closedSections by remember { mutableStateOf(setOf<app.softfog.tbdm.data.Category>()) }
-    var closedFolders by remember { mutableStateOf(setOf<String>()) }
+    var closedSections by fold.sections
+    var closedFolders by fold.folders
     val names = remember(torrents) { torrents.associate { it.id to it.name } }
-    val lines = remember(completed, journal, names, categories, view, closedSections, closedFolders) {
-        val jobs = completed.map { q ->
+    val jobs = remember(completed, journal, names, categories) {
+        completed.map { q ->
             CompletedJob(q, journal[q.torrentId to q.fileId]?.finishedAt ?: q.changedAt ?: "", names[q.torrentId], Sections.of(categories[q.torrentId]))
         }
-        CompletedModel.lines(jobs, view, closedSections, closedFolders)
+    }
+    val lines = remember(jobs, view, closedSections, closedFolders) { CompletedModel.lines(jobs, view, closedSections, closedFolders) }
+    // Everything that can close, for the top bar's Expand all / Collapse all (D-119).
+    androidx.compose.runtime.LaunchedEffect(jobs, view) {
+        val all = CompletedModel.lines(jobs, view, emptySet(), emptySet())
+        fold.allFolders.value = all.filterIsInstance<CompletedLine.Folder>().mapTo(HashSet()) { it.key }
+        fold.allSections.value = all.filterIsInstance<CompletedLine.Header>().mapTo(HashSet()) { it.info.category }
     }
     LazyColumn(modifier) {
         item(key = "summary") {
@@ -697,4 +713,12 @@ private fun AccountChips(accounts: List<app.softfog.tbdm.data.AccountTag>, selec
             )
         }
     }
+}
+
+/** Which Completed sections and folders are closed, and which exist, for Expand all / Collapse all (D-119). */
+class CompletedFold {
+    val sections = mutableStateOf(setOf<app.softfog.tbdm.data.Category>())
+    val folders = mutableStateOf(setOf<String>())
+    val allSections = mutableStateOf(setOf<app.softfog.tbdm.data.Category>())
+    val allFolders = mutableStateOf(setOf<String>())
 }

@@ -163,6 +163,11 @@ fun LibraryScreen(
                                 }
                             }
                         }
+                        // Expand all / Collapse all (D-119), on the TorBox tab's tree.
+                        if (tab == 0) {
+                            val anyOpen by vm.anyExpanded.collectAsStateWithLifecycle()
+                            app.softfog.tbdm.ui.common.ExpandAllAction(anyOpen, onExpandAll = vm::expandAll, onCollapseAll = vm::collapseAll)
+                        }
                         if (refresh is RefreshState.Running) {
                             Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp) }
                         } else {
@@ -690,6 +695,11 @@ private fun AccountSwitcher(vm: LibraryViewModel, profile: Profile, onManage: ()
     val shown by vm.shownAccount.collectAsStateWithLifecycle()
     val current = accounts.firstOrNull { it.id == shown }
     var open by remember { mutableStateOf(false) }
+    var adding by remember { mutableStateOf(false) }
+    if (adding) app.softfog.tbdm.ui.settings.AddAccountDialog(onDismiss = { adding = false }, onAdded = { label ->
+        adding = false
+        vm.say("Added $label; the Library shows it now")
+    })
     Box {
         Column(
             Modifier.clip(MaterialTheme.shapes.small).clickable(onClickLabel = "Switch account") { open = true }.padding(end = 8.dp),
@@ -717,6 +727,8 @@ private fun AccountSwitcher(vm: LibraryViewModel, profile: Profile, onManage: ()
             }
             if (accounts.isNotEmpty()) androidx.compose.material3.HorizontalDivider()
             if (vm.remote == null) {
+                // Gmail's and Drive's account menu: add one here, manage them in Settings (D-119).
+                DropdownMenuItem(text = { Text("Add account") }, onClick = { open = false; adding = true })
                 DropdownMenuItem(text = { Text("Manage accounts") }, onClick = { open = false; onManage() })
             } else {
                 DropdownMenuItem(text = { Text("Accounts are added on the host itself") }, enabled = false, onClick = {})

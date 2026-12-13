@@ -35,3 +35,13 @@ fun IconAction(@DrawableRes icon: Int, label: String, modifier: Modifier = Modif
 /** The standard back arrow for a sub-screen's top bar. */
 @Composable
 fun BackAction(onBack: () -> Unit) = IconAction(R.drawable.ic_arrow_back, "Back", onClick = onBack)
+
+/**
+ * Expand all / Collapse all for a hierarchical view (D-119): one toggle, whose icon shows the
+ * action it does next (Material's unfold_more and unfold_less). Collapse all while anything is
+ * open, else Expand all.
+ */
+@Composable
+fun ExpandAllAction(anyExpanded: Boolean, onExpandAll: () -> Unit, onCollapseAll: () -> Unit) =
+    if (anyExpanded) IconAction(R.drawable.ic_unfold_less, "Collapse all", onClick = onCollapseAll)
+    else IconAction(R.drawable.ic_unfold_more, "Expand all", onClick = onExpandAll)

@@ -267,6 +267,13 @@ private fun ReplaceKeyDialog(graph: AppGraph, profile: Profile?, onDismiss: () -
     )
 }
 
+/** Add account from the Library's account switcher (D-119): the same dialog, without leaving the view. */
+@Composable
+fun AddAccountDialog(onDismiss: () -> Unit, onAdded: (String) -> Unit) {
+    val graph = (LocalContext.current.applicationContext as TbdmApp).graph
+    ReplaceKeyDialog(graph, null, onDismiss = onDismiss, onSaved = onAdded)
+}
+
 /** Auto-sorting is one setting for every account: a new account starts with the current value. */
 private suspend fun currentAutoSort(graph: AppGraph): Boolean =
     graph.profiles.current()?.let { graph.library(it).autoSortNow() } ?: true

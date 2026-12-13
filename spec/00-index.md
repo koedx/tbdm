@@ -1,6 +1,6 @@
 # tbdm (TBxDM) — spec index
 
-Spec version: 0.5.4 · Revision date: 2026-12-13
+Spec version: 0.5.5 · Revision date: 2026-12-13
 
 The app tracks `APP_VERSION` (semantic) and `REVISION_DATE` (ISO date) as two separate constants and shows both together in the HUD, with the CI run number (D-078). The line above is the spec's own version, not the app's.
 
@@ -49,4 +49,5 @@ TBxDM is the Android successor to tbx (fish function + Python Textual TUI). It b
 - v0.7.2: ☰ opens by an edge swipe and holds Storage, TorBox account, Diagnostics, Updates and Settings; Settings → Gestures (D-115); update the host from an attached device (D-116).
 - v0.7.3: SoftFog Core 0.8.0, TBxDM reopens itself after an in-app update where Android allows, with a pop-up notification otherwise (D-117).
 - v0.7.4: several TorBox accounts with one queue, the account switcher and markers; Add account and Remove in Settings → TorBox accounts (D-080, D-118).
+- v0.7.5: a session's screens follow a new attach (no frozen progress), host version and mismatch warning in the session strip, Expand all / Collapse all, version footer in ☰, Add account in the account switcher (D-119).
 - Next, in this order (D-084): Guest and Viewer roles with private jobs (`19-private-jobs.md`); then polish (outbox for adds made while detached, pulling private blobs over the session).

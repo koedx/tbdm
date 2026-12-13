@@ -3,6 +3,9 @@
 package app.softfog.tbdm.ui.remote
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -139,21 +142,24 @@ fun SessionsDrawerSheet(
                 onClick = onDiagnostics,
                 icon = { Icon(painterResource(R.drawable.ic_check_circle), null) },
             )
-            NavigationDrawerItem(
-                label = {
-                    Column {
-                        Text("Updates")
-                        Text(offer.available?.let { "${it.label} available" } ?: app.softfog.tbdm.AppInfo.HUD, style = MaterialTheme.typography.labelSmall)
-                    }
-                },
-                selected = false,
-                onClick = onUpdates,
-                icon = { Icon(painterResource(R.drawable.ic_info), null) },
-                badge = { if (offer.available != null) Badge() },
-            )
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
             NavigationDrawerItem(label = { Text("Settings") }, selected = false, onClick = onSettings, icon = { Icon(painterResource(R.drawable.ic_settings), null) })
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(8.dp))
+            // The version footer (D-119): this build at a glance, a tap opens About with its update card.
+            // It replaces D-115's Updates item, which said the same in a row of its own.
+            androidx.compose.foundation.layout.Row(
+                Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable(onClickLabel = "About and updates", onClick = onUpdates)
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("TBxDM " + app.softfog.tbdm.AppInfo.HUD, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    offer.available?.let { Text("${it.label} available · tap to update", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary) }
+                }
+                if (offer.available != null) Badge()
+            }
+            Spacer(Modifier.height(8.dp))
         }
     }
     editing?.let { p ->

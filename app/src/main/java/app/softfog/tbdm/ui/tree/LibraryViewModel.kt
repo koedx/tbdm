@@ -1243,6 +1243,18 @@ class LibraryViewModel(
         expanded.update { it - TreeBuilder.allBelow(node) }
     }
 
+    /** True while any torrent or folder is open: the top bar's toggle then offers Collapse all (D-119). */
+    val anyExpanded: StateFlow<Boolean> = expanded.map { it.isNotEmpty() }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    /** Expand all (D-119): every torrent and folder of the tree as shown (filtered or not). */
+    fun expandAll() {
+        val shownRoots = shown.value?.roots ?: roots.value ?: return
+        expanded.update { it + shownRoots.flatMap { r -> TreeBuilder.allBelow(r) } }
+    }
+
+    /** Collapse all (D-119). */
+    fun collapseAll() { expanded.value = emptySet() }
+
     val refreshedAt: StateFlow<String?> =
         repo.refreshedAt.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 

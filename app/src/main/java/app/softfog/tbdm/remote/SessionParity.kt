@@ -70,7 +70,7 @@ object SessionParity {
         "About" to here("this install's version and updater"),
         "RemoteAccess" to here("pairing and hosting need this device's own prompts"),
         "UpdateHost" to Entry(Parity.Adapted, Kind.Action, Op.UPDATE, "started from here; Android's confirmation needs a tap on the host (D-116)"),
-        "Drawer" to Entry(Parity.Adapted, Kind.View, why = "Storage, Diagnostics and Settings open the host's; TorBox account, Remote access and Updates stay this device's (D-115)"),
+        "Drawer" to Entry(Parity.Adapted, Kind.View, why = "Storage, Diagnostics and Settings open the host's; TorBox account, Remote access and the version footer stay this device's (D-115, D-119)"),
         "Gestures" to Entry(Parity.Adapted, Kind.View, why = "the viewing device's own edge swipe and swipe actions, like other view preferences (D-115)"),
     )
 
@@ -150,6 +150,8 @@ object SessionParity {
         "close" to controller(),
         "switchAccount" to Entry(Parity.Adapted, Kind.Action, Op.ACCOUNT, "switches the host's Library to one of its accounts (D-118)"),
         "setAccountFilter" to view(),
+        "expandAll" to view(),
+        "collapseAll" to view(),
     )
 
     /** Public operations of `SavedController` (Saved view, relink, Watched). */
