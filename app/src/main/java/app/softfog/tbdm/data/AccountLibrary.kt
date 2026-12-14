@@ -143,8 +143,11 @@ class AccountLibrary(
         dao.categoriesNow().mapNotNull { r -> Category.of(r.category)?.let { r.torrentKey to it } }.toMap()
 
     /** What the rules make of a torrent's files as TorBox lists them. */
-    suspend fun detect(torrentId: Long): Category =
-        Categorizer.classify(dao.filesOf(torrentId).map { Categorizer.Entry(it.path, it.size) })
+    suspend fun detect(torrentId: Long): Category = Categorizer.classify(categoryFiles(torrentId))
+
+    /** A torrent's files as the rules see them (D-066, D-126). */
+    suspend fun categoryFiles(torrentId: Long): List<Categorizer.Entry> =
+        dao.filesOf(torrentId).map { Categorizer.Entry(it.path, it.size) }
 
     /** A torrent's stored category, if any, and the one the rules detect. */
     suspend fun categoryInfo(torrentId: Long): Pair<TorrentCategoryEntity?, Category> {

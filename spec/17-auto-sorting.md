@@ -28,17 +28,29 @@ Nothing already on disk moves or downloads again because auto-sorting arrived:
 ## Rules
 First match wins. They run on TorBox's file names and sizes, since media metadata exists only after a download. Names are compared in lower case with dots, underscores, dashes and runs of spaces read as one space.
 
-1. **Show:** an episode token in a video file name (`S01E02`, `s1e2`, `S01.E02`, `1x02`, `Episode 3`, `Ep 03`), or a season token in a folder name (`Season 1`, `S01`).
-2. **Show:** three or more video files whose names share at least 4 characters before a number and differ in that number (`Show 01 …`, `Show 02 …`, `Show 03 …`).
-3. **Audiobook:** no video files, at least 80% of the bytes in audio files (`.m4b`, `.mp3`, `.m4a`, `.flac`, `.opus`, `.aac`), and an `.m4b` file, a name token (`audiobook`, `unabridged`, `narrated by`, `read by`), or audio files over 30 MB on average (about 40 minutes at typical audiobook bitrates; music tracks are 3–6 minutes).
-4. **Movie:** one video file holds at least 70% of the torrent's bytes.
-5. Otherwise **Other**.
+1. **Show** (`show-episode`): an episode token in a video file name (`S01E02`, `s1e2`, `S01.E02`, `1x02`, `Episode 3`, `Ep 03`), or a season token in a folder name (`Season 1`, `S01`).
+2. **Show** (`show-series`): three or more video files whose names share at least 4 characters before a number and differ in that number (`Show 01 …`, `Show 02 …`, `Show 03 …`).
+3. **Audiobook** (`audiobook`): no video files, at least 80% of the bytes in audio files (`.m4b`, `.mp3`, `.m4a`, `.flac`, `.opus`, `.aac`), and any one sign:
+   - an `.m4b` file;
+   - a name token (`audiobook`, `unabridged`, `narrated by`, `read by`, `chapter`);
+   - audio files over 30 MB on average (about 40 minutes at typical audiobook bitrates; music tracks are 3–6 minutes);
+   - numbered parts (D-126): three or more audio files, at least 80% of them, whose names are the same once numbers are set aside (`Fallout ( Expeditionary Force 13) - 01.mp3` … `- 54.mp3`). Album tracks have different titles, so they don't match; templates with fewer than 4 letters or only `Track`, `CD`, `Disc` and a number (`01.mp3`, `Track 01.mp3`) don't count.
+4. **Movie** (`movie`): one video file holds at least 70% of the torrent's bytes.
+5. **Other** (`other`): nothing above matched.
 
 - Video files: `.mkv`, `.mp4`, `.avi`, `.m4v`, `.mov`, `.wmv`, `.ts`, `.m2ts`, `.webm`, `.mpg`, `.mpeg`, `.flv`, `.vob`.
 - Samples and extras are ignored by the video rules: a `sample` token in the file name, or a folder named Sample(s), Extra(s), Featurette(s), Trailers, Bonus, Behind the scenes or Deleted scenes.
 - Tokens such as `(2024)`, `1080p` or `x265` don't decide the category; `1920x1080` is not an episode token.
 - A collection of three or more numbered films (`Film 1`, `Film 2`, `Film 3`) counts as a show by rule 2; the user can change it in the info pane.
-- `Categorizer` in `data/Category.kt` is pure and covered by `CategorizerTest`.
+- `Categorizer` in `data/Category.kt` is pure and covered by `CategorizerTest`. The ids above are `Categorizer.Rule`'s; the test fails when this list and the enum differ.
+
+## Copy sort diagnostics (D-126)
+When a torrent lands in the wrong sorting folder, the user copies what the rules saw and pastes it into a chat, so the rules are refined against real file lists rather than guesses.
+- Where: **Copy diagnostics** in the **Sort into** dialog, and **Copy sort diagnostics** in the sorting group's long-press menu (beside Copy path). A snackbar confirms the copy.
+- What: plain text headed by the app version and the time in UTC with `Z`; the torrent's name, id and key; the auto-sorting setting; the stored category with its source and time, or none; the detected category and the rule that decided; every rule in order with each signal it measured, `✓` or `✗` and the value found (counts, shares, averages, the matched name or template); a summary per extension; then every file as `bytes<TAB>path` (over 120 files: the first 80, a count, the last 20).
+- Co-evolution: the text is built from `Categorizer.explain`, the same function that decides the category, which records each measurement as it is made. A new rule or signal is added there as a check and appears in the copy with no second list to update. `CategorizerTest` fails when a rule is never measured, when the copy misses a rule, or when this spec's rule ids differ from the code's.
+- Works the same on an attached session: it reads the session's library (`SessionParity`: `sortDiagnostics`, Same).
+- Read-only: nothing changes and nothing is sent anywhere until the user pastes it.
 
 ## Info pane
 - The breadcrumb (D-123, `05-tree-ui.md`) shows the full folder, its sorting folder as its own group.

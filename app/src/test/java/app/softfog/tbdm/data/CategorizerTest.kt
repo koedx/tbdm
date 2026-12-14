@@ -73,6 +73,60 @@ class CategorizerTest {
         assertEquals(Category.Other, classify("Software/setup.exe" to gb))
     }
 
+    /** The book of D-126: 54 chapters of about 11 MB, no token, no .m4b. */
+    private fun fallout(): Array<Pair<String, Long>> = Array(54) { i ->
+        "Fallout ( Expeditionary Force 13)/Fallout ( Expeditionary Force 13) - %02d.mp3".format(i + 1) to (9 * mb + i * 100_000L)
+    }
+
+    @Test fun numberedBookParts() {
+        assertEquals(Category.Audiobooks, classify(*fallout(), "Fallout ( Expeditionary Force 13)/cover.jpg" to 200_000L))
+        assertEquals(Category.Audiobooks, classify("Book/Chapter 01.mp3" to 5 * mb, "Book/Chapter 02.mp3" to 5 * mb))
+        assertEquals(Category.Audiobooks, classify("Some Novel/Some Novel 1.mp3" to 8 * mb, "Some Novel/Some Novel 2.mp3" to 8 * mb, "Some Novel/Some Novel 3.mp3" to 8 * mb))
+    }
+
+    @Test fun musicStaysOther() {
+        // Distinct song names: no shared template.
+        val songs = listOf("Intro", "Run", "Fire", "Blue", "Night", "Echo", "Rain", "Gold", "Home", "Drift", "Stone", "Wave", "Sky", "Outro")
+        assertEquals(Category.Other, Categorizer.classify(songs.mapIndexed { i, t -> Entry("Band - Album/%02d - %s.mp3".format(i + 1, t), 8 * mb) }))
+        // Untagged rips and bare numbers are too generic.
+        assertEquals(Category.Other, classify("CD/Track 01.mp3" to 8 * mb, "CD/Track 02.mp3" to 8 * mb, "CD/Track 03.mp3" to 8 * mb))
+        assertEquals(Category.Other, classify("Album/01.mp3" to 8 * mb, "Album/02.mp3" to 8 * mb, "Album/03.mp3" to 8 * mb))
+    }
+
+    @Test fun explainMeasuresEveryRule() {
+        val inputs = listOf(fallout().map { Entry(it.first, it.second) }, listOf(Entry("Movie.mkv", gb)), listOf(Entry("Show.S01E01.mkv", gb)), emptyList())
+        for (files in inputs.dropLast(1)) {
+            val v = Categorizer.explain(files)
+            assertEquals("every rule measured for $files", Categorizer.Rule.entries.toSet(), v.checks.map { it.rule }.toSet())
+            assertEquals(v.category, v.decidedBy?.category)
+        }
+        assertEquals(Category.Audiobooks, Categorizer.explain(inputs[0]).category)
+        assertEquals(Categorizer.Rule.Audiobook, Categorizer.explain(inputs[0]).decidedBy)
+    }
+
+    /** The rules listed in spec/17-auto-sorting.md carry the same ids in the same order as [Categorizer.Rule]. */
+    @Test fun specListsTheRules() {
+        val spec = listOf(java.io.File("../spec/17-auto-sorting.md"), java.io.File("spec/17-auto-sorting.md")).first { it.isFile }
+        val ids = spec.readLines().mapNotNull { Regex("""^\d+\. \*\*[^*]+\*\* \(`([a-z-]+)`\)""").find(it)?.groupValues?.get(1) }
+        assertEquals(Categorizer.Rule.entries.map { it.id }, ids)
+    }
+
+    @Test fun diagnosticsText() {
+        val files = fallout().map { Entry(it.first, it.second) }
+        val text = SortDiagnostics.text(SortDiagnostics.Input("Fallout ( Expeditionary Force 13)", 42, "abc", files, null, true, "v0.7.12"), java.time.Instant.parse("2026-12-14T08:00:00Z"))
+        assertTrue(text.startsWith("TBxDM sort diagnostics · v0.7.12 · 2026-12-14T08:00:00Z"))
+        Categorizer.Rule.entries.forEach { assertTrue(it.id, text.contains(". ${it.id} → ")) }
+        assertTrue(text.contains("Detected: Audiobooks by audiobook"))
+        assertTrue(text.contains("audiobook → Audiobooks  ◀ decided"))
+        assertTrue(text.contains(".mp3 ×54"))
+        assertTrue(text.contains("Fallout ( Expeditionary Force 13) - 54.mp3"))
+        val many = (1..300).map { Entry("Pack/f$it.bin", 1) }
+        val long = SortDiagnostics.text(SortDiagnostics.Input("Pack", 1, null, many, null, false, "v"))
+        assertTrue(long.contains("… 200 more files …"))
+        assertTrue(long.contains("Pack/f300.bin"))
+        assertFalse(long.lines().contains("1\tPack/f100.bin"))
+    }
+
     @Test fun resolvedAddsTheFolder() {
         assertEquals("/sd/Shows", Resolved("/sd/", null, Category.Shows).destination)
         assertEquals("/sd", Resolved("/sd", null, Category.None).destination)

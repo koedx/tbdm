@@ -81,6 +81,7 @@ object SessionParity {
         "pauseOnHost" to same(Op.PAUSE),
         "setAutoSort" to act("setAutoSort"),
         "categoryInfo" to read(),
+        "sortDiagnostics" to read(),
         "askRemoveTorrents" to asks("removeTorrents"),
         "setLibraryCategories" to view(),
         "setCompletedView" to view(),

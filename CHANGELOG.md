@@ -8,6 +8,7 @@ starts with its highlights; changes land in Unreleased with the commit that make
 ## [Unreleased]
 
 ### Highlights
+- Audiobooks split into many numbered MP3s (`Book - 01.mp3` … `Book - 54.mp3`) now sort into Audiobooks. If a torrent still lands in the wrong folder, tap its category in the details panel and use **Copy diagnostics** (or long-press the category): it copies what the sorting rules saw, ready to paste into a chat
 - Sessions offline: while the phone can't be reached, queue changes, Watched, Saved marks, the speed limit and settings wait for it. When it's back, nothing is sent until you review them: each change shows what changed on the phone meanwhile (say, a file it already finished), and you send the ones you tick, drop the rest, or look first. Rows show "waiting to send" and the strip says how many wait. Things that need the phone's answer (moving files, removing torrents, Start) say they need it connected
 - Library rows are calmer: the first line under the name is TorBox's facts, the second what TBxDM did with it, with a small glyph for where copies are (phone, SD card, another device; hollow when the card is out). The right edge has only ⊕ or ⊖; ⊕ is coloured when some files are already queued or saved
 - Tapping ⊕ on something partly queued or saved asks first: only the new files by default, or also download again the ones saved elsewhere. Files saved here are never downloaded again
