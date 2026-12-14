@@ -82,6 +82,7 @@ fun SessionsDrawerSheet(
     onDiagnostics: () -> Unit,
     onUpdates: () -> Unit,
     onSettings: () -> Unit,
+    onAddTorrent: () -> Unit = {},
 ) {
     val peers by graph.peers.peers.collectAsStateWithLifecycle()
     val hosting by graph.peers.hosting.collectAsStateWithLifecycle()
@@ -118,6 +119,13 @@ fun SessionsDrawerSheet(
             }
             NavigationDrawerItem(label = { Text("Add session…") }, selected = false, onClick = onAdd, icon = { Icon(painterResource(R.drawable.ic_add_circle), null) })
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
+            // Add torrent (D-126): also in the Library's top bar; no floating button over the list.
+            NavigationDrawerItem(
+                label = { Column { Text("Add torrent…"); Text("Magnet link, hash or .torrent file", style = MaterialTheme.typography.labelSmall) } },
+                selected = false,
+                onClick = onAddTorrent,
+                icon = { Icon(painterResource(R.drawable.ic_add), null) },
+            )
             NavigationDrawerItem(
                 label = { Column { Text("Remote access"); Text(if (hosting) "Hosting · ${attached.size} attached" else "Not hosting", style = MaterialTheme.typography.labelSmall) } },
                 selected = false,

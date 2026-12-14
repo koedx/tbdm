@@ -139,17 +139,7 @@ fun QueueScreen(vm: LibraryViewModel, onBack: () -> Unit, onNavigate: (Dest) -> 
                     },
                     actions = {
                         app.softfog.tbdm.ui.power.SaverAction(vm::say)
-                        // Completed's Sort (D-090): the Library's pattern, before Select all.
-                        if (tab == 1 && completed.isNotEmpty()) CompletedSortAction(vm)
-                        // Expand all / Collapse all (D-119) while Completed shows folders or sections.
-                        if (tab == 1 && completed.isNotEmpty() && (fold.allFolders.value.isNotEmpty() || fold.allSections.value.isNotEmpty())) {
-                            val open = (fold.allFolders.value - fold.folders.value).isNotEmpty() || (fold.allSections.value - fold.sections.value).isNotEmpty()
-                            app.softfog.tbdm.ui.common.ExpandAllAction(
-                                open,
-                                onExpandAll = { fold.folders.value = emptySet(); fold.sections.value = emptySet() },
-                                onCollapseAll = { fold.folders.value = fold.allFolders.value; fold.sections.value = fold.allSections.value },
-                            )
-                        }
+                        // Completed's Sort and Expand all are in its reach bar at the bottom (D-126).
                         if (tabJobs.isNotEmpty()) IconAction(R.drawable.ic_select_all, "Select all in this tab", onClick = { vm.toggleAllJobs(tabJobs) })
                     },
                 )
@@ -165,6 +155,7 @@ fun QueueScreen(vm: LibraryViewModel, onBack: () -> Unit, onNavigate: (Dest) -> 
             Surface(tonalElevation = 3.dp) {
                 Column(Modifier.fillMaxWidth()) {
                     QueueSelectionBar(vm, queue.count { "f${it.torrentId}:${it.fileId}" in selectedKeys }, completedTab = tab == 1)
+                    if (tab == 1 && completed.isNotEmpty()) CompletedReachBar(vm, completed, fold)
                     // Moves started here (Move to…) show their progress here too (D-070).
                     MoveStrip(vm)
                     // The same mini-player as in Library (D-055): one place for name, %, speed, time left, Pause/Resume.
@@ -360,29 +351,10 @@ private fun CompletedTab(
     val listState = rememberLazyListState()
     val scrub = remember(lines) {
         var current: String? = null
-        listOf<String?>(null) + lines.map { l -> if (l is CompletedLine.Header) current = l.info.category.label; current }
+        lines.map { l -> if (l is CompletedLine.Header) current = l.info.category.label; current }
     }
     Box(modifier) {
     LazyColumn(Modifier.fillMaxSize(), state = listState) {
-        item(key = "summary") {
-            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "${completed.size} file(s) · ${formatBytes(completed.sumOf { it.size })}",
-                    style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f),
-                )
-                TextButton(onClick = { vm.clearCompleted() }) { Text("Clear completed") }
-                // The filter menu (D-123), as in the Library: Folders and Categories group the list.
-                app.softfog.tbdm.ui.common.FilterMenuButton(
-                    listOf(
-                        app.softfog.tbdm.ui.common.MenuSection("Group", listOf(
-                            app.softfog.tbdm.ui.common.MenuToggle("By folder", view.folders, filter = false) { vm.setCompletedView(view.copy(folders = it)) },
-                            app.softfog.tbdm.ui.common.MenuToggle("By category", view.categories, filter = false) { vm.setCompletedView(view.copy(categories = it)) },
-                        )),
-                    ),
-                )
-            }
-            HorizontalDivider()
-        }
         lines.forEach { line ->
             when (line) {
                 is CompletedLine.Header -> stickyHeader(key = line.key) {
@@ -411,6 +383,43 @@ private fun CompletedTab(
         }
     }
     app.softfog.tbdm.ui.common.ScrubHandle(listState, labelFor = { scrub.getOrNull(it) }, modifier = Modifier.align(Alignment.TopEnd))
+    }
+}
+
+/**
+ * Completed's reach bar (D-126), above the download strip: totals, Clear completed, Sort, Expand all
+ * and the funnel, in thumb reach on a tablet, as the Library's filter bar.
+ */
+@Composable
+private fun CompletedReachBar(vm: LibraryViewModel, completed: List<QueueItemEntity>, fold: CompletedFold) {
+    val view by vm.completedView.collectAsStateWithLifecycle()
+    HorizontalDivider()
+    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            "${completed.size} file(s) · ${formatBytes(completed.sumOf { it.size })}",
+            style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f),
+        )
+        TextButton(onClick = { vm.clearCompleted() }) { Text("Clear completed") }
+        // Sort (D-090): the Library's pattern.
+        CompletedSortAction(vm)
+        // Expand all / Collapse all (D-119) while Completed shows folders or sections.
+        if (fold.allFolders.value.isNotEmpty() || fold.allSections.value.isNotEmpty()) {
+            val open = (fold.allFolders.value - fold.folders.value).isNotEmpty() || (fold.allSections.value - fold.sections.value).isNotEmpty()
+            app.softfog.tbdm.ui.common.ExpandAllAction(
+                open,
+                onExpandAll = { fold.folders.value = emptySet(); fold.sections.value = emptySet() },
+                onCollapseAll = { fold.folders.value = fold.allFolders.value; fold.sections.value = fold.allSections.value },
+            )
+        }
+        // The filter menu (D-123), as in the Library: Folders and Categories group the list.
+        app.softfog.tbdm.ui.common.FilterMenuButton(
+            listOf(
+                app.softfog.tbdm.ui.common.MenuSection("Group", listOf(
+                    app.softfog.tbdm.ui.common.MenuToggle("By folder", view.folders, filter = false) { vm.setCompletedView(view.copy(folders = it)) },
+                    app.softfog.tbdm.ui.common.MenuToggle("By category", view.categories, filter = false) { vm.setCompletedView(view.copy(categories = it)) },
+                )),
+            ),
+        )
     }
 }
 
