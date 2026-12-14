@@ -1,6 +1,6 @@
 # tbdm (TBxDM) — spec index
 
-Spec version: 0.5.10 · Revision date: 2026-12-14
+Spec version: 0.5.13 · Revision date: 2026-12-14
 
 The app tracks `APP_VERSION` (semantic) and `REVISION_DATE` (ISO date) as two separate constants and shows both together in the HUD, with the CI run number (D-078). The line above is the spec's own version, not the app's.
 

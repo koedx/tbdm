@@ -24,7 +24,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -39,7 +41,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -125,7 +126,7 @@ fun LibraryScreen(
         val file = inc.uri?.let { u ->
             app.softfog.tbdm.ui.addtorrent.readTorrentFile(context, u).onFailure { e -> vm.say(e.message ?: "Can't read that file") }.getOrNull()
         }
-        vm.manage.openFromIntent(inc.text, file)
+        if (inc.text == null && inc.uri == null) vm.manage.openAdd() else vm.manage.openFromIntent(inc.text, file)
     }
     val startDownloads = rememberDownloadStarter(vm, snackbar)
     LaunchedEffect(vm) { vm.messages.collect { snackbar.showSnackbar(it) } }
@@ -139,37 +140,19 @@ fun LibraryScreen(
     Scaffold(
         topBar = {
             Column {
-                TopAppBar(
+                // While anything is selected, the contextual bar takes the top bar's place (D-125), as in Files and Gmail.
+                if (selectedKeys.isNotEmpty()) Surface(color = MaterialTheme.colorScheme.secondaryContainer) {
+                    Column(Modifier.statusBarsPadding()) { SelectionBar(vm, filtering = matchCount != null) }
+                } else TopAppBar(
                     navigationIcon = { app.softfog.tbdm.ui.remote.DrawerButton() },
                     title = { AccountSwitcher(vm, profile, onManageAccounts) },
-                    // Standard order (spec 14-ui-conventions.md): battery saver, sort, refresh, then the overflow menu last, at the top right.
+                    // Standard order (spec 14-ui-conventions.md): battery saver, add, refresh, then the overflow menu last, at the top right.
+                    // Sort and Expand all live in the reach bar at the bottom (D-126).
                     actions = {
                         // Battery saver (D-096): first, so its state is always in view.
                         app.softfog.tbdm.ui.power.SaverAction(vm::say)
-                        var sortMenu by remember { mutableStateOf(false) }
-                        Box {
-                            IconAction(R.drawable.ic_sort, "Sort", onClick = { sortMenu = true })
-                            DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
-                                // Google Drive's pattern (D-055): the active field shows its direction; tapping it again reverses.
-                                SortField.entries.forEach { f ->
-                                    DropdownMenuItem(
-                                        text = { Text(f.label) },
-                                        trailingIcon = {
-                                            if (sort.field == f) Icon(
-                                                painterResource(if (sort.descending) R.drawable.ic_arrow_down else R.drawable.ic_arrow_up),
-                                                contentDescription = if (sort.descending) "Descending" else "Ascending",
-                                            )
-                                        },
-                                        onClick = { vm.tapSort(f) },
-                                    )
-                                }
-                            }
-                        }
-                        // Expand all / Collapse all (D-119), on the TorBox tab's tree.
-                        if (tab == 0) {
-                            val anyOpen by vm.anyExpanded.collectAsStateWithLifecycle()
-                            app.softfog.tbdm.ui.common.ExpandAllAction(anyOpen, onExpandAll = vm::expandAll, onCollapseAll = vm::collapseAll)
-                        }
+                        // Add torrent (D-126): rare, so in the top bar (and the drawer), not a floating button over the list.
+                        if (tab == 0) IconAction(R.drawable.ic_add, "Add torrent", onClick = { vm.manage.openAdd() })
                         if (refresh is RefreshState.Running) {
                             Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp) }
                         } else {
@@ -192,110 +175,146 @@ fun LibraryScreen(
                     androidx.compose.material3.Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("TorBox") })
                     androidx.compose.material3.Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text(if (archivedCount > 0) "Archive ($archivedCount)" else "Archive") })
                 }
-                // The filter: search icon, then clear and the syntax help (ⓘ) at the end (spec 06-filter.md).
-                var help by remember { mutableStateOf(false) }
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = vm::setQuery,
-                    placeholder = { Text("Filter (fzf syntax)") },
-                    singleLine = true,
-                    leadingIcon = { Icon(painterResource(R.drawable.ic_search), contentDescription = null) },
-                    // Matches while filtering, and what the filter menu hides (D-123): never hidden silently.
-                    supportingText = if (matchCount != null || hiddenCount > 0) {
-                        {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    listOfNotNull(
-                                        matchCount?.let { "$it matching files · selecting affects only these" },
-                                        hiddenCount.takeIf { it > 0 }?.let { "$it hidden by filters" },
-                                    ).joinToString(" · "),
-                                    modifier = Modifier.weight(1f, fill = false),
-                                )
-                                if (hiddenCount > 0) Text(
-                                    "  Show all", color = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.clickable(onClickLabel = "Turn the Hide filters off") { vm.setHideSaved(false); vm.setHideWatched(false) },
-                                )
-                            }
-                        }
-                    } else null,
-                    trailingIcon = {
-                        Row {
-                            if (query.isNotEmpty()) IconAction(R.drawable.ic_close, "Clear filter", onClick = { vm.setQuery("") })
-                            IconAction(R.drawable.ic_info, "Filter syntax help", onClick = { help = true })
-                            // The filter menu (D-123): Hide saved and Hide watched, and grouping by category.
-                            app.softfog.tbdm.ui.common.FilterMenuButton(
-                                listOf(
-                                    app.softfog.tbdm.ui.common.MenuSection("Show", listOf(
-                                        app.softfog.tbdm.ui.common.MenuToggle("Hide saved", hideSaved, filter = true, onChange = vm::setHideSaved),
-                                        app.softfog.tbdm.ui.common.MenuToggle("Hide watched", hideWatched, filter = true, onChange = vm::setHideWatched),
-                                    )),
-                                    app.softfog.tbdm.ui.common.MenuSection("Group", listOf(
-                                        app.softfog.tbdm.ui.common.MenuToggle("By category", byCategory, filter = false, onChange = vm::setLibraryCategories),
-                                    )),
-                                ),
-                            )
-                        }
-                    },
-                    keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search),
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-                )
-                if (help) FilterHelpSheet(onTry = { vm.setQuery(it); help = false }, onDismiss = { help = false })
                 // A newer build exists: softfog's banner, installed from About (softfog D-005).
                 UpdateBanner(onOpen = onOpenAbout, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
-                // Jobs from the queue backup when this profile's queue is empty (D-032).
-                restore?.let { b ->
-                    Surface(color = MaterialTheme.colorScheme.tertiaryContainer, modifier = Modifier.fillMaxWidth()) {
-                        Row(Modifier.padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                "Backup from ${LocalTime.dateTimeIso(b.writtenAt)}: " + listOfNotNull(
-                                    b.jobs.size.takeIf { it > 0 }?.let { "$it job(s)" },
-                                    b.saved.size.takeIf { it > 0 }?.let { "$it saved" },
-                                    b.watched.size.takeIf { it > 0 }?.let { "$it watched" },
-                                ).joinToString(", ") +
-                                    // Found outside the default folder (D-069): restoring makes that folder the default again.
-                                    (restoreDir?.let { " · its download folder $it becomes the default again" } ?: ""),
-                                color = MaterialTheme.colorScheme.onTertiaryContainer,
-                                modifier = Modifier.weight(1f),
-                            )
-                            TextButton(onClick = vm::dismissRestore) { Text("Not now") }
-                            TextButton(onClick = vm::restoreJobs) { Text("Restore") }
+                // One banner slot (D-125): the most urgent first, the rest behind "Next notice".
+                app.softfog.tbdm.ui.common.BannerSlot(buildList {
+                    if (keyRejected) add(app.softfog.tbdm.ui.common.Banner("key") {
+                        Surface(color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth()) {
+                            Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    "TorBox rejected the API key. Downloads and refresh need a working key.",
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                app.softfog.tbdm.ui.settings.LocalOpenSettings.current?.let { open -> TextButton(onClick = open) { Text("Open Settings") } }
+                            }
                         }
-                    }
-                }
-                // Partial files found on disk (spec 08-downloads.md); never resumed without asking.
-                if (interrupted.items.isNotEmpty()) {
-                    Surface(color = MaterialTheme.colorScheme.tertiaryContainer, modifier = Modifier.fillMaxWidth()) {
-                        Row(Modifier.padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                "${interrupted.items.size} interrupted download(s) · ${formatBytes(interrupted.items.sumOf { it.size })}",
-                                color = MaterialTheme.colorScheme.onTertiaryContainer,
-                                modifier = Modifier.weight(1f),
-                            )
-                            TextButton(onClick = vm::queueInterrupted) { Text("Queue them all") }
+                    })
+                    // Jobs from the queue backup when this profile's queue is empty (D-032).
+                    restore?.let { b -> add(app.softfog.tbdm.ui.common.Banner("restore") {
+                        Surface(color = MaterialTheme.colorScheme.tertiaryContainer, modifier = Modifier.fillMaxWidth()) {
+                            Row(Modifier.padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    "Backup from ${LocalTime.dateTimeIso(b.writtenAt)}: " + listOfNotNull(
+                                        b.jobs.size.takeIf { it > 0 }?.let { "$it job(s)" },
+                                        b.saved.size.takeIf { it > 0 }?.let { "$it saved" },
+                                        b.watched.size.takeIf { it > 0 }?.let { "$it watched" },
+                                    ).joinToString(", ") +
+                                        // Found outside the default folder (D-069): restoring makes that folder the default again.
+                                        (restoreDir?.let { " · its download folder $it becomes the default again" } ?: ""),
+                                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                TextButton(onClick = vm::dismissRestore) { Text("Not now") }
+                                TextButton(onClick = vm::restoreJobs) { Text("Restore") }
+                            }
                         }
-                    }
-                }
-                if (keyRejected) {
-                    Surface(color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth()) {
-                        Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                "TorBox rejected the API key. Downloads and refresh need a working key.",
-                                color = MaterialTheme.colorScheme.onErrorContainer,
-                                modifier = Modifier.weight(1f),
-                            )
-                            app.softfog.tbdm.ui.settings.LocalOpenSettings.current?.let { open -> TextButton(onClick = open) { Text("Open Settings") } }
+                    }) }
+                    // Partial files found on disk (spec 08-downloads.md); never resumed without asking.
+                    if (interrupted.items.isNotEmpty()) add(app.softfog.tbdm.ui.common.Banner("interrupted") {
+                        Surface(color = MaterialTheme.colorScheme.tertiaryContainer, modifier = Modifier.fillMaxWidth()) {
+                            Row(Modifier.padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    "${interrupted.items.size} interrupted download(s) · ${formatBytes(interrupted.items.sumOf { it.size })}",
+                                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                TextButton(onClick = vm::queueInterrupted) { Text("Queue them all") }
+                            }
                         }
-                    }
-                }
+                    })
+                })
             }
         },
         bottomBar = {
-            Surface(tonalElevation = 3.dp) {
+            Surface(tonalElevation = 3.dp, modifier = Modifier.imePadding()) {
                 Column(Modifier.fillMaxWidth()) {
-                    SelectionBar(vm, filtering = matchCount != null)
+                    // Details as a standard bottom sheet (D-125); the selection bar is at the top.
+                    focused?.let { app.softfog.tbdm.ui.common.DetailsSheet(onClose = vm::closeDetails) { InfoPane(it, vm, destination, rules, watchedKeys) } }
+                    // The reach bar (D-126): the filter with Sort, Expand all and the funnel at the bottom,
+                    // in thumb reach on a tablet held in both hands; it rides up above the keyboard.
+                    val anyOpen by vm.anyExpanded.collectAsStateWithLifecycle()
+                    var help by remember { mutableStateOf(false) }
+                    // The filter: search icon, then clear and the syntax help (ⓘ) at the end (spec 06-filter.md).
+                    // The filter as Material's search bar shape: filled, fully rounded, no outline (D-125).
+                    androidx.compose.material3.TextField(
+                        value = query,
+                        onValueChange = vm::setQuery,
+                        placeholder = { Text("Filter (fzf syntax)") },
+                        singleLine = true,
+                        leadingIcon = { Icon(painterResource(R.drawable.ic_search), contentDescription = null) },
+                        // Matches while filtering, and what the filter menu hides (D-123): never hidden silently.
+                        supportingText = if (matchCount != null || hiddenCount > 0) {
+                            {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        listOfNotNull(
+                                            matchCount?.let { "$it matching files · selecting affects only these" },
+                                            hiddenCount.takeIf { it > 0 }?.let { "$it hidden by filters" },
+                                        ).joinToString(" · "),
+                                        modifier = Modifier.weight(1f, fill = false),
+                                    )
+                                    if (hiddenCount > 0) Text(
+                                        "  Show all", color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.clickable(onClickLabel = "Turn the Hide filters off") { vm.setHideSaved(false); vm.setHideWatched(false) },
+                                    )
+                                }
+                            }
+                        } else null,
+                        trailingIcon = {
+                            Row {
+                                if (query.isNotEmpty()) IconAction(R.drawable.ic_close, "Clear filter", onClick = { vm.setQuery("") })
+                                // The filter menu (D-123): Hide saved and Hide watched, and grouping by category;
+                                // the syntax help last. Sort and Expand all sit beside it, in thumb reach (D-126).
+                                var sortMenu by remember { mutableStateOf(false) }
+                                Box {
+                                    IconAction(R.drawable.ic_sort, "Sort", onClick = { sortMenu = true })
+                                    DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
+                                        // Google Drive's pattern (D-055): the active field shows its direction; tapping it again reverses.
+                                        SortField.entries.forEach { f ->
+                                            DropdownMenuItem(
+                                                text = { Text(f.label) },
+                                                trailingIcon = {
+                                                    if (sort.field == f) Icon(
+                                                        painterResource(if (sort.descending) R.drawable.ic_arrow_down else R.drawable.ic_arrow_up),
+                                                        contentDescription = if (sort.descending) "Descending" else "Ascending",
+                                                    )
+                                                },
+                                                onClick = { vm.tapSort(f) },
+                                            )
+                                        }
+                                    }
+                                }
+                                if (tab == 0) app.softfog.tbdm.ui.common.ExpandAllAction(anyOpen, onExpandAll = vm::expandAll, onCollapseAll = vm::collapseAll)
+                                app.softfog.tbdm.ui.common.FilterMenuButton(
+                                    listOfNotNull(
+                                        app.softfog.tbdm.ui.common.MenuSection("Show", listOf(
+                                            app.softfog.tbdm.ui.common.MenuToggle("Hide saved", hideSaved, filter = true, onChange = vm::setHideSaved),
+                                            app.softfog.tbdm.ui.common.MenuToggle("Hide watched", hideWatched, filter = true, onChange = vm::setHideWatched),
+                                        )),
+                                        app.softfog.tbdm.ui.common.MenuSection("Group", listOf(
+                                            app.softfog.tbdm.ui.common.MenuToggle("By category", byCategory, filter = false, onChange = vm::setLibraryCategories),
+                                        )),
+                                        app.softfog.tbdm.ui.common.MenuSection("View", listOfNotNull(
+                                            app.softfog.tbdm.ui.common.MenuAction("Filter syntax help") { help = true },
+                                        )),
+                                    ),
+                                )
+                            }
+                        },
+                        keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search),
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(28.dp),
+                        colors = androidx.compose.material3.TextFieldDefaults.colors(
+                            focusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
+                            unfocusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
+                            disabledIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
+                        ),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+                    )
+                    if (help) FilterHelpSheet(onTry = { vm.setQuery(it); help = false }, onDismiss = { help = false })
                     MoveStrip(vm)
                     DownloadStrip(vm, onStart = startDownloads, onOpenQueue = onOpenQueue, onOpenLog = onOpenLog)
-                    focused?.let { InfoPane(it, vm, destination, rules, watchedKeys) }
                     HorizontalDivider()
                     val list = torrents.orEmpty()
                     // One footer line: library totals, cache age and the HUD (version, build run, revision date). A refresh
@@ -336,13 +355,6 @@ fun LibraryScreen(
             }
         },
         snackbarHost = { SnackbarHost(snackbar) },
-        // + Add torrent (D-097): extended at the top of the list, a round + once it scrolls.
-        floatingActionButton = {
-            if (tab == 0 && !selecting) app.softfog.tbdm.ui.addtorrent.AddTorrentFab(
-                expanded = listState.firstVisibleItemIndex == 0,
-                onClick = { vm.manage.openAdd() },
-            )
-        },
     ) { padding ->
         if (tab == 1) {
             app.softfog.tbdm.ui.addtorrent.ArchiveTab(vm.manage, query, Modifier.fillMaxSize().padding(padding))

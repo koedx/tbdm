@@ -254,13 +254,3 @@ fun RemoveTorrentDialog(c: TorrentsController) {
     )
 }
 
-/** The + Add torrent button (extended FAB): shrinks to + while the list scrolls. */
-@Composable
-fun AddTorrentFab(expanded: Boolean, onClick: () -> Unit) {
-    androidx.compose.material3.ExtendedFloatingActionButton(
-        onClick = onClick,
-        expanded = expanded,
-        icon = { Icon(painterResource(R.drawable.ic_add), contentDescription = null, modifier = Modifier.size(24.dp)) },
-        text = { Text("Add torrent") },
-    )
-}

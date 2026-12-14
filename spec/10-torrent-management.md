@@ -3,7 +3,7 @@
 Adding torrents, removing them from TorBox, and the Archive of removed torrents (D-097 to D-100).
 
 ## Add torrent
-- **+ Add torrent** is an extended floating action button at the bottom right of Library's TorBox tab, above the bottom bar. It shows its label at the top of the list and shrinks to a round **+** once the list scrolls (Material's pattern). It is hidden while selecting.
+- **+ Add torrent** is a + in the top bar of Library's TorBox tab and **Add torrent…** in the drawer (D-126; the drawer's item opens the Library first). Adding is rare, so it gets no floating button over the list (spec 14, Nothing floats over a list).
 - Android opens TBxDM's Add sheet directly when you tap a `magnet:` link anywhere, open a `.torrent` file, or share either (or text holding magnets) to TBxDM. The activity is `singleTask`, so a link lands in the running app, on Library.
 - The Add sheet is a modal bottom sheet:
   - one text field with a Paste button: magnet links and info hashes (40 hex characters, or 32 base32 characters), any mix, one per line or separated by spaces. Duplicates are kept once. The supporting line says what will be added first ("Ready: 2 magnets, 1 hash"), then anything skipped ("skipped, not a magnet or hash: \"foo\""); nothing is dropped silently. A magnet copied from a web page may hold raw spaces in its name (`dn=The Show 2020&…`): on the same line, words after a magnet that are neither a magnet nor a hash are part of it and are joined back with `%20` (D-121); words on a line of their own are still reported.

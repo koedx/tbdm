@@ -22,11 +22,23 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import app.softfog.tbdm.R
 
-/** One checkable item of the filter menu. [filter] items hide things, so while on they light the button's dot. */
-data class MenuToggle(val label: String, val on: Boolean, val filter: Boolean, val onChange: (Boolean) -> Unit)
+/** One item of the filter menu. */
+sealed interface MenuEntry
 
-/** A titled group of the filter menu: "Show" (filters) or "Group" (layout). */
-data class MenuSection(val title: String, val items: List<MenuToggle>)
+/** A checkable item. [filter] items hide things, so while on they light the button's dot. */
+data class MenuToggle(val label: String, val on: Boolean, val filter: Boolean, val onChange: (Boolean) -> Unit) : MenuEntry
+
+/**
+ * One of a set of choices, such as a sort field (D-123, compact screens): the chosen one shows
+ * its direction ([descending]), as the Sort menu does (Google Drive's pattern).
+ */
+data class MenuPick(val label: String, val chosen: Boolean, val descending: Boolean, val onClick: () -> Unit) : MenuEntry
+
+/** A plain action; the menu closes after it. */
+data class MenuAction(val label: String, val onClick: () -> Unit) : MenuEntry
+
+/** A titled group of the filter menu: "Sort by", "Show" (filters), "Group" (layout), "View". */
+data class MenuSection(val title: String, val items: List<MenuEntry>)
 
 /**
  * The filter menu (D-123, spec 14-ui-conventions.md): Material's `filter_list` funnel opening
@@ -37,7 +49,7 @@ data class MenuSection(val title: String, val items: List<MenuToggle>)
 @Composable
 fun FilterMenuButton(sections: List<MenuSection>) {
     var open by remember { mutableStateOf(false) }
-    val active = sections.any { s -> s.items.any { it.filter && it.on } }
+    val active = sections.any { s -> s.items.any { it is MenuToggle && it.filter && it.on } }
     Box {
         IconButton(onClick = { open = true }) {
             BadgedBox(badge = { if (active) Badge() }) {
@@ -51,13 +63,26 @@ fun FilterMenuButton(sections: List<MenuSection>) {
                     s.title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp),
                 )
-                s.items.forEach { t ->
-                    // The menu stays open, so several items can be changed in one go.
-                    DropdownMenuItem(
-                        text = { Text(t.label) },
-                        leadingIcon = { Checkbox(checked = t.on, onCheckedChange = null) },
-                        onClick = { t.onChange(!t.on) },
-                    )
+                s.items.forEach { e ->
+                    when (e) {
+                        // The menu stays open for toggles and picks, so several can be changed in one go.
+                        is MenuToggle -> DropdownMenuItem(
+                            text = { Text(e.label) },
+                            leadingIcon = { Checkbox(checked = e.on, onCheckedChange = null) },
+                            onClick = { e.onChange(!e.on) },
+                        )
+                        is MenuPick -> DropdownMenuItem(
+                            text = { Text(e.label) },
+                            trailingIcon = {
+                                if (e.chosen) Icon(
+                                    painterResource(if (e.descending) R.drawable.ic_arrow_down else R.drawable.ic_arrow_up),
+                                    contentDescription = if (e.descending) "Descending" else "Ascending",
+                                )
+                            },
+                            onClick = e.onClick,
+                        )
+                        is MenuAction -> DropdownMenuItem(text = { Text(e.label) }, onClick = { open = false; e.onClick() })
+                    }
                 }
             }
         }
