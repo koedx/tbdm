@@ -65,5 +65,5 @@
 
 ## Torrent actions
 - From a torrent's info panel: **Remove from TorBox…**; from the selection bar's ⋮ for whole torrents (`10-torrent-management.md`).
-- **+ Add torrent** is the extended floating action button of Library's TorBox tab (`10-torrent-management.md`). Library's tabs are **TorBox** and **Archive (N)**.
+- **+ Add torrent** is a + in the top bar of Library's TorBox tab and an item in the drawer (D-126, `10-torrent-management.md`). Library's tabs are **TorBox** and **Archive (N)**.
 - A torrent's "added:" date is when the user first added it (D-098); the info panel shows TorBox's date for the current copy when it differs.

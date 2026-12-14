@@ -38,5 +38,8 @@ object Incoming {
         return true
     }
 
+    /** The drawer's Add torrent (D-126): an empty Add sheet on the Library's TorBox tab. */
+    fun openBlank() { _pending.value = IncomingTorrent(null, null) }
+
     fun take(): IncomingTorrent? = _pending.value.also { _pending.value = null }
 }
