@@ -28,6 +28,7 @@ Glyphs are welcome where they make a screen quicker to scan or save space (glanc
 | Self-check passed | `check_circle`, primary | Self-check |
 | Self-check: worth a look | `warning`, tertiary | Self-check |
 | Information only | `info`, muted | Self-check |
+| A change waiting for a session's host | `cloud_upload`, muted, before "waiting to send" | Library line 2, session strip (D-124) |
 | Watched / partly watched | `visibility` / outlined, before "watched" on line 2 | Library (D-123) |
 | Queued, finished, paused, skipped | none: words | everywhere |
 

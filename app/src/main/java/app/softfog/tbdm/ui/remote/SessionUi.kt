@@ -1,6 +1,7 @@
 package app.softfog.tbdm.ui.remote
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -49,13 +50,21 @@ val LocalRemote = staticCompositionLocalOf<RemoteClient?> { null }
  * whose data is shown. Tap for Speed limit, the host's update (D-116), Reconnect and Disconnect.
  */
 @Composable
-fun SessionStrip(client: RemoteClient, onSpeed: () -> Unit, onDisconnect: () -> Unit, onSay: (String) -> Unit = {}) {
+fun SessionStrip(
+    client: RemoteClient,
+    onSpeed: () -> Unit,
+    onDisconnect: () -> Unit,
+    onSay: (String) -> Unit = {},
+    onReview: () -> Unit = {},
+    onSendAll: () -> Unit = {},
+) {
     val peer by client.peer.collectAsStateWithLifecycle()
     val state by client.state.collectAsStateWithLifecycle()
     val info by client.info.collectAsStateWithLifecycle()
     val receivedAt by client.receivedAt.collectAsStateWithLifecycle()
     val proto by client.hostProto.collectAsStateWithLifecycle()
     val role by client.role.collectAsStateWithLifecycle()
+    val staged by client.outbox.collectAsStateWithLifecycle()
     val name = peer.display
     // The host's battery (D-103), so a run that drains it too fast shows at a glance.
     val power = info?.battery?.let { " · battery $it%" + if (info?.charging == true) ", charging" else "" } ?: ""
@@ -105,6 +114,25 @@ fun SessionStrip(client: RemoteClient, onSpeed: () -> Unit, onDisconnect: () -> 
                 if (connected && role == app.softfog.tbdm.remote.Role.Guest) Text("Guest on $name: you see the queue's progress; others' file names are hidden", style = MaterialTheme.typography.labelSmall)
                 if (connected && role == app.softfog.tbdm.remote.Role.Viewer) Text("View only: $name lets this device look, not change", style = MaterialTheme.typography.labelSmall)
                 if (connected && updateLine != null) Text(updateLine, style = MaterialTheme.typography.labelMedium)
+                // Staged changes (D-124): made while not connected; once it is, the user reviews them before they're sent.
+                if (staged.isNotEmpty()) androidx.compose.foundation.layout.Row(
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp),
+                ) {
+                    androidx.compose.material3.Icon(
+                        androidx.compose.ui.res.painterResource(app.softfog.tbdm.R.drawable.ic_cloud_upload), contentDescription = null,
+                        modifier = Modifier.size(14.dp),
+                    )
+                    Text(
+                        "${staged.size} change${if (staged.size == 1) "" else "s"} waiting" + if (connected) "" else " · review when $name is back",
+                        style = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (connected) {
+                        androidx.compose.material3.TextButton(onClick = onReview) { Text("Review") }
+                        androidx.compose.material3.TextButton(onClick = onSendAll) { Text("Send all") }
+                    }
+                }
             }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 val owner = role == app.softfog.tbdm.remote.Role.Owner
@@ -117,11 +145,86 @@ fun SessionStrip(client: RemoteClient, onSpeed: () -> Unit, onDisconnect: () -> 
                         else -> DropdownMenuItem(text = { Text("Check $name for updates") }, onClick = { menu = false; send(HostUpdate.CHECK) })
                     }
                 }
+                if (staged.isNotEmpty()) DropdownMenuItem(text = { Text("Waiting changes (${staged.size})…") }, onClick = { menu = false; onReview() })
                 DropdownMenuItem(text = { Text("Reconnect") }, onClick = { menu = false; client.reconnect() })
                 DropdownMenuItem(text = { Text("Disconnect") }, onClick = { menu = false; onDisconnect() })
             }
         }
     }
+}
+
+/**
+ * The reconnect review (D-124, spec 18-sessions.md, Offline): the staged changes, oldest first, each
+ * with a tick and what changed on the host meanwhile ([Drift]). Stale ones start unticked. Send sends
+ * the ticked ones in order; Drop unticked throws the rest away (Undo); Look first opens the host's
+ * Library and keeps everything waiting. While not connected it only lists, and Drop still works.
+ */
+@Composable
+internal fun StagedReview(
+    client: RemoteClient,
+    staged: List<app.softfog.tbdm.remote.Staged>,
+    now: app.softfog.tbdm.remote.HostNow?,
+    connected: Boolean,
+    onLookFirst: () -> Unit,
+    onUndoable: (String, () -> Unit) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val name = client.hostName()
+    val notes = remember(staged, now) { staged.map { st -> now?.let { app.softfog.tbdm.remote.Drift.check(st.req, it, name) } } }
+    // Unticked: the stale ones, and any the user unticks; kept by item so new arrivals start ticked.
+    var unticked by remember(staged.isEmpty()) { mutableStateOf(staged.filterIndexed { i, _ -> notes[i]?.stale == true }.toSet()) }
+    val ticked = staged.filter { it !in unticked }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (connected) "Send ${staged.size} change${if (staged.size == 1) "" else "s"} to $name?" else "Waiting for $name") },
+        text = {
+            Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+                Text(
+                    if (connected) "You made these while $name was away. It may have changed since then." else "Made while $name was away. When it's back, you review them here before they're sent.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                if (staged.isEmpty()) Text("Nothing is waiting.", modifier = Modifier.padding(top = 8.dp))
+                staged.forEachIndexed { i, st ->
+                    androidx.compose.foundation.layout.Row(
+                        verticalAlignment = androidx.compose.ui.Alignment.Top,
+                        modifier = Modifier.fillMaxWidth().clickable { unticked = if (st in unticked) unticked - st else unticked + st }.padding(top = 8.dp),
+                    ) {
+                        androidx.compose.material3.Checkbox(checked = st !in unticked, onCheckedChange = null, modifier = Modifier.padding(end = 8.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(app.softfog.tbdm.remote.Staging.describe(st.req) + " · " + LocalTime.shortDateTimeIso(st.at), style = MaterialTheme.typography.bodyMedium)
+                            notes[i]?.let { n ->
+                                androidx.compose.foundation.layout.Row(
+                                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp),
+                                ) {
+                                    androidx.compose.material3.Icon(
+                                        androidx.compose.ui.res.painterResource(app.softfog.tbdm.R.drawable.ic_warning), contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(14.dp),
+                                    )
+                                    Text(n.text, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.tertiary)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (connected) androidx.compose.material3.TextButton(enabled = ticked.isNotEmpty(), onClick = { client.sendStaged(ticked); onDismiss() }) {
+                Text("Send ${ticked.size}")
+            } else androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Close") }
+        },
+        dismissButton = {
+            androidx.compose.foundation.layout.Row {
+                val dropping = staged.filter { it in unticked }
+                if (dropping.isNotEmpty()) androidx.compose.material3.TextButton(onClick = {
+                    client.dropStaged(dropping)
+                    onUndoable("Dropped ${dropping.size} waiting change${if (dropping.size == 1) "" else "s"}") { client.restoreStaged(dropping) }
+                }) { Text("Drop unticked") }
+                if (connected) androidx.compose.material3.TextButton(onClick = { onDismiss(); onLookFirst() }) { Text("Look first") }
+            }
+        },
+    )
 }
 
 /** The stream groups each screen reads (D-111); core (queue, refresh time) always comes. */
@@ -141,18 +244,25 @@ fun AttachedSession(
     client: RemoteClient,
     dest: app.softfog.tbdm.ui.tree.Dest,
     onDisconnect: () -> Unit,
+    onNavigate: (app.softfog.tbdm.ui.tree.Dest) -> Unit = {},
     screens: @Composable (app.softfog.tbdm.ui.tree.LibraryViewModel, app.softfog.tbdm.data.Profile) -> Unit,
 ) {
     val mirrorId by client.mirrorId.collectAsStateWithLifecycle()
     val info by client.info.collectAsStateWithLifecycle()
     val name = client.hostName()
     var speed by remember { mutableStateOf(false) }
+    // The reconnect review (D-124): asked for from the strip; Send all opens it when something looks stale.
+    var review by remember { mutableStateOf(false) }
+    var sendAll by remember { mutableStateOf(false) }
     // The strip's own messages (the host's update replies) go to the screen's snackbar.
     val said = remember { kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 4) }
     androidx.compose.runtime.LaunchedEffect(client, dest) { client.want(groupsFor(dest)) }
     androidx.compose.runtime.CompositionLocalProvider(LocalRemote provides client) {
         Column(Modifier.fillMaxSize()) {
-            SessionStrip(client, onSpeed = { speed = true }, onDisconnect = onDisconnect, onSay = { if (it.isNotBlank()) said.tryEmit(it) })
+            SessionStrip(
+                client, onSpeed = { speed = true }, onDisconnect = onDisconnect, onSay = { if (it.isNotBlank()) said.tryEmit(it) },
+                onReview = { review = true }, onSendAll = { sendAll = true },
+            )
             Box(Modifier.weight(1f).consumeWindowInsets(WindowInsets.statusBars)) {
                 val id = mirrorId
                 if (id == null) {
@@ -179,11 +289,58 @@ fun AttachedSession(
                     androidx.compose.runtime.LaunchedEffect(client, vm) { client.notices.collect { vm.say(it) } }
                     androidx.compose.runtime.LaunchedEffect(vm) { said.collect { vm.say(it) } }
                     screens(vm, profile)
+                    StagedChanges(client, vm, review, sendAll, onReview = { review = it }, onSendAllDone = { sendAll = false }, onNavigate = onNavigate)
                 }
             }
         }
         if (speed) app.softfog.tbdm.ui.tree.SpeedLimitDialog(onDismiss = { speed = false })
     }
+}
+
+/**
+ * Staged changes on reconnect (D-124): nothing is sent by itself. When the host is back with
+ * changes waiting, a message says so; the strip's Review opens [StagedReview], and Send all sends
+ * at once only when no change looks stale, else it opens the review.
+ */
+@Composable
+private fun StagedChanges(
+    client: RemoteClient,
+    vm: app.softfog.tbdm.ui.tree.LibraryViewModel,
+    review: Boolean,
+    sendAll: Boolean,
+    onReview: (Boolean) -> Unit,
+    onSendAllDone: () -> Unit,
+    onNavigate: (app.softfog.tbdm.ui.tree.Dest) -> Unit,
+) {
+    val staged by client.outbox.collectAsStateWithLifecycle()
+    val state by client.state.collectAsStateWithLifecycle()
+    val info by client.info.collectAsStateWithLifecycle()
+    val queue by vm.queue.collectAsStateWithLifecycle()
+    val watched by vm.saved.watchedKeys.collectAsStateWithLifecycle()
+    val connected = state == ConnState.Connected
+    val now = remember(queue, watched, info?.settings) {
+        app.softfog.tbdm.remote.HostNow(
+            queued = queue.associate { "f${it.torrentId}:${it.fileId}" to it.job },
+            watched = watched,
+            settings = info?.settings.orEmpty(),
+        )
+    }
+    val name = client.hostName()
+    androidx.compose.runtime.LaunchedEffect(connected) {
+        if (connected && staged.isNotEmpty()) vm.say("$name is back. ${staged.size} change${if (staged.size == 1) " is" else "s are"} waiting: review them in the strip before they're sent.")
+    }
+    androidx.compose.runtime.LaunchedEffect(sendAll) {
+        if (!sendAll) return@LaunchedEffect
+        onSendAllDone()
+        if (staged.any { app.softfog.tbdm.remote.Drift.check(it.req, now, name)?.stale == true }) onReview(true)
+        else client.sendStaged(staged)
+    }
+    if (review) StagedReview(
+        client, staged, now, connected,
+        onLookFirst = { onNavigate(app.softfog.tbdm.ui.tree.Dest.Library) },
+        onUndoable = { text, undo -> vm.offerUndo(text, undo) },
+        onDismiss = { onReview(false) },
+    )
 }
 
 /** Picks the host's download speed limit (Settings on an attached session, D-109). */

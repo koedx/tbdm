@@ -523,12 +523,13 @@ private fun StatusPiece(p: RowStatus.Part, dim: Float, onClick: (() -> Unit)?) {
                 contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = dim),
                 modifier = Modifier.padding(end = 4.dp).size(14.dp),
             )
+            RowStatus.Lead.Staged -> Icon(painterResource(R.drawable.ic_cloud_upload), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(end = 4.dp).size(14.dp))
             null -> Unit
         }
         Text(
             p.text + if (onClick != null) " ›" else "",
             style = MaterialTheme.typography.bodySmall, softWrap = false,
-            color = if (p.lead is RowStatus.Lead.Watched) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = dim) else color,
+            color = if (p.lead is RowStatus.Lead.Watched || p.lead == RowStatus.Lead.Staged) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = dim) else color,
         )
     }
 }

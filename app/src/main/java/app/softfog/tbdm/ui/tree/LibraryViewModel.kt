@@ -529,12 +529,16 @@ class LibraryViewModel(
     private val jobs: Flow<Map<String, JobProgress>> =
         queue.map { q -> q.associate { "f${it.torrentId}:${it.fileId}" to JobProgress(it.bytesOnDisk, it.size, it.job, it.position) } }
 
+    /** Files with a change waiting for the session's host (D-124); empty on this device's own session. */
+    private val stagedKeys: Flow<Set<String>> =
+        remote?.outbox?.map { list -> list.flatMapTo(HashSet()) { app.softfog.tbdm.remote.Staging.fileKeys(it.req) } } ?: kotlinx.coroutines.flow.flowOf(emptySet())
+
     /** The tree's lines without the live bytes of the file downloading now. */
     private val baseRows: Flow<List<TreeRow>?> =
-        combine(shown, expanded, _selected, jobs, decor) { s, e, m, j, d ->
+        combine(combine(shown, expanded, _selected) { s, e, m -> Triple(s, e, m) }, jobs, decor, stagedKeys) { (s, e, m), j, d, st ->
             s?.let {
                 val roots = if (d.hiding) TreeBuilder.prune(it.roots) { f -> !hidden(d, f, j[f.key]) } else it.roots
-                TreeBuilder.flatten(roots, if (it.filtering) null else e, m, j, d.saved, d.watched)
+                TreeBuilder.flatten(roots, if (it.filtering) null else e, m, j, d.saved, d.watched, st)
             }
         }.flowOn(Dispatchers.Default)
 
@@ -590,6 +594,11 @@ class LibraryViewModel(
     data class Undoable(val text: String, val undo: () -> Unit)
     private val _undoable = Channel<Undoable>(Channel.BUFFERED)
     val undoable = _undoable.receiveAsFlow()
+
+    /** A message with Undo from outside the view model (the session's staged-changes review, D-124). */
+    fun offerUndo(text: String, undo: () -> Unit) {
+        viewModelScope.launch { _undoable.send(Undoable(text, undo)) }
+    }
 
     /** Adds the selected files that aren't queued yet, in tree order; then clears the selection. */
     fun queueSelection() {
