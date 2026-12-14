@@ -19,14 +19,30 @@ Glyphs are welcome where they make a screen quicker to scan or save space (glanc
 
 | Meaning | Glyph | Where |
 |---|---|---|
-| Saved (offline copy, every file) | `offline_pin`, filled, tertiary | Library, Completed, Saved |
-| Partly saved | `offline_pin`, outlined, small | Library |
-| Saved, not on this device now | small `cloud_off` on the badge | Library, Completed, Saved |
+| Saved on internal storage | phone (`ic_phone`), solid, tertiary | Library line 2, Saved, breadcrumb (D-123) |
+| Saved on an SD card that is in / out | `sd_card`, solid tertiary / hollow muted | Library line 2, Saved, breadcrumb (D-123) |
+| Saved on another device | `devices`, muted | Library line 2, Saved (D-123) |
+| Saved on several kinds of place (visible / all away) | `offline_pin`, solid / outlined | Library line 2 (D-123) |
+| Saved, in rows not yet on the new anatomy | `offline_pin` badge, small `cloud_off` when away | Completed, Saved records (until 0.7.11) |
 | Problem that needs you: a missing file, a failed self-check | `error` (!), error colour | Library, Completed, Saved, Self-check |
 | Self-check passed | `check_circle`, primary | Self-check |
 | Self-check: worth a look | `warning`, tertiary | Self-check |
 | Information only | `info`, muted | Self-check |
-| Watched / partly watched | `visibility` / outlined | Library |
+| A change waiting for a session's host | `cloud_upload`, muted, before "waiting to send" | Library line 2, session strip (D-124) |
+| Watched / partly watched | `visibility` / outlined, before "watched" on line 2 | Library (D-123) |
 | Queued, finished, paused, skipped | none: words | everywhere |
 
-Actions are not states: ⊕/⊖ (add to and remove from the queue), the filter chip's check, sort arrows, + (Add torrent), `unarchive` (Restore from the Archive, D-100; never ⊕, which is Add to queue), `delete` (the Remove from TorBox dialog's icon).
+Partly saved is no longer a glyph: it reads as the tinted ⊕ and line 2's "of N" counts (D-123). Actions are not states: ⊕/⊖ (add to and remove from the queue; ⊕ in the primary colour when partly queued or saved), `filter_list` (the filter menu, D-123), the filter chip's check, sort arrows, + (Add torrent), `unarchive` (Restore from the Archive, D-100; never ⊕, which is Add to queue), `delete` (the Remove from TorBox dialog's icon).
+
+## Filter menu and scrub handle (D-123)
+- Filter options live in a funnel (`filter_list`) menu at the end of a view's filter field or summary row, not in a chip row: checkable items under section titles, **Show** for filters that hide things and **Group** for layout (by category, by folder). The menu stays open while items change. While a Show item hides something, the funnel carries a dot and the view says "N hidden by filters · Show all". Library and Completed use it.
+- Long lists (taller than three screens) get the scrub handle (`05-tree-ui.md`): Library, Completed (bubble: the section) and Saved (no bubble).
+
+## Screen chrome (D-125)
+- **Filter as a search bar**: the view's fzf field takes Material's search bar shape (filled, fully rounded, no outline) under the top bar. Its end holds Clear (while typing) and the funnel menu; the funnel's **View** section ends with **Filter syntax help** (it replaces the ⓘ icon).
+- **Compact top bars**: below 600 dp wide, Sort and Expand all / Collapse all move from the top bar into the funnel menu (**Sort by**, with the active field's direction arrow; **View**). Wider screens keep them as icons. Top bar order is otherwise unchanged.
+- **Contextual selection bar**: while anything is selected, the selection bar replaces the top bar (Files and Gmail's pattern), tinted secondary container, under the status bar. Back clears the selection.
+- **One banner slot**: notices that need the user (TorBox rejected the key, restore from backup, interrupted downloads, in that order) share one slot; only the most urgent shows, with "Next notice (N more)" under it to step through the rest. None is hidden silently. The offline banner and SoftFog's update banner stay apart (they are status, not asks).
+- **Details as a bottom sheet**: the Library's details pane is a standard (non-modal) bottom sheet: rounded top, drag handle, ×. Swiping the handle down, ×, or Back closes it; the list above stays usable.
+- **Tabular figures**: the app's title, body and label styles use tabular figures (`tnum`), so sizes, percentages, speeds and counts don't shift as they change, and columns of numbers line up.
+- **Right edge = action only** also on Completed and Saved rows: relink (`error`) when a file is missing; saved state is on the status line (Completed: the storage glyph before the stats; Saved: the place header's glyph and "here" / "on <place>").

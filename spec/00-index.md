@@ -1,6 +1,6 @@
 # tbdm (TBxDM) — spec index
 
-Spec version: 0.5.8 · Revision date: 2026-12-13
+Spec version: 0.5.14 · Revision date: 2026-12-13
 
 The app tracks `APP_VERSION` (semantic) and `REVISION_DATE` (ISO date) as two separate constants and shows both together in the HUD, with the CI run number (D-078). The line above is the spec's own version, not the app's.
 
@@ -24,7 +24,7 @@ TBxDM is the Android successor to tbx (fish function + Python Textual TUI). It b
 | `12-updates.md` | In-app updater, About and changelog from softfog core: what tbdm configures |
 | `13-diagnostics.md` | The app's own log, verbosity, Diagnostics screen, Start button tools |
 | `15-history.md` | History view: dashboard (period, totals, bytes per day) and the log with Year › Month › Week groups |
-| `16-saved.md` | Saved view: storage endpoints, saved vs visible, relink, Watched, Hide saved / Hide watched chips |
+| `16-saved.md` | Saved view: storage endpoints, saved vs visible, relink, Watched, Hide saved / Hide watched filters |
 | `17-auto-sorting.md` | Auto-sorting into Shows, Movies, Audiobooks and Other: setting, when a torrent's category is decided, rules |
 | `18-sessions.md` | Sessions: hosting, pairing, attaching from another TBxDM, the ☰ drawer (edge swipe, items), the same screens for a host, sync, drift guard |
 | `19-private-jobs.md` | Private jobs: link mode and lent keys, encrypted blobs, unpacking, the bundle key (decided, not built) |

@@ -41,6 +41,6 @@ First match wins. They run on TorBox's file names and sizes, since media metadat
 - `Categorizer` in `data/Category.kt` is pure and covered by `CategorizerTest`.
 
 ## Info pane
-- **Saves to:** shows the full folder, sorting folder included.
-- **Sorted into: Shows · …** names the reason: "detected, decided when its first file starts", "detected, fixed since its first download", "your choice", "kept, downloaded before auto-sorting" or "auto-sorting is off". A tap opens **Sort into** with Shows, Movies, Audiobooks, Other and No sorting folder; the detected one is marked "(detected)".
+- The breadcrumb (D-123, `05-tree-ui.md`) shows the full folder, its sorting folder as its own group.
+- The sorting group's caption names the reason: "detected" (decided when the first file starts), "fixed since first download", "your choice", "kept" (downloaded before auto-sorting) or "auto-sorting off". A tap opens **Sort into** with Shows, Movies, Audiobooks, Other and No sorting folder; the detected one is marked "(detected)".
 - Choosing a destination folder in the info pane picks the folder above the sorting folder; the sorting folder stays.

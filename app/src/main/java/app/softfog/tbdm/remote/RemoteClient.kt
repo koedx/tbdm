@@ -12,6 +12,7 @@ import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -80,9 +81,63 @@ class RemoteClient(initial: Peer, private val store: PeerStore, private val disc
     /** The host's side of this session (D-114): moves, adds, Saved checks it runs for this device. */
     private val _control = MutableStateFlow<ControlState?>(null)
     val control: StateFlow<ControlState?> = _control.asStateFlow()
+    /**
+     * Staged actions (D-124): requests made while not connected that can wait, kept per host
+     * (by fingerprint) and sent in order when the connection is back.
+     */
+    private var outboxFp: String? = null
+    private var outboxNow: Outbox? = null
+    private val _outbox = MutableStateFlow<List<Staged>>(emptyList())
+    val outbox: StateFlow<List<Staged>> = _outbox.asStateFlow()
+    private val outboxWatch = MutableStateFlow<Outbox?>(null)
+
+    /** The outbox of the host as known now; null before its fingerprint is (never paired). */
+    @Synchronized
+    private fun outbox(): Outbox? {
+        val fp = _peer.value.fp.takeIf { it.isNotEmpty() } ?: return null
+        if (fp != outboxFp) {
+            outboxFp = fp
+            outboxNow = Outbox(outboxFile(context, fp))
+            outboxWatch.value = outboxNow
+        }
+        return outboxNow
+    }
+
+    /** Drops staged changes (the user's Undo, or "Drop unticked" in the review). */
+    fun dropStaged(items: List<Staged>) { outbox()?.let { box -> items.forEach(box::remove) } }
+
+    /** Puts dropped changes back (Undo of a drop), oldest first. */
+    fun restoreStaged(items: List<Staged>) { outbox()?.restore(items) }
+
+    /**
+     * Sends the staged changes the user chose in the review (D-124), oldest first. Nothing is
+     * sent on reconnect by itself: the host may have changed meanwhile, so the user looks first.
+     * Each refusal is said, and the rest still go; a lost connection keeps the rest waiting.
+     */
+    fun sendStaged(items: List<Staged>) {
+        val box = outbox() ?: return
+        scope.launch {
+            var sent = 0
+            for (s in items) {
+                if (_state.value != ConnState.Connected) break
+                val r = request({ s.req.copy(id = it) }, stage = false)
+                if (r.id == -1 && !r.ok) break // the connection went again: keep the rest for next time
+                box.remove(s)
+                if (r.ok) sent++
+                else _notices.tryEmit("${_peer.value.display} didn't do \"${Staging.describe(s.req)}\": ${r.message ?: r.ask ?: "refused"}")
+            }
+            if (sent > 0) _notices.tryEmit("Sent $sent waiting change${if (sent == 1) "" else "s"} to ${_peer.value.display}")
+        }
+    }
+
     /** Changes the host made for this device that can be undone. */
     private val _undos = MutableSharedFlow<UndoFrame>(extraBufferCapacity = 8, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     val undos: SharedFlow<UndoFrame> = _undos.asSharedFlow()
+
+    init {
+        scope.launch { outboxWatch.collectLatest { box -> box?.items?.collect { _outbox.value = it } ?: run { _outbox.value = emptyList() } } }
+        outbox()
+    }
 
     fun start() {
         if (loop?.isActive == true) return
@@ -182,6 +237,7 @@ class RemoteClient(initial: Peer, private val store: PeerStore, private val disc
         store.upsert(updated)
         _state.value = ConnState.Connected
         onConnected()
+        outbox()
         AppLog.i("Remote") { "Attached to ${updated.display} at ${p.address}:${p.port}" }
         val pinger = scope.launch { while (true) { delay(20_000); if (!l.trySend(Ping)) break } }
         val db = if (welcome.proto >= SYNC_PROTOCOL) app.softfog.tbdm.data.LibraryDb.open(context, mirrorIdFor(hostFp)) else null
@@ -269,10 +325,21 @@ class RemoteClient(initial: Peer, private val store: PeerStore, private val disc
     private suspend fun versions(db: app.softfog.tbdm.data.LibraryDb): Map<String, String> =
         Sync.streams.mapNotNull { s -> db.dao().metaNow(Sync.versionKey(s.id))?.let { s.id to it } }.toMap()
 
-    /** Sends a request and waits for its reply; a reply with ok=false says why. */
-    suspend fun request(r: (id: Int) -> Req, timeoutMs: Long = 30_000): Reply {
+    /**
+     * Sends a request and waits for its reply; a reply with ok=false says why. While not connected,
+     * a stageable request goes to the outbox when [stage] (D-124).
+     */
+    suspend fun request(r: (id: Int) -> Req, timeoutMs: Long = 30_000, stage: Boolean = true): Reply {
         val l = link
-        if (l == null || _state.value != ConnState.Connected) return Reply(-1, false, "Not connected to ${_peer.value.display}")
+        if (l == null || _state.value != ConnState.Connected) {
+            // Not connected (D-124): an intent the host can check later waits in the outbox; the rest need the host now.
+            val staged = r(0)
+            val box = outbox()
+            return if (stage && box != null && Staging.stageable(staged) && Roles.allows(_role.value, staged)) {
+                box.add(staged, java.time.Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS).toString())
+                Reply(-1, true, "Waiting for ${_peer.value.display}: you review it before it's sent")
+            } else Reply(-1, false, "Needs ${_peer.value.display} connected")
+        }
         val id = nextId.getAndIncrement()
         val req = r(id)
         // The host checks the role too; checking here says why at once (D-120).
@@ -307,6 +374,9 @@ class RemoteClient(initial: Peer, private val store: PeerStore, private val disc
     suspend fun update(text: String) = request({ Req(it, Op.UPDATE, text = text) })
 
     companion object {
+        /** Where a host's staged changes are kept (D-124): app-private, beside its mirror. */
+        fun outboxFile(context: android.content.Context, fp: String) = java.io.File(context.filesDir, "outbox-${fp.take(16).lowercase()}.json")
+
         /** The mirror database's profile id for a host fingerprint (D-111). */
         fun mirrorIdFor(fp: String) = "remote-" + fp.take(16).lowercase()
 

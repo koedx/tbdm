@@ -46,5 +46,7 @@ class Sessions(context: Context, private val store: PeerStore) {
         store.remove(peer.id)
         // Its mirror goes with it (D-111).
         if (peer.fp.isNotEmpty()) app.softfog.tbdm.data.LibraryDb.delete(appContext, RemoteClient.mirrorIdFor(peer.fp))
+        // And its staged changes (D-124).
+        if (peer.fp.isNotEmpty()) RemoteClient.outboxFile(appContext, peer.fp).delete()
     }
 }

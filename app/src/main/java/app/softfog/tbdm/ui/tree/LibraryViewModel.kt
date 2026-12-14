@@ -339,9 +339,9 @@ class LibraryViewModel(
             }
         }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
-    /** The Library's Categories chip (D-091), kept per profile. */
+    /** The Library's Categories chip (D-091), kept per profile; on until the user turns it off (D-121). */
     val libraryCategories: StateFlow<Boolean> =
-        repo.viewPref(LibraryDao.META_LIBRARY_CATEGORIES).map { it == "1" }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+        repo.viewPref(LibraryDao.META_LIBRARY_CATEGORIES).map { it != "0" }.stateIn(viewModelScope, SharingStarted.Eagerly, true)
     fun setLibraryCategories(on: Boolean) { viewModelScope.launch { repo.setViewPref(LibraryDao.META_LIBRARY_CATEGORIES, if (on) "1" else "0") } }
 
     /** The Completed tab's sort, Folders and Categories (D-090), kept per profile. */
@@ -529,12 +529,16 @@ class LibraryViewModel(
     private val jobs: Flow<Map<String, JobProgress>> =
         queue.map { q -> q.associate { "f${it.torrentId}:${it.fileId}" to JobProgress(it.bytesOnDisk, it.size, it.job, it.position) } }
 
+    /** Files with a change waiting for the session's host (D-124); empty on this device's own session. */
+    private val stagedKeys: Flow<Set<String>> =
+        remote?.outbox?.map { list -> list.flatMapTo(HashSet()) { app.softfog.tbdm.remote.Staging.fileKeys(it.req) } } ?: kotlinx.coroutines.flow.flowOf(emptySet())
+
     /** The tree's lines without the live bytes of the file downloading now. */
     private val baseRows: Flow<List<TreeRow>?> =
-        combine(shown, expanded, _selected, jobs, decor) { s, e, m, j, d ->
+        combine(combine(shown, expanded, _selected) { s, e, m -> Triple(s, e, m) }, jobs, decor, stagedKeys) { (s, e, m), j, d, st ->
             s?.let {
                 val roots = if (d.hiding) TreeBuilder.prune(it.roots) { f -> !hidden(d, f, j[f.key]) } else it.roots
-                TreeBuilder.flatten(roots, if (it.filtering) null else e, m, j, d.saved, d.watched)
+                TreeBuilder.flatten(roots, if (it.filtering) null else e, m, j, d.saved, d.watched, st)
             }
         }.flowOn(Dispatchers.Default)
 
@@ -556,6 +560,12 @@ class LibraryViewModel(
             val base = queue.value.firstOrNull { it.torrentId == cur.torrentId && it.fileId == cur.fileId }?.bytesOnDisk ?: return@combine rows
             TreeBuilder.withLive(rows, lk.second, lk.first, base, r.done, cur.size)
         }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** Files the filter menu's Hide items hide now (D-123), for "N hidden by filters · Show all"; 0 when none. */
+    val hiddenCount: StateFlow<Int> =
+        combine(shown, decor, jobs) { s, d, j ->
+            if (s == null || !d.hiding) 0 else s.roots.sumOf { r -> TreeBuilder.filesUnder(r).count { hidden(d, it, j[it.key]) } }
+        }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 
     /** "N matches" while filtering, else null. */
     val matchCount: StateFlow<Int?> =
@@ -584,6 +594,11 @@ class LibraryViewModel(
     data class Undoable(val text: String, val undo: () -> Unit)
     private val _undoable = Channel<Undoable>(Channel.BUFFERED)
     val undoable = _undoable.receiveAsFlow()
+
+    /** A message with Undo from outside the view model (the session's staged-changes review, D-124). */
+    fun offerUndo(text: String, undo: () -> Unit) {
+        viewModelScope.launch { _undoable.send(Undoable(text, undo)) }
+    }
 
     /** Adds the selected files that aren't queued yet, in tree order; then clears the selection. */
     fun queueSelection() {
@@ -759,48 +774,81 @@ class LibraryViewModel(
 
     // ---- Quick add (D-055)
 
-    /** A folder or torrent add that waits for confirmation: never one tap for many files. */
-    data class QueueAsk(val label: String, val add: List<Node.File>, val alreadyQueued: Int, val size: Long)
+    /**
+     * An add that waits for confirmation (D-123): some files of the item are already queued or
+     * saved. [fresh] are the new files (neither queued nor saved), added by default; [again] are
+     * saved only elsewhere or missing (a card that is out, another device, a copy that's gone) and
+     * download again here only when the user ticks that choice; [savedHere] files are never added.
+     */
+    data class QueueAsk(
+        val label: String,
+        val fresh: List<Node.File>,
+        val again: List<Node.File>,
+        val alreadyQueued: Int,
+        val savedHere: Int,
+        val total: Int,
+    ) {
+        val freshSize: Long get() = fresh.sumOf { it.size }
+        val againSize: Long get() = again.sumOf { it.size }
+
+        /** "10 files: 5 saved here, 2 saved elsewhere or missing, 1 queued, 2 new." */
+        val summary: String get() = "$total files: " + listOfNotNull(
+            savedHere.takeIf { it > 0 }?.let { "$it saved here" },
+            again.size.takeIf { it > 0 }?.let { "$it saved elsewhere or missing" },
+            alreadyQueued.takeIf { it > 0 }?.let { "$it queued" },
+            fresh.size.takeIf { it > 0 }?.let { "$it new" },
+        ).joinToString(", ") + "."
+    }
     private val _queueAsk = MutableStateFlow<QueueAsk?>(null)
     val queueAsk: StateFlow<QueueAsk?> = _queueAsk.asStateFlow()
 
     /**
-     * The ⊕/⊖ on a row. A file is added or removed at once (removal offers Undo). A folder or
-     * torrent always asks first: adding names how many files and how much, removing names
-     * partly downloaded files. Files already queued keep their places.
+     * The ⊕/⊖ on a row (D-055, D-123). ⊖ removes (a folder asks first, naming partly downloaded
+     * files). ⊕ adds at once, with Undo, when nothing of the item is queued or saved; otherwise it
+     * asks, offering only the new files by default: a saved file is never downloaded again without
+     * the user choosing it, and one saved here never at all. Files already queued keep their places.
      */
     fun quickToggle(row: TreeRow) {
         val node = row.node
-        val q = queue.value
-        val byKey = q.associateBy { "f${it.torrentId}:${it.fileId}" }
-        if (node is Node.File) {
-            val job = byKey[node.key]
-            if (job != null) removeJobNow(job)
-            else if (remote != null) sendAdd(listOf(node))
-            else viewModelScope.launch {
-                repo.enqueue(listOf(QueueItemEntity(node.torrentId, node.fileId, 0, node.path, node.size)))
-                if (!run.value.running) reconcileJobs(File(destination.value))
-                AppLog.i("Queue") { "Quick add ${node.path}" }
-            }
-            return
-        }
+        val byKey = queue.value.associateBy { "f${it.torrentId}:${it.fileId}" }
+        val marks = saved.marks.value
+        if (node is Node.File) byKey[node.key]?.let { removeJobNow(it); return }
         val files = TreeBuilder.filesUnder(node)
-        val missing = files.filter { it.key !in byKey }
-        if (missing.isEmpty()) askRemove(files.mapTo(HashSet()) { it.torrentId to it.fileId }, node.name)
-        else _queueAsk.value = QueueAsk(node.name, missing, files.size - missing.size, missing.sumOf { it.size })
+        val notQueued = files.filter { it.key !in byKey }
+        if (notQueued.isEmpty()) { askRemove(files.mapTo(HashSet()) { it.torrentId to it.fileId }, node.name); return }
+        val (fresh, savedSome) = notQueued.partition { marks[it.key] == null }
+        val (here, again) = savedSome.partition { marks[it.key]?.state == app.softfog.tbdm.data.SavedState.Here }
+        val inQueue = files.mapNotNull { byKey[it.key] }
+        val finished = inQueue.count { it.job == JobState.Completed }
+        val ask = QueueAsk(node.name, fresh, again, inQueue.size - finished, here.size + finished, files.size)
+        when {
+            fresh.isEmpty() && again.isEmpty() -> say(
+                if (node is Node.File) "${node.name} is saved here already (${marks[node.key]?.endpoint})"
+                else "Every file of ${node.name} not in the queue is saved here already",
+            )
+            again.isEmpty() && fresh.size == files.size -> addNow(fresh, node.name)
+            else -> _queueAsk.value = ask
+        }
     }
 
-    fun confirmQueueAdd() {
+    /** Adds [files] at once, with Undo. */
+    private fun addNow(files: List<Node.File>, label: String) {
+        if (remote != null) { sendAdd(files); return }
+        viewModelScope.launch {
+            repo.enqueue(files.map { QueueItemEntity(it.torrentId, it.fileId, 0, it.path, it.size) })
+            if (!run.value.running) reconcileJobs(File(destination.value))
+            val keys = files.mapTo(HashSet()) { it.torrentId to it.fileId }
+            AppLog.i("Queue") { "Added ${keys.size} file(s) from $label" }
+            _undoable.send(Undoable("Queued ${if (keys.size == 1) files.first().name else "${keys.size} files from $label"}") { viewModelScope.launch { repo.dequeue(keys) } })
+        }
+    }
+
+    /** The add dialog's choice (D-123): the new files, plus the ones saved elsewhere when [alsoAgain]. */
+    fun confirmQueueAdd(alsoAgain: Boolean = false) {
         val ask = _queueAsk.value ?: return
         _queueAsk.value = null
-        if (remote != null) { sendAdd(ask.add); return }
-        viewModelScope.launch {
-            repo.enqueue(ask.add.map { QueueItemEntity(it.torrentId, it.fileId, 0, it.path, it.size) })
-            if (!run.value.running) reconcileJobs(File(destination.value))
-            val keys = ask.add.mapTo(HashSet()) { it.torrentId to it.fileId }
-            AppLog.i("Queue") { "Added ${keys.size} file(s) from ${ask.label}" }
-            _undoable.send(Undoable("Queued ${keys.size} file(s) from ${ask.label}") { viewModelScope.launch { repo.dequeue(keys) } })
-        }
+        val add = ask.fresh + if (alsoAgain || ask.fresh.isEmpty()) ask.again else emptyList()
+        if (add.isNotEmpty()) addNow(add, ask.label)
     }
 
     fun cancelQueueAdd() { _queueAsk.value = null }
@@ -1232,6 +1280,11 @@ class LibraryViewModel(
     fun tap(node: Node) {
         _focused.value = node
         if (node !is Node.File) expanded.update { if (node.key in it) it - node.key else it + node.key }
+    }
+
+    /** Closes the details sheet (D-125): swipe it down, its ×, or Back. */
+    fun closeDetails() {
+        _focused.value = null
     }
 
     fun expandAllBelow(node: Node) {

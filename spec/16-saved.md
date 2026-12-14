@@ -19,8 +19,8 @@ The Saved view (navigation bar, D-055) answers "where are my offline copies?". A
 ## States
 | State | Meaning | Shown as |
 |---|---|---|
-| Saved, here | On a mounted endpoint, file found with the right size | `offline_pin` badge |
-| Saved, away | Endpoint not mounted (card out) or another device | Badge with a small `cloud_off` mark; "✓ on 32 GB SD card" |
+| Saved, here | On a mounted endpoint, file found with the right size | Library line 2: solid storage glyph, "saved · Internal" (D-123) |
+| Saved, away | Endpoint not mounted (card out) or another device | Library line 2: hollow `sd_card` or `devices`, "saved · 32 GB SD card" (D-123) |
 | Missing | Endpoint mounted, file gone or a different size | `!` (error icon); tap opens Relink |
 
 - A file's best copy counts: here before away before missing. A completed job whose record isn't written yet counts as saved.
@@ -42,20 +42,21 @@ The Saved view (navigation bar, D-055) answers "where are my offline copies?". A
 ## Saved view
 - Top bar: "Saved", subtitle "N files · size · M place(s)"; refresh icon (check again, spinner while checking); ⋮ → Add another device.
 - Header text: "Where your offline copies are. Mark where files live so you know what's available without downloading again."
-- Endpoints as sections: those mounted here first, then cards that are out, then other devices. Each header shows the name, "here / not inserted / another device", files, bytes and missing count; a tap opens Rename / Remove….
+- Endpoints as sections: those mounted here first, then cards that are out, then other devices; within each tier A to Z, or, while filtering, the place with the best match first, as the Library ranks its sections (D-125). An attached place stays above an away one with a better match, since only it opens here (`SavedFilter.orderPlaces`, unit-tested). Each header shows the name, "here / not inserted / another device", files, bytes and missing count; a tap opens Rename / Remove….
 - Under each, torrents (collapsed at first, natural order; the top bar's Expand all / Collapse all toggle opens or closes every one, D-119) with file count, bytes and missing count; expanded, each saved file with size, state and source ("found on disk", "marked by you").
+- A filter field under the top bar (D-121), the Library's fzf syntax and ⓘ help (`06-filter.md`), matches each file's TorBox path. While it is set, only matching files show, their torrents open, torrents within a place follow their best match and files their rank, places without a match are left out, and the field says "N matching files · selecting affects only these". The query is kept while the view is open (not stored).
 - Long press selects (torrent rows select all their files); the command bar offers **Forget** with Undo.
 - The download strip and navigation bar sit at the bottom, as in every view.
 
 ## Watched
 - A mark per file, kept until the user clears it: nothing clears it automatically, including deleting the file or re-adding the torrent. Never asked on completion ("Mark watched?" is never shown, user answer 2026-12-07).
-- Set or cleared from the Library selection bar (⋮ → Mark watched, Clear watched) and the info pane (one chip that toggles); Undo offered.
-- Shown as Material's `visibility` eye after the name; watched rows are dimmed, so unwatched ones stand out. A folder or torrent is watched when all its files are (filled eye, dimmed), and shows an outlined eye when some are.
+- Set or cleared from the Library selection bar (⋮ → Mark watched, Clear watched) and the info pane (one chip that toggles); Undo offered. Both act on the selection (D-121): while files under the info pane's item are selected, its chip marks or clears only those and says "(3 selected)"; with none selected it acts on the whole item.
+- Shown on the status line (D-123): the `visibility` eye with "watched", or for a folder "watched: all" (filled) or "watched: 4 of 10" (outlined). A watched row's title turns `onSurfaceVariant`, so unwatched ones stand out.
 - Table `watched` (schema 5), keyed by torrent key and TorBox path, so it survives a re-add.
 
-## Library chips
-- Under the filter field: **Hide saved** and **Hide watched** (Material filter chips; their state reads in words). Hide saved hides files saved here or away (missing ones stay, to be relinked or downloaded again); Hide watched hides watched files; folders and torrents left empty go too. Together they leave exactly the next things to fetch. Select all and Invert act only on what is shown.
-- Later, with metadata: genre and length filters join the same chip row.
+## Library filters
+- In the filter menu (the funnel at the end of the filter field, D-123), section Show: **Hide saved** and **Hide watched**. While either hides something, the funnel has a dot and the field says "N hidden by filters · Show all"; Show all turns both off. Hide saved hides files saved here or away (missing ones stay, to be relinked or downloaded again); Hide watched hides watched files; folders and torrents left empty go too. Together they leave exactly the next things to fetch. Select all and Invert act only on what is shown.
+- Later, with metadata: genre and length filters join the same menu.
 
 ## Backup
 - The queue backup file (`08-downloads.md`, version 3) also holds endpoints, saved records and Watched marks. When the database has none of those, a backup holding them is offered by the restore banner; restoring merges (records already present stay).

@@ -356,19 +356,30 @@ private fun CompletedTab(
         fold.allFolders.value = all.filterIsInstance<CompletedLine.Folder>().mapTo(HashSet()) { it.key }
         fold.allSections.value = all.filterIsInstance<CompletedLine.Header>().mapTo(HashSet()) { it.info.category }
     }
-    LazyColumn(modifier) {
+    // The scrub handle (D-125), as in the Library: its bubble names the section under the thumb.
+    val listState = rememberLazyListState()
+    val scrub = remember(lines) {
+        var current: String? = null
+        listOf<String?>(null) + lines.map { l -> if (l is CompletedLine.Header) current = l.info.category.label; current }
+    }
+    Box(modifier) {
+    LazyColumn(Modifier.fillMaxSize(), state = listState) {
         item(key = "summary") {
-            // Filter chips (D-090): their state reads in words.
-            Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                app.softfog.tbdm.ui.common.ToggleChip("Folders", view.folders) { vm.setCompletedView(view.copy(folders = it)) }
-                app.softfog.tbdm.ui.common.ToggleChip("Categories", view.categories) { vm.setCompletedView(view.copy(categories = it)) }
-            }
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     "${completed.size} file(s) · ${formatBytes(completed.sumOf { it.size })}",
                     style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f),
                 )
                 TextButton(onClick = { vm.clearCompleted() }) { Text("Clear completed") }
+                // The filter menu (D-123), as in the Library: Folders and Categories group the list.
+                app.softfog.tbdm.ui.common.FilterMenuButton(
+                    listOf(
+                        app.softfog.tbdm.ui.common.MenuSection("Group", listOf(
+                            app.softfog.tbdm.ui.common.MenuToggle("By folder", view.folders, filter = false) { vm.setCompletedView(view.copy(folders = it)) },
+                            app.softfog.tbdm.ui.common.MenuToggle("By category", view.categories, filter = false) { vm.setCompletedView(view.copy(categories = it)) },
+                        )),
+                    ),
+                )
             }
             HorizontalDivider()
         }
@@ -398,6 +409,8 @@ private fun CompletedTab(
                 }
             }
         }
+    }
+    app.softfog.tbdm.ui.common.ScrubHandle(listState, labelFor = { scrub.getOrNull(it) }, modifier = Modifier.align(Alignment.TopEnd))
     }
 }
 
@@ -447,7 +460,13 @@ private fun CompletedJobLine(
                 style = MaterialTheme.typography.bodySmall,
                 color = if (gone) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Text(completedStats(item, entry), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+            // Saved (D-125): the Library's storage glyph inline, solid when here, hollow when away.
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (saved == app.softfog.tbdm.data.SavedState.Here || saved == app.softfog.tbdm.data.SavedState.Away) {
+                    app.softfog.tbdm.ui.common.StorageGlyph(0, away = saved == app.softfog.tbdm.data.SavedState.Away, size = 14.dp)
+                }
+                Text(completedStats(item, entry), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+            }
             away?.let { AwayBadge(it) }
             entry?.let {
                 Text(
@@ -458,18 +477,9 @@ private fun CompletedJobLine(
             // The file isn't where it was saved: never downloaded again on its own (D-064).
             item.reason?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
         }
-        // The same glyphs as the Library for the same states (D-088): ! missing, offline_pin saved.
-        when {
-            onRelink != null -> IconButton(onClick = onRelink) {
-                Icon(painterResource(R.drawable.ic_error), contentDescription = "Missing: relink, mark where it is, or download again", tint = MaterialTheme.colorScheme.error)
-            }
-            saved == app.softfog.tbdm.data.SavedState.Here || saved == app.softfog.tbdm.data.SavedState.Away -> Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                Icon(painterResource(R.drawable.ic_offline_pin), contentDescription = if (saved == app.softfog.tbdm.data.SavedState.Away) "Saved, not on this device now" else "Saved", tint = MaterialTheme.colorScheme.tertiary)
-                if (saved == app.softfog.tbdm.data.SavedState.Away) Icon(
-                    painterResource(R.drawable.ic_cloud_off), contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(12.dp).align(Alignment.BottomEnd),
-                )
-            }
+        // The right edge holds an action only (D-125): relink when missing; saved is on the stats line.
+        if (onRelink != null) IconButton(onClick = onRelink) {
+            Icon(painterResource(R.drawable.ic_error), contentDescription = "Missing: relink, mark where it is, or download again", tint = MaterialTheme.colorScheme.error)
         }
     }
     HorizontalDivider()

@@ -1,7 +1,9 @@
 package app.softfog.tbdm.ui.tree
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -94,21 +96,50 @@ fun GroupReorderDialog(vm: LibraryViewModel, row: TreeRow, onDismiss: () -> Unit
     )
 }
 
-/** Confirms adding a folder's or torrent's files (D-055): one tap never queues many files. */
+/**
+ * Confirms an add when some of the item's files are queued or saved (D-055, D-123). The default
+ * adds only the new files; files saved elsewhere or missing download again here only when chosen,
+ * and files saved here are never added.
+ */
 @Composable
 fun QueueAddDialog(vm: LibraryViewModel) {
     val ask by vm.queueAsk.collectAsStateWithLifecycle()
     val a = ask ?: return
+    var alsoAgain by remember(a) { mutableStateOf(false) }
+    val onlyAgain = a.fresh.isEmpty()
+    val count = if (onlyAgain || alsoAgain) a.fresh.size + a.again.size else a.fresh.size
     AlertDialog(
         onDismissRequest = vm::cancelQueueAdd,
-        title = { Text("Add ${a.add.size} file(s) to the queue?") },
+        title = { Text(if (onlyAgain) "Download ${a.label} again here?" else "Add ${a.label}?") },
         text = {
-            Text(
-                "${a.label}: ${a.add.size} file(s), ${formatBytes(a.size)}." +
-                    if (a.alreadyQueued > 0) " ${a.alreadyQueued} other(s) are already queued and keep their places." else "",
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(a.summary)
+                when {
+                    onlyAgain -> Text("The ${files(a.again.size)} saved elsewhere or missing download again here, ${formatBytes(a.againSize)}. Their records elsewhere are kept; the new copies are recorded here.")
+                    a.again.isEmpty() -> Text("Adds the ${files(a.fresh.size)} new, ${formatBytes(a.freshSize)}. Queued files keep their places.")
+                    else -> {
+                        ChoiceRow(!alsoAgain, "Only the ${files(a.fresh.size)} new", formatBytes(a.freshSize)) { alsoAgain = false }
+                        ChoiceRow(alsoAgain, "Also download the ${a.again.size} saved elsewhere or missing again here", "+" + formatBytes(a.againSize)) { alsoAgain = true }
+                    }
+                }
+                if (a.savedHere > 0) Text("Files saved here stay as they are.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         },
-        confirmButton = { TextButton(onClick = vm::confirmQueueAdd) { Text("Add") } },
+        confirmButton = { TextButton(onClick = { vm.confirmQueueAdd(alsoAgain) }) { Text(if (onlyAgain) "Download again" else "Add $count") } },
         dismissButton = { TextButton(onClick = vm::cancelQueueAdd) { Text("Cancel") } },
     )
+}
+
+private fun files(n: Int) = if (n == 1) "1 file" else "$n files"
+
+@Composable
+private fun ChoiceRow(selected: Boolean, label: String, size: String, onClick: () -> Unit) {
+    androidx.compose.foundation.layout.Row(
+        androidx.compose.ui.Modifier.fillMaxWidth().clickable(onClick = onClick),
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+    ) {
+        androidx.compose.material3.RadioButton(selected = selected, onClick = onClick)
+        Text(label, modifier = androidx.compose.ui.Modifier.weight(1f))
+        Text(size, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
 }

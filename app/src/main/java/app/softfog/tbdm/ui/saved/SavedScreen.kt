@@ -96,11 +96,16 @@ fun SavedScreen(vm: LibraryViewModel, destination: String, onNavigate: (Dest) ->
     var removing by remember { mutableStateOf<EndpointEntity?>(null) }
     if (selected.isNotEmpty()) BackHandler { selected.clear() }
 
-    // Places this device can see first, then cards that are out, then other devices.
-    val places = remember(endpoints, mounted) {
-        endpoints.sortedWith(compareBy<EndpointEntity> { if (it.volumeId == null) 2 else if (it.volumeId in mounted) 0 else 1 }.thenBy { it.name.lowercase() })
-    }
-    val byPlace = remember(records) { records.groupBy { it.endpointId } }
+    // The filter (D-121): the Library's fzf syntax over each file's TorBox path. While it is set,
+    // only matching files show, their torrents open, and torrents follow their best match.
+    var query by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    var help by remember { mutableStateOf(false) }
+    val ranks = remember(records, query) { SavedFilter.ranks(records, query) }
+    val shownRecords = remember(records, ranks) { if (ranks == null) records else records.filter { SavedPaths.recordKey(it) in ranks } }
+    val byPlace = remember(shownRecords) { shownRecords.groupBy { it.endpointId } }
+    // Places attached now first, then cards that are out, then other devices; within each, the
+    // best match first while filtering, else A to Z (D-125).
+    val places = remember(endpoints, mounted, byPlace, ranks) { SavedFilter.orderPlaces(endpoints, mounted.keys, byPlace, ranks) }
 
     Scaffold(
         topBar = {
@@ -119,9 +124,9 @@ fun SavedScreen(vm: LibraryViewModel, destination: String, onNavigate: (Dest) ->
                 actions = {
                     // Expand all / Collapse all (D-119): every torrent under every place.
                     if (records.isNotEmpty()) app.softfog.tbdm.ui.common.ExpandAllAction(
-                        open.values.any { it },
+                        shownRecords.any { open["t:${it.endpointId}:${it.torrentKey}"] ?: (ranks != null) },
                         onExpandAll = { records.forEach { open["t:${it.endpointId}:${it.torrentKey}"] = true } },
-                        onCollapseAll = { open.clear() },
+                        onCollapseAll = { records.forEach { open["t:${it.endpointId}:${it.torrentKey}"] = false } },
                     )
                     if (checking) {
                         Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp) }
@@ -137,6 +142,25 @@ fun SavedScreen(vm: LibraryViewModel, destination: String, onNavigate: (Dest) ->
                     }
                 },
             )
+            androidx.compose.material3.OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                placeholder = { Text("Filter (fzf syntax)") },
+                singleLine = true,
+                leadingIcon = { Icon(painterResource(R.drawable.ic_search), contentDescription = null) },
+                supportingText = ranks?.let { r -> { Text("${r.size} matching files · selecting affects only these") } },
+                trailingIcon = {
+                    Row {
+                        if (query.isNotEmpty()) IconAction(R.drawable.ic_close, "Clear filter", onClick = { query = "" })
+                        IconAction(R.drawable.ic_info, "Filter syntax help", onClick = { help = true })
+                    }
+                },
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                    autoCorrectEnabled = false, imeAction = androidx.compose.ui.text.input.ImeAction.Search,
+                ),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+            )
+            if (help) app.softfog.tbdm.ui.tree.FilterHelpSheet(onTry = { query = it; help = false }, onDismiss = { help = false })
             app.softfog.tbdm.ui.common.OfflineBanner()
             }
         },
@@ -156,7 +180,10 @@ fun SavedScreen(vm: LibraryViewModel, destination: String, onNavigate: (Dest) ->
         },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
-        LazyColumn(Modifier.fillMaxSize().padding(padding)) {
+        // The scrub handle (D-125), as in the Library, for long lists of places and torrents.
+        val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+        Box(Modifier.fillMaxSize().padding(padding)) {
+        LazyColumn(Modifier.fillMaxSize(), state = listState) {
             item(key = "intro") {
                 Text(
                     "Where your offline copies are. Mark where files live so you know what's available without downloading again.",
@@ -173,19 +200,25 @@ fun SavedScreen(vm: LibraryViewModel, destination: String, onNavigate: (Dest) ->
                     modifier = Modifier.padding(16.dp),
                 )
             }
+            if (ranks != null && shownRecords.isEmpty() && records.isNotEmpty()) item(key = "nomatch") {
+                Text("No saved file matches the filter.", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(16.dp))
+            }
             places.forEach { e ->
                 val recs = byPlace[e.id].orEmpty()
+                // While filtering, a place without a match is left out.
+                if (ranks != null && recs.isEmpty()) return@forEach
                 val missing = recs.count { states[SavedPaths.recordKey(it)] == SavedState.Missing }
                 item(key = "p:${e.id}") {
                     PlaceHeader(e, placeKind(e, mounted.keys), recs.size, recs.sumOf { it.size }, missing, onClick = { placeMenu = e })
                 }
                 // Torrents of this place, by name, each collapsible (closed at first).
-                val torrents = recs.groupBy { it.torrentKey }.values
+                val grouped = recs.groupBy { it.torrentKey }.values
                     .map { list -> list.first().path.substringBefore('/') to list }
-                    .sortedWith(compareBy(NaturalOrder) { it.first })
+                val torrents = if (ranks == null) grouped.sortedWith(compareBy(NaturalOrder) { it.first })
+                else grouped.sortedBy { SavedFilter.best(it.second, ranks) }
                 torrents.forEach { (name, files) ->
                     val tKey = "t:${e.id}:${files.first().torrentKey}"
-                    val isOpen = open[tKey] == true
+                    val isOpen = open[tKey] ?: (ranks != null)
                     val tMissing = files.count { states[SavedPaths.recordKey(it)] == SavedState.Missing }
                     item(key = tKey) {
                         TorrentLine(name, files.size, files.sumOf { it.size }, tMissing, isOpen, allSelected = files.all { SavedPaths.recordKey(it) in selected },
@@ -195,7 +228,9 @@ fun SavedScreen(vm: LibraryViewModel, destination: String, onNavigate: (Dest) ->
                             onLongPress = { toggleAll(selected, files) },
                         )
                     }
-                    if (isOpen) items(files.sortedWith(compareBy(NaturalOrder) { it.path }), key = { "r:${SavedPaths.recordKey(it)}" }) { r ->
+                    val ordered = if (ranks == null) files.sortedWith(compareBy(NaturalOrder) { it.path })
+                    else files.sortedBy { ranks[SavedPaths.recordKey(it)] }
+                    if (isOpen) items(ordered, key = { "r:${SavedPaths.recordKey(it)}" }) { r ->
                         val k = SavedPaths.recordKey(r)
                         RecordLine(r, states[k], e.name, k in selected,
                             onTap = { if (selected.isNotEmpty()) toggle(selected, r) else if (states[k] == SavedState.Missing) ctl.openRelink(r) },
@@ -206,6 +241,8 @@ fun SavedScreen(vm: LibraryViewModel, destination: String, onNavigate: (Dest) ->
                 }
                 item(key = "d:${e.id}") { HorizontalDivider() }
             }
+        }
+        app.softfog.tbdm.ui.common.ScrubHandle(listState, labelFor = { null }, modifier = Modifier.align(Alignment.TopEnd))
         }
     }
 
@@ -271,10 +308,8 @@ private fun PlaceHeader(e: EndpointEntity, kind: String, files: Int, bytes: Long
             .clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(
-            painterResource(if (kind == "here") R.drawable.ic_offline_pin else R.drawable.ic_cloud_off),
-            contentDescription = null, tint = MaterialTheme.colorScheme.tertiary,
-        )
+        // The place's storage glyph (D-123): solid while visible here, hollow when it's away.
+        app.softfog.tbdm.ui.common.StorageGlyph(app.softfog.tbdm.data.StorageKind.of(e).bit, away = kind != "here", size = 24.dp)
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
             Text(e.name, style = MaterialTheme.typography.titleSmall)
             Text(
@@ -340,17 +375,10 @@ private fun RecordLine(r: SavedFileEntity, state: SavedState?, place: String, se
                 color = if (state == SavedState.Missing) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        when (state) {
-            SavedState.Missing -> IconButton(onClick = onRelink) {
-                Icon(painterResource(R.drawable.ic_error), contentDescription = "Missing: relink or forget", tint = MaterialTheme.colorScheme.error)
-            }
-            else -> Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                Icon(painterResource(R.drawable.ic_offline_pin), contentDescription = if (state == SavedState.Away) "Saved, away" else "Saved, here", tint = MaterialTheme.colorScheme.tertiary)
-                if (state == SavedState.Away) Icon(
-                    painterResource(R.drawable.ic_cloud_off), contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(12.dp).align(Alignment.BottomEnd),
-                )
-            }
+        // The right edge holds an action only (D-125): relink when missing. Here or away is on the
+        // status line and in the place's header glyph.
+        if (state == SavedState.Missing) IconButton(onClick = onRelink) {
+            Icon(painterResource(R.drawable.ic_error), contentDescription = "Missing: relink or forget", tint = MaterialTheme.colorScheme.error)
         }
     }
 }

@@ -1,11 +1,11 @@
 # Private jobs and jobs from a device's own account
 
-Decided 2026-12-10 (D-082, D-083); built in 0.7.8 (D-122) with the light encryption the user chose on 2026-12-13. A device paired to a host (`18-sessions.md`) as a Guest or Owner can queue files from its **own** TorBox account onto the host's storage. As a **private job**, nobody on the host sees what they are. Example: two people each save shows from their own accounts to the SD card in a shared phone, and later move them off.
+Decided 2026-12-10 (D-082, D-083); built in 0.7.14 (D-122) with the light encryption the user chose on 2026-12-13. A device paired to a host (`18-sessions.md`) as a Guest or Owner can queue files from its **own** TorBox account onto the host's storage. As a **private job**, nobody on the host sees what they are. Example: two people each save shows from their own accounts to the SD card in a shared phone, and later move them off.
 
 ## Adding (D-122)
 - In this device's own Library, select files, then ⋮ → **Queue on another device…**: pick a paired host and **Private** (on by default), then **Queue**. The dialog shows each step ("Getting download links 3/12", "Connecting to Phone", "Sending 12 file(s) to Phone") and the host's answer.
 - This device asks TorBox for each file's link itself and sends only the links (`guestAdd`, protocol 5). The API key never leaves it. If one link fails, nothing is sent.
-- It connects to the host for the send: through the open session if that host is open, else a short connection that closes afterwards. A host that isn't paired yet, a Viewer role, or a host before 0.7.8 is refused with the reason.
+- It connects to the host for the send: through the open session if that host is open, else a short connection that closes afterwards. A host that isn't paired yet, a Viewer role, or a host before 0.7.14 is refused with the reason.
 - This device remembers what it sent, in `files/remote/sent-jobs.json` (app-private, never backed up): host, torrent and file ids, the name as shown here, size, private, and the account that resolves its links. Entries go when the host's queue no longer has them.
 - The host refuses jobs whose ids it already queues for someone else, and links that aren't `https://`.
 

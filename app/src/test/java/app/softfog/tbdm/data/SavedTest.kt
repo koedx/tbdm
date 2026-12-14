@@ -54,7 +54,7 @@ class SavedTest {
         val b = rec(internal.id, "T/f.mkv")
         val eps = listOf(internal, card).associateBy { it.id }
         val states = mapOf(SavedPaths.recordKey(a) to SavedState.Away, SavedPaths.recordKey(b) to SavedState.Missing)
-        assertEquals(SavedMark(SavedState.Away, "32 GB SD card", a), SavedPaths.best(listOf(b, a), eps, states)["h|T/f.mkv"])
+        assertEquals(SavedMark(SavedState.Away, "32 GB SD card", a, StorageKind.Card), SavedPaths.best(listOf(b, a), eps, states)["h|T/f.mkv"])
         val here = states + (SavedPaths.recordKey(b) to SavedState.Here)
         assertEquals(SavedState.Here, SavedPaths.best(listOf(a, b), eps, here)["h|T/f.mkv"]?.state)
     }
@@ -111,5 +111,15 @@ class SavedTest {
         assertNull(SavedPaths.stale(listOf(stale, good), { SavedState.Missing }, at, 5))
         assertNull(SavedPaths.stale(listOf(stale), { SavedState.Away }, at, 5))
         assertNull(SavedPaths.stale(listOf(stale), { SavedState.Missing }, at, 6))
+    }
+
+    @Test fun `storage kinds by endpoint, single kind of a mask`() {
+        assertEquals(StorageKind.Internal, StorageKind.of(internal))
+        assertEquals(StorageKind.Card, StorageKind.of(card))
+        assertEquals(StorageKind.Device, StorageKind.of(device))
+        assertEquals(StorageKind.Device, StorageKind.of(null))
+        assertEquals(StorageKind.Card, StorageKind.single(StorageKind.Card.bit))
+        assertEquals(null, StorageKind.single(StorageKind.Card.bit or StorageKind.Internal.bit))
+        assertEquals(null, StorageKind.single(0))
     }
 }

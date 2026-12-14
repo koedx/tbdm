@@ -11,13 +11,13 @@ import androidx.compose.ui.res.painterResource
 import app.softfog.tbdm.R
 import androidx.compose.ui.draw.clip
 import app.softfog.tbdm.ui.common.IconAction
-import app.softfog.tbdm.ui.common.ToggleChip
 import app.softfog.tbdm.ui.common.SectionHeaderRow
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -39,7 +40,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -97,6 +97,7 @@ fun LibraryScreen(
     val focused by vm.focused.collectAsStateWithLifecycle()
     val query by vm.query.collectAsStateWithLifecycle()
     val matchCount by vm.matchCount.collectAsStateWithLifecycle()
+    val hiddenCount by vm.hiddenCount.collectAsStateWithLifecycle()
     val queue by vm.queue.collectAsStateWithLifecycle()
     val interrupted by vm.interrupted.collectAsStateWithLifecycle()
     val run by vm.run.collectAsStateWithLifecycle()
@@ -137,7 +138,14 @@ fun LibraryScreen(
     Scaffold(
         topBar = {
             Column {
-                TopAppBar(
+                // Wide screens keep Sort and Expand all as icons; compact ones find them in the filter menu (D-125).
+                val wide = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 600
+                val anyOpen by vm.anyExpanded.collectAsStateWithLifecycle()
+                var help by remember { mutableStateOf(false) }
+                // While anything is selected, the contextual bar takes the top bar's place (D-125), as in Files and Gmail.
+                if (selectedKeys.isNotEmpty()) Surface(color = MaterialTheme.colorScheme.secondaryContainer) {
+                    Column(Modifier.statusBarsPadding()) { SelectionBar(vm, filtering = matchCount != null) }
+                } else TopAppBar(
                     navigationIcon = { app.softfog.tbdm.ui.remote.DrawerButton() },
                     title = { AccountSwitcher(vm, profile, onManageAccounts) },
                     // Standard order (spec 14-ui-conventions.md): battery saver, sort, refresh, then the overflow menu last, at the top right.
@@ -145,7 +153,7 @@ fun LibraryScreen(
                         // Battery saver (D-096): first, so its state is always in view.
                         app.softfog.tbdm.ui.power.SaverAction(vm::say)
                         var sortMenu by remember { mutableStateOf(false) }
-                        Box {
+                        if (wide) Box {
                             IconAction(R.drawable.ic_sort, "Sort", onClick = { sortMenu = true })
                             DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
                                 // Google Drive's pattern (D-055): the active field shows its direction; tapping it again reverses.
@@ -164,8 +172,7 @@ fun LibraryScreen(
                             }
                         }
                         // Expand all / Collapse all (D-119), on the TorBox tab's tree.
-                        if (tab == 0) {
-                            val anyOpen by vm.anyExpanded.collectAsStateWithLifecycle()
+                        if (tab == 0 && wide) {
                             app.softfog.tbdm.ui.common.ExpandAllAction(anyOpen, onExpandAll = vm::expandAll, onCollapseAll = vm::collapseAll)
                         }
                         if (refresh is RefreshState.Running) {
@@ -191,89 +198,126 @@ fun LibraryScreen(
                     androidx.compose.material3.Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text(if (archivedCount > 0) "Archive ($archivedCount)" else "Archive") })
                 }
                 // The filter: search icon, then clear and the syntax help (ⓘ) at the end (spec 06-filter.md).
-                var help by remember { mutableStateOf(false) }
-                OutlinedTextField(
+                // The filter as Material's search bar shape: filled, fully rounded, no outline (D-125).
+                androidx.compose.material3.TextField(
                     value = query,
                     onValueChange = vm::setQuery,
                     placeholder = { Text("Filter (fzf syntax)") },
                     singleLine = true,
                     leadingIcon = { Icon(painterResource(R.drawable.ic_search), contentDescription = null) },
-                    supportingText = if (matchCount != null) {
-                        { Text("${matchCount ?: 0} matching files · selecting affects only these") }
+                    // Matches while filtering, and what the filter menu hides (D-123): never hidden silently.
+                    supportingText = if (matchCount != null || hiddenCount > 0) {
+                        {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    listOfNotNull(
+                                        matchCount?.let { "$it matching files · selecting affects only these" },
+                                        hiddenCount.takeIf { it > 0 }?.let { "$it hidden by filters" },
+                                    ).joinToString(" · "),
+                                    modifier = Modifier.weight(1f, fill = false),
+                                )
+                                if (hiddenCount > 0) Text(
+                                    "  Show all", color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.clickable(onClickLabel = "Turn the Hide filters off") { vm.setHideSaved(false); vm.setHideWatched(false) },
+                                )
+                            }
+                        }
                     } else null,
                     trailingIcon = {
                         Row {
                             if (query.isNotEmpty()) IconAction(R.drawable.ic_close, "Clear filter", onClick = { vm.setQuery("") })
-                            IconAction(R.drawable.ic_info, "Filter syntax help", onClick = { help = true })
+                            // The filter menu (D-123): Hide saved and Hide watched, and grouping by category;
+                            // on compact screens also Sort by and Expand all (D-125); the syntax help last.
+                            app.softfog.tbdm.ui.common.FilterMenuButton(
+                                listOfNotNull(
+                                    if (wide) null else app.softfog.tbdm.ui.common.MenuSection("Sort by", SortField.entries.map { f ->
+                                        app.softfog.tbdm.ui.common.MenuPick(f.label, chosen = sort.field == f, descending = sort.descending, onClick = { vm.tapSort(f) })
+                                    }),
+                                    app.softfog.tbdm.ui.common.MenuSection("Show", listOf(
+                                        app.softfog.tbdm.ui.common.MenuToggle("Hide saved", hideSaved, filter = true, onChange = vm::setHideSaved),
+                                        app.softfog.tbdm.ui.common.MenuToggle("Hide watched", hideWatched, filter = true, onChange = vm::setHideWatched),
+                                    )),
+                                    app.softfog.tbdm.ui.common.MenuSection("Group", listOf(
+                                        app.softfog.tbdm.ui.common.MenuToggle("By category", byCategory, filter = false, onChange = vm::setLibraryCategories),
+                                    )),
+                                    app.softfog.tbdm.ui.common.MenuSection("View", listOfNotNull(
+                                        if (wide || tab != 0) null else if (anyOpen) app.softfog.tbdm.ui.common.MenuAction("Collapse all", vm::collapseAll)
+                                        else app.softfog.tbdm.ui.common.MenuAction("Expand all", vm::expandAll),
+                                        app.softfog.tbdm.ui.common.MenuAction("Filter syntax help") { help = true },
+                                    )),
+                                ),
+                            )
                         }
                     },
                     keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search),
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(28.dp),
+                    colors = androidx.compose.material3.TextFieldDefaults.colors(
+                        focusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
+                        unfocusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
+                        disabledIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
+                    ),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
                 )
-                // Filter chips (D-063): their state reads in words, which an icon toggle wouldn't.
-                Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ToggleChip("Hide saved", hideSaved, vm::setHideSaved)
-                    ToggleChip("Hide watched", hideWatched, vm::setHideWatched)
-                    // Sections Shows, Movies, Audiobooks, Other (D-091).
-                    ToggleChip("Categories", byCategory, vm::setLibraryCategories)
-                }
                 if (help) FilterHelpSheet(onTry = { vm.setQuery(it); help = false }, onDismiss = { help = false })
                 // A newer build exists: softfog's banner, installed from About (softfog D-005).
                 UpdateBanner(onOpen = onOpenAbout, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
-                // Jobs from the queue backup when this profile's queue is empty (D-032).
-                restore?.let { b ->
-                    Surface(color = MaterialTheme.colorScheme.tertiaryContainer, modifier = Modifier.fillMaxWidth()) {
-                        Row(Modifier.padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                "Backup from ${LocalTime.dateTimeIso(b.writtenAt)}: " + listOfNotNull(
-                                    b.jobs.size.takeIf { it > 0 }?.let { "$it job(s)" },
-                                    b.saved.size.takeIf { it > 0 }?.let { "$it saved" },
-                                    b.watched.size.takeIf { it > 0 }?.let { "$it watched" },
-                                ).joinToString(", ") +
-                                    // Found outside the default folder (D-069): restoring makes that folder the default again.
-                                    (restoreDir?.let { " · its download folder $it becomes the default again" } ?: ""),
-                                color = MaterialTheme.colorScheme.onTertiaryContainer,
-                                modifier = Modifier.weight(1f),
-                            )
-                            TextButton(onClick = vm::dismissRestore) { Text("Not now") }
-                            TextButton(onClick = vm::restoreJobs) { Text("Restore") }
+                // One banner slot (D-125): the most urgent first, the rest behind "Next notice".
+                app.softfog.tbdm.ui.common.BannerSlot(buildList {
+                    if (keyRejected) add(app.softfog.tbdm.ui.common.Banner("key") {
+                        Surface(color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth()) {
+                            Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    "TorBox rejected the API key. Downloads and refresh need a working key.",
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                app.softfog.tbdm.ui.settings.LocalOpenSettings.current?.let { open -> TextButton(onClick = open) { Text("Open Settings") } }
+                            }
                         }
-                    }
-                }
-                // Partial files found on disk (spec 08-downloads.md); never resumed without asking.
-                if (interrupted.items.isNotEmpty()) {
-                    Surface(color = MaterialTheme.colorScheme.tertiaryContainer, modifier = Modifier.fillMaxWidth()) {
-                        Row(Modifier.padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                "${interrupted.items.size} interrupted download(s) · ${formatBytes(interrupted.items.sumOf { it.size })}",
-                                color = MaterialTheme.colorScheme.onTertiaryContainer,
-                                modifier = Modifier.weight(1f),
-                            )
-                            TextButton(onClick = vm::queueInterrupted) { Text("Queue them all") }
+                    })
+                    // Jobs from the queue backup when this profile's queue is empty (D-032).
+                    restore?.let { b -> add(app.softfog.tbdm.ui.common.Banner("restore") {
+                        Surface(color = MaterialTheme.colorScheme.tertiaryContainer, modifier = Modifier.fillMaxWidth()) {
+                            Row(Modifier.padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    "Backup from ${LocalTime.dateTimeIso(b.writtenAt)}: " + listOfNotNull(
+                                        b.jobs.size.takeIf { it > 0 }?.let { "$it job(s)" },
+                                        b.saved.size.takeIf { it > 0 }?.let { "$it saved" },
+                                        b.watched.size.takeIf { it > 0 }?.let { "$it watched" },
+                                    ).joinToString(", ") +
+                                        // Found outside the default folder (D-069): restoring makes that folder the default again.
+                                        (restoreDir?.let { " · its download folder $it becomes the default again" } ?: ""),
+                                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                TextButton(onClick = vm::dismissRestore) { Text("Not now") }
+                                TextButton(onClick = vm::restoreJobs) { Text("Restore") }
+                            }
                         }
-                    }
-                }
-                if (keyRejected) {
-                    Surface(color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth()) {
-                        Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                "TorBox rejected the API key. Downloads and refresh need a working key.",
-                                color = MaterialTheme.colorScheme.onErrorContainer,
-                                modifier = Modifier.weight(1f),
-                            )
-                            app.softfog.tbdm.ui.settings.LocalOpenSettings.current?.let { open -> TextButton(onClick = open) { Text("Open Settings") } }
+                    }) }
+                    // Partial files found on disk (spec 08-downloads.md); never resumed without asking.
+                    if (interrupted.items.isNotEmpty()) add(app.softfog.tbdm.ui.common.Banner("interrupted") {
+                        Surface(color = MaterialTheme.colorScheme.tertiaryContainer, modifier = Modifier.fillMaxWidth()) {
+                            Row(Modifier.padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    "${interrupted.items.size} interrupted download(s) · ${formatBytes(interrupted.items.sumOf { it.size })}",
+                                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                TextButton(onClick = vm::queueInterrupted) { Text("Queue them all") }
+                            }
                         }
-                    }
-                }
+                    })
+                })
             }
         },
         bottomBar = {
             Surface(tonalElevation = 3.dp) {
                 Column(Modifier.fillMaxWidth()) {
-                    SelectionBar(vm, filtering = matchCount != null)
+                    // Details as a standard bottom sheet (D-125); the selection bar is at the top.
+                    focused?.let { app.softfog.tbdm.ui.common.DetailsSheet(onClose = vm::closeDetails) { InfoPane(it, vm, destination, rules, watchedKeys) } }
                     MoveStrip(vm)
                     DownloadStrip(vm, onStart = startDownloads, onOpenQueue = onOpenQueue, onOpenLog = onOpenLog)
-                    focused?.let { InfoPane(it, vm, destination, rules, watchedKeys) }
                     HorizontalDivider()
                     val list = torrents.orEmpty()
                     // One footer line: library totals, cache age and the HUD (version, build run, revision date). A refresh
@@ -342,7 +386,11 @@ fun LibraryScreen(
                         style = MaterialTheme.typography.bodyLarge,
                     )
                 }
-                else -> LazyColumn(Modifier.fillMaxSize(), state = listState) {
+                else -> Box(Modifier.fillMaxSize()) {
+                // The lazy list's items, sections included, and what the scrub handle's bubble says for each (D-123).
+                val sections = remember(list, byCategory, matchCount != null, categoriesById) { if (byCategory) Sections.library(list, ranked = matchCount != null) { categoriesById[it] } else null }
+                val scrubLabels = remember(list, sections, closedSections) { scrubLabels(list, sections, closedSections) }
+                LazyColumn(Modifier.fillMaxSize(), state = listState) {
                     val line: @Composable (TreeRow) -> Unit = { row ->
                         TreeLine(
                             row,
@@ -355,11 +403,11 @@ fun LibraryScreen(
                             onRelink = { row.saved?.record?.let(vm.saved::openRelink) },
                         )
                     }
-                    if (!byCategory) {
+                    if (sections == null) {
                         items(list, key = { it.node.key }) { row -> line(row) }
                     } else {
                         // Category sections (D-091): a pinned header with counts; tapping it closes the section.
-                        Sections.library(list) { categoriesById[it] }.forEach { (info, sectionRows) ->
+                        sections.orEmpty().forEach { (info, sectionRows) ->
                             val closed = info.category in closedSections
                             stickyHeader(key = "h" + info.category.name) {
                                 SectionHeaderRow(info, closed) { closedSections = if (closed) closedSections - info.category else closedSections + info.category }
@@ -367,6 +415,8 @@ fun LibraryScreen(
                             if (!closed) items(sectionRows, key = { it.node.key }) { row -> line(row) }
                         }
                     }
+                }
+                app.softfog.tbdm.ui.common.ScrubHandle(listState, labelFor = { scrubLabels.getOrNull(it) }, modifier = Modifier.align(Alignment.TopEnd))
                 }
             }
         }
@@ -391,9 +441,27 @@ fun LibraryScreen(
 }
 
 /**
+ * The scrub bubble's text per lazy-list item (D-123): a section header gives its category; a row
+ * gives its section and the first letter of its torrent's name ("Movies · M"), or just the letter.
+ */
+private fun scrubLabels(rows: List<TreeRow>, sections: List<Pair<SectionInfo, List<TreeRow>>>?, closed: Set<app.softfog.tbdm.data.Category>): List<String> {
+    fun letters(list: List<TreeRow>, prefix: String): List<String> {
+        var letter = ""
+        return list.map { r ->
+            if (r.depth == 0) letter = r.node.name.firstOrNull { it.isLetterOrDigit() }?.uppercaseChar()?.toString() ?: ""
+            prefix + letter
+        }
+    }
+    if (sections == null) return letters(rows, "")
+    return sections.flatMap { (info, list) ->
+        listOf(info.category.label) + if (info.category in closed) emptyList() else letters(list, "${info.category.label} · ")
+    }
+}
+
+/**
  * One tree line (D-055). Left: the queue position chip (#3) when something here is queued; tap it
- * to reorder. Middle: name, the TorBox stats line, and a queued │ saved line when either applies.
- * Right: ⊕/⊖ quick add, or the offline badge when everything here is saved. The whole line is
+ * to reorder. Middle: name, line 1 (TorBox's facts) and line 2 (the status line, D-123).
+ * Right: only the ⊕/⊖ action. The whole line is
  * the touch target (at least 48 dp). Selected rows are tinted; partly downloaded rows show a
  * fill behind the text, which goes once the file is complete.
  */
@@ -437,74 +505,79 @@ private fun TreeLine(row: TreeRow, focused: Boolean, onTap: () -> Unit, onLongPr
                 }
             }
         }
-        // Watched rows are dimmed, so unwatched ones stand out (D-063).
-        val dim = if (row.allWatched) 0.6f else 1f
+        // Watched rows are quieter, so unwatched ones stand out (D-063): only the title changes, to
+        // onSurfaceVariant, so lines 1 and 2 keep their contrast (D-123; 60% alpha fell below WCAG AA).
+        val dim = 1f
         Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     node.name,
                     style = if (node is Node.Torrent) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = dim),
+                    color = if (row.allWatched) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f, fill = false),
-                )
-                // The eye after the name: watched (filled), partly watched (outlined).
-                if (row.watchedFiles > 0) Icon(
-                    painterResource(if (row.allWatched) R.drawable.ic_visibility else R.drawable.ic_visibility_outline),
-                    contentDescription = if (row.allWatched) "Watched" else "Partly watched (${row.watchedFiles} of ${node.fileCount})",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = dim),
-                    modifier = Modifier.padding(start = 6.dp).size(16.dp),
                 )
             }
             Text(statsLine(node), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = dim))
-            // What TBxDM is doing with it, in words (D-087). Each piece wraps whole, never cut.
-            val parts = stateParts(row)
+            // Line 2, the status line (D-087, D-123): what TBxDM did with it, in words, one glyph each.
+            // Each piece wraps whole, never cut; a missing copy's words open Relink.
+            val parts = RowStatus.parts(row)
             if (parts.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                parts.forEach { p ->
-                    Text(
-                        p.text, style = MaterialTheme.typography.bodySmall, softWrap = false,
-                        color = if (p.problem) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-                    )
-                }
+                parts.forEach { p -> StatusPiece(p, dim, if (p.relink) onRelink else null) }
             }
         }
-        when {
-            // A saved copy is gone from a place the app can see: ! opens Relink (D-063).
-            node is Node.File && row.missingFiles > 0 && row.job?.state.let { it == null || it == JobState.Completed } ->
-                IconButton(onClick = onRelink) {
-                    Icon(painterResource(R.drawable.ic_error), contentDescription = "Missing: relink or forget", tint = MaterialTheme.colorScheme.error)
-                }
-            row.allSaved -> Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                Icon(painterResource(R.drawable.ic_offline_pin), contentDescription = if (row.awayFiles > 0) "Saved, not on this device now" else "Saved", tint = MaterialTheme.colorScheme.tertiary)
-                // Saved, away: the card is out or the copy is on another device.
-                if (row.awayFiles > 0) Icon(
-                    painterResource(R.drawable.ic_cloud_off), contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(12.dp).align(Alignment.BottomEnd),
-                )
-            }
-            else -> QuickAdd(queued = row.queuedFiles + row.savedFiles >= row.node.fileCount && row.queuedFiles > 0, partlySaved = row.savedFiles > 0, onClick = onQuick)
-        }
+        // The right edge holds only the row's action (D-123): ⊕, tinted when partly queued or saved, or ⊖.
+        QuickAdd(RowStatus.action(row), onClick = onQuick)
     }
 }
 
-/** ⊕ turns into ⊖ with a quarter turn and a crossfade (D-055). */
+/** One piece of the status line with its leading glyph (spec 14-ui-conventions.md, Glyphs). */
 @Composable
-private fun QuickAdd(queued: Boolean, partlySaved: Boolean, onClick: () -> Unit) {
-    val turn by androidx.compose.animation.core.animateFloatAsState(if (queued) 90f else 0f, label = "quickAddTurn")
-    Box(contentAlignment = Alignment.Center) {
-        IconButton(onClick = onClick) {
-            androidx.compose.animation.Crossfade(queued, label = "quickAdd") { q ->
-                Icon(
-                    painterResource(if (q) R.drawable.ic_remove_circle else R.drawable.ic_add_circle),
-                    contentDescription = if (q) "Remove from queue" else "Add to queue",
-                    tint = if (q) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.graphicsLayer { rotationZ = turn },
-                )
-            }
+private fun StatusPiece(p: RowStatus.Part, dim: Float, onClick: (() -> Unit)?) {
+    val color = if (p.problem) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary.copy(alpha = dim)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = if (onClick != null) Modifier.clip(MaterialTheme.shapes.small).clickable(onClickLabel = "Relink", onClick = onClick) else Modifier,
+    ) {
+        when (val lead = p.lead) {
+            is RowStatus.Lead.Storage -> app.softfog.tbdm.ui.common.StorageGlyph(lead.kinds, lead.away, Modifier.padding(end = 4.dp), size = 14.dp)
+            RowStatus.Lead.Missing -> Icon(painterResource(R.drawable.ic_error), contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.padding(end = 4.dp).size(14.dp))
+            is RowStatus.Lead.Watched -> Icon(
+                painterResource(if (lead.all) R.drawable.ic_visibility else R.drawable.ic_visibility_outline),
+                contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = dim),
+                modifier = Modifier.padding(end = 4.dp).size(14.dp),
+            )
+            RowStatus.Lead.Staged -> Icon(painterResource(R.drawable.ic_cloud_upload), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(end = 4.dp).size(14.dp))
+            null -> Unit
         }
-        if (partlySaved) Icon(
-            painterResource(R.drawable.ic_offline_pin_outline), contentDescription = "Partly saved",
-            tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(12.dp).align(Alignment.BottomEnd),
+        Text(
+            p.text + if (onClick != null) " ›" else "",
+            style = MaterialTheme.typography.bodySmall, softWrap = false,
+            color = if (p.lead is RowStatus.Lead.Watched || p.lead == RowStatus.Lead.Staged) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = dim) else color,
         )
+    }
+}
+
+/**
+ * ⊕ turns into ⊖ with a quarter turn and a crossfade (D-055). A partly queued or saved item keeps
+ * ⊕ in the primary colour (D-123), so line 2's "of N" counts and the action read together.
+ */
+@Composable
+private fun QuickAdd(action: RowStatus.Action, onClick: () -> Unit) {
+    val queued = action == RowStatus.Action.Remove
+    val turn by androidx.compose.animation.core.animateFloatAsState(if (queued) 90f else 0f, label = "quickAddTurn")
+    IconButton(onClick = onClick) {
+        androidx.compose.animation.Crossfade(queued, label = "quickAdd") { q ->
+            Icon(
+                painterResource(if (q) R.drawable.ic_remove_circle else R.drawable.ic_add_circle),
+                contentDescription = when (action) {
+                    RowStatus.Action.Remove -> "Remove from queue"
+                    RowStatus.Action.AddPartial -> "Add the rest to the queue"
+                    RowStatus.Action.Add -> "Add to queue"
+                },
+                tint = if (action == RowStatus.Action.Add) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
+                modifier = Modifier.graphicsLayer { rotationZ = turn },
+            )
+        }
     }
 }
 
@@ -519,48 +592,6 @@ private fun statsLine(node: Node): String = when (node) {
     is Node.Folder -> "${node.fileCount} files · ${formatBytes(node.size)}"
     is Node.File -> formatBytes(node.size)
 }
-
-/** One piece of a row's state line; [problem] pieces show in the error colour. */
-internal data class StatePart(val text: String, val problem: Boolean = false)
-
-/**
- * What TBxDM is doing with it, in words, never glyphs (D-087): for folders and torrents
- * "queued: 3 files · 1.1 GiB left · 42%", "saved: 5 files · 1.9 GiB (2 away)", "missing: 1 file";
- * for a file "queued · 42%", "paused · 42%", "saved", "saved on 32 GB SD card" or
- * "missing on 32 GB SD card". Empty when none applies.
- */
-internal fun stateParts(row: TreeRow): List<StatePart> {
-    val node = row.node
-    if (node is Node.File) {
-        val j = row.job
-        val s = row.saved
-        if (j == null || j.state == JobState.Completed) return listOfNotNull(
-            when (s?.state) {
-                app.softfog.tbdm.data.SavedState.Away -> StatePart("saved on ${s.endpoint}")
-                app.softfog.tbdm.data.SavedState.Missing -> if (row.savedFiles == 0) StatePart("missing on ${s.endpoint}", problem = true) else null
-                else -> if (row.savedFiles > 0) StatePart("saved") else null
-            },
-        )
-        val pct = if (j.size > 0) (j.bytes * 100 / j.size).toInt() else 0
-        return listOf(
-            when {
-                j.state == JobState.Queued && j.bytes == 0L -> StatePart("queued")
-                j.state == JobState.NeedsAttention -> StatePart("${j.state.label} · $pct%", problem = true)
-                else -> StatePart("${j.state.label} · $pct%")
-            },
-        )
-    }
-    val queued = if (row.queuedFiles > 0) {
-        val left = row.queuedSize - row.queuedSavedBytes
-        val pct = if (left > 0) ((row.queuedDone - row.queuedSavedBytes).coerceAtLeast(0) * 100 / left).toInt() else 0
-        StatePart("queued: ${files(row.queuedFiles)} · ${formatBytes(left)} left · $pct%")
-    } else null
-    val saved = if (row.savedFiles > 0) StatePart("saved: ${files(row.savedFiles)} · ${formatBytes(row.savedBytes)}" + (if (row.awayFiles > 0) " (${row.awayFiles} away)" else "")) else null
-    val missing = if (row.missingFiles > 0) StatePart("missing: ${files(row.missingFiles)}", problem = true) else null
-    return listOfNotNull(queued, saved, missing)
-}
-
-private fun files(n: Int) = if (n == 1) "1 file" else "$n files"
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
@@ -579,23 +610,33 @@ private fun InfoPane(node: Node, vm: LibraryViewModel, defaultDestination: Strin
     val category = stored ?: if (autoSort) info?.second ?: Category.None else Category.None
     var pickingCategory by remember(node.key) { mutableStateOf(false) }
     Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(node.path, style = MaterialTheme.typography.bodySmall)
         val torboxAdded by vm.manage.torboxAddedAt.collectAsStateWithLifecycle()
         Text(infoLine(node, torboxAdded[node.owningTorrentId]), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        // The destination field: tap to choose where this item (and everything below it) is saved.
-        Text(
-            "Saves to: ${resolved.copy(category = category).destination} · ${destinationSource(resolved.from.takeUnless { resolved.followsDefault }, own != null)} ›",
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.fillMaxWidth().clickable { picking = true }.padding(vertical = 8.dp),
+        // Where it goes, as one breadcrumb (D-123): storage and base folder (tap: destination),
+        // sorting folder (tap: Sort into), then TorBox's own names. A long press on any group shows
+        // the full path with Copy; a tap on TorBox's names does too, as there is nothing to change.
+        val endpoints by vm.saved.endpoints.collectAsStateWithLifecycle()
+        val mounted by vm.saved.mounted.collectAsStateWithLifecycle()
+        val crumbs = Breadcrumb.of(
+            base = resolved.base,
+            sortFolder = category.folder,
+            itemPath = node.path,
+            storageName = { id -> endpoints.firstOrNull { it.volumeId == id }?.name },
+            destinationCaption = destinationSource(resolved.from.takeUnless { resolved.followsDefault }, own != null),
+            sortCaption = categoryCaption(info?.first, autoSort),
+            sortable = info != null,
+            primaryRoot = app.softfog.tbdm.storage.SafBackend.primaryRoot.path,
         )
+        val storageAway = app.softfog.tbdm.data.SavedPaths.locate(resolved.base, app.softfog.tbdm.storage.SafBackend.primaryRoot.path)
+            ?.volumeId?.let { it != app.softfog.tbdm.data.SavedPaths.PRIMARY && it !in mounted } ?: false
+        BreadcrumbLine(crumbs, storageAway, onOpen = { kind ->
+            when (kind) {
+                Breadcrumb.Kind.Destination -> picking = true
+                Breadcrumb.Kind.Sorting -> pickingCategory = true
+                Breadcrumb.Kind.TorBox -> Unit
+            }
+        })
         if (picking) DestinationDialog(node, resolved.base, hasOwnRule = own != null, vm = vm, onDismiss = { picking = false })
-        if (info != null) Text(
-            "Sorted into: ${category.folder ?: "no folder"} · ${categorySource(info?.first, autoSort)} ›",
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.fillMaxWidth().clickable { pickingCategory = true }.padding(vertical = 8.dp),
-        )
         if (pickingCategory) CategoryDialog(
             torrentName = node.path.substringBefore('/'),
             current = category,
@@ -605,12 +646,18 @@ private fun InfoPane(node: Node, vm: LibraryViewModel, defaultDestination: Strin
         )
         // Each action is one chip, so a label never wraps away from its action.
         val files = remember(node) { TreeBuilder.filesUnder(node) }
-        val allWatched = files.isNotEmpty() && files.all { it.key in watchedKeys }
+        // Watched acts on the selection (D-121): while files under this item are selected, only
+        // those are marked or cleared, and the chip says how many.
+        val selectedKeys by vm.selected.collectAsStateWithLifecycle()
+        val chosen = remember(files, selectedKeys) { files.filter { it.key in selectedKeys } }
+        val target = chosen.ifEmpty { files }
+        val allWatched = target.isNotEmpty() && target.all { it.key in watchedKeys }
+        val which = if (chosen.isEmpty()) "" else " (${chosen.size} selected)"
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             // Watched (D-063): set or cleared here and from the selection bar; never asked on completion.
             AssistChip(
-                onClick = { if (allWatched) vm.saved.clearWatched(files) else vm.saved.markWatched(files) },
-                label = { Text(if (allWatched) "Clear watched" else "Mark watched") },
+                onClick = { if (allWatched) vm.saved.clearWatched(target) else vm.saved.markWatched(target) },
+                label = { Text((if (allWatched) "Clear watched" else "Mark watched") + which) },
                 leadingIcon = { Icon(painterResource(if (allWatched) R.drawable.ic_visibility_outline else R.drawable.ic_visibility), contentDescription = null, modifier = Modifier.size(18.dp)) },
             )
             if (node !is Node.File) {
@@ -627,12 +674,60 @@ private fun InfoPane(node: Node, vm: LibraryViewModel, defaultDestination: Strin
     }
 }
 
-/** Why a torrent is sorted where it is (D-066), for the info panel. */
-private fun categorySource(stored: TorrentCategoryEntity?, autoSort: Boolean): String = when (stored?.source) {
-    null -> if (autoSort) "detected, decided when its first file starts" else "auto-sorting is off"
+/** The sorting group's caption under the breadcrumb (D-123): [categorySource], shortened. */
+private fun categoryCaption(stored: TorrentCategoryEntity?, autoSort: Boolean): String = when (stored?.source) {
+    null -> if (autoSort) "detected" else "auto-sorting off"
     app.softfog.tbdm.data.LibraryRepository.SOURCE_USER -> "your choice"
-    app.softfog.tbdm.data.LibraryRepository.SOURCE_KEPT -> "kept, downloaded before auto-sorting"
-    else -> "detected, fixed since its first download"
+    app.softfog.tbdm.data.LibraryRepository.SOURCE_KEPT -> "kept"
+    else -> "fixed since first download"
+}
+
+/**
+ * The breadcrumb (D-123): each group a tonal pill of its pieces joined by ›, a caption under it.
+ * Groups wrap as whole units. Tap opens the group's dialog ([onOpen]); a long press, or a tap on
+ * TorBox's names, shows the full path with Copy. Nothing is copied without the Copy tap.
+ */
+@OptIn(ExperimentalFoundationApi::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun BreadcrumbLine(crumbs: Breadcrumb.Crumbs, storageAway: Boolean, onOpen: (Breadcrumb.Kind) -> Unit) {
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    var popup by remember(crumbs.fullPath) { mutableStateOf<Breadcrumb.Kind?>(null) }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        crumbs.groups.forEachIndexed { i, g ->
+            if (i > 0) Text("›", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
+            Box {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    androidx.compose.material3.Surface(
+                        color = if (g.kind == Breadcrumb.Kind.TorBox) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.secondaryContainer,
+                        shape = MaterialTheme.shapes.small,
+                        modifier = Modifier.clip(MaterialTheme.shapes.small).combinedClickable(
+                            onClickLabel = when (g.kind) { Breadcrumb.Kind.Destination -> "Change where it saves"; Breadcrumb.Kind.Sorting -> "Change the sorting folder"; Breadcrumb.Kind.TorBox -> "Show the full path" },
+                            onClick = { if (g.kind == Breadcrumb.Kind.TorBox) popup = g.kind else onOpen(g.kind) },
+                            onLongClick = { popup = g.kind },
+                        ),
+                    ) {
+                        Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            if (g.kind == Breadcrumb.Kind.Destination) app.softfog.tbdm.ui.common.StorageGlyph(crumbs.storage.bit, storageAway, Modifier.padding(end = 4.dp), size = 14.dp)
+                            Text(
+                                if (g.pieces.isEmpty()) "no sorting folder" else g.pieces.joinToString(" › "),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (g.kind == Breadcrumb.Kind.TorBox) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSecondaryContainer,
+                            )
+                        }
+                    }
+                    Text(g.caption, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                DropdownMenu(expanded = popup == g.kind, onDismissRequest = { popup = null }) {
+                    Text(crumbs.fullPath, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).then(Modifier.widthIn(max = 320.dp)))
+                    DropdownMenuItem(
+                        text = { Text("Copy path") },
+                        leadingIcon = { Icon(painterResource(R.drawable.ic_content_paste), contentDescription = null) },
+                        onClick = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(crumbs.fullPath)); popup = null },
+                    )
+                }
+            }
+        }
+    }
 }
 
 /** Choose a torrent's sorting folder (D-066): one tap picks, the detected one is marked. */

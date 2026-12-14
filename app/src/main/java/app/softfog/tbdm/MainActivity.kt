@@ -197,7 +197,7 @@ class MainActivity : ComponentActivity() {
                                 }
                                 when {
                                     showRemoteAccess -> app.softfog.tbdm.ui.remote.RemoteAccessScreen(graph, onBack = { showRemoteAccess = false })
-                                    remote != null -> app.softfog.tbdm.ui.remote.AttachedSession(graph, remote!!, dest, onDisconnect = { graph.sessions.openLocal() }, screens = screens)
+                                    remote != null -> app.softfog.tbdm.ui.remote.AttachedSession(graph, remote!!, dest, onDisconnect = { graph.sessions.openLocal() }, onNavigate = nav, screens = screens)
                                     else -> screens(vm, p)
                                 }
                             }
