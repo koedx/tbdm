@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -251,10 +252,16 @@ class RemoteClient(initial: Peer, private val store: PeerStore, private val disc
                 val f = l.receive() ?: break
                 _receivedAt.value = System.currentTimeMillis()
                 when (f) {
-                    is QueueFrame -> _queue.value = f.jobs
-                    is Rows -> if (db != null) {
-                        runCatching { Sync.applyTo(db, f) }.onFailure { e -> AppLog.e("Remote", e) { "Sync of ${f.stream} failed" } }
+                    is QueueFrame -> {
+                        _queue.value = f.jobs
+                        // What the host no longer queues is forgotten here too (D-122).
+                        val mine = f.jobs.filter { it.owner == DeviceIdentity.fingerprint }.mapTo(HashSet()) { it.torrent to it.file }
+                        runCatching { graph.sentJobs.keepOnly(hostFp, mine) }
                     }
+                    is Rows -> if (db != null) {
+                        runCatching { Sync.applyTo(db, f) { stream, row -> ownName(hostFp, stream, row) } }.onFailure { e -> AppLog.e("Remote", e) { "Sync of ${f.stream} failed" } }
+                    }
+                    is NeedLinks -> scope.launch { sendLinks(l, hostFp, f.keys) }
                     is RunFrame -> _run.value = f.run
                     is InfoFrame -> _info.value = f.info
                     is Reply -> pending.remove(f.id)?.complete(f)
@@ -274,6 +281,42 @@ class RemoteClient(initial: Peer, private val store: PeerStore, private val disc
             subs?.cancel()
             store.upsert(_peer.value.copy(lastSeen = PeerStore.now()))
         }
+    }
+
+    private val graph get() = (context.applicationContext as app.softfog.tbdm.TbdmApp).graph
+
+    /** This device's own jobs on the host show their real names here, private ones included (D-122). */
+    private fun ownName(hostFp: String, stream: String, row: kotlinx.serialization.json.JsonObject): kotlinx.serialization.json.JsonObject {
+        if (stream != "queue") return row
+        val owner = (row["owner"] as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content
+        if (owner != DeviceIdentity.fingerprint) return row
+        val t = (row["torrentId"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toLongOrNull() ?: return row
+        val f = (row["fileId"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toLongOrNull() ?: return row
+        val sent = graph.sentJobs.find(hostFp, t, f) ?: return row
+        return kotlinx.serialization.json.JsonObject(row.toMutableMap().apply {
+            put("path", kotlinx.serialization.json.JsonPrimitive(if (sent.private) "${PrivateBlob.MARK} ${sent.name}" else sent.name))
+        })
+    }
+
+    /** The host asks for fresh links of this device's jobs (D-122): resolved here with this device's own key, which never leaves it. */
+    private suspend fun sendLinks(l: Link, hostFp: String, keys: List<JobKey>) {
+        val links = keys.mapNotNull { k ->
+            val sent = graph.sentJobs.find(hostFp, k.torrent, k.file) ?: return@mapNotNull null
+            val repo = graph.profiles.profiles.first().firstOrNull { it.id == sent.account }?.let { graph.library(it) } ?: return@mapNotNull null
+            runCatching { GuestLink(k.torrent, k.file, repo.downloadUrl(k.torrent, k.file)) }
+                .onFailure { e -> AppLog.e("Remote", e) { "Couldn't get a link for ${_peer.value.display}: ${e.message}" } }.getOrNull()
+        }
+        if (links.isEmpty()) return
+        AppLog.i("Remote") { "Sent ${links.size} fresh link(s) to ${_peer.value.display}" }
+        val id = nextId.getAndIncrement()
+        l.trySend(Req(id, Op.LINKS, links = links))
+    }
+
+    /** Adds jobs from this device's own accounts to the host (D-122). */
+    suspend fun guestAdd(jobs: List<GuestJob>): Reply {
+        val proto = _hostProto.value
+        if (proto != null && proto < GUEST_PROTOCOL) return Reply(-1, false, "Update TBxDM on ${_peer.value.display} to queue your own files there")
+        return request({ Req(it, Op.GUEST_ADD, jobs = jobs) }, 60_000)
     }
 
     /** The stream groups the open screen needs (D-111); core is always sent. */

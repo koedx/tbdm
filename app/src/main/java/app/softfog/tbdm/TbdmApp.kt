@@ -1,5 +1,8 @@
 package app.softfog.tbdm
 
+import app.softfog.tbdm.remote.GuestJobs
+import app.softfog.tbdm.remote.PrivateKeys
+import app.softfog.tbdm.remote.SentJobs
 import app.softfog.tbdm.ui.settings.GestureSettings
 import android.app.Application
 import app.softfog.tbdm.api.TorBoxApi
@@ -221,4 +224,11 @@ class AppGraph(app: Application) {
     val peers = PeerStore(context)
     val host by lazy { HostServer(context, this, peers) }
     val sessions = Sessions(context, peers)
+
+    /** Private jobs and jobs from other devices' own accounts (D-122): the host's side, this person's key, and what this device sent where. */
+    val guestJobs = GuestJobs(storage) { host.takeIf { it.listening.value } }
+    val privateKeys = PrivateKeys(context)
+    val sentJobs = SentJobs(context)
+
+    init { downloads.guests = guestJobs }
 }

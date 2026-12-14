@@ -23,6 +23,9 @@ object Staging {
     val LIVE_OPS = setOf(
         Op.START, Op.PAUSE, Op.LIBRARY, Op.FILES, Op.REFRESH, Op.LOG, Op.LOG_LEVEL, Op.POWER, Op.SAVER,
         Op.SELF_CHECK, Op.DIRS, Op.UPDATE, Op.ACCOUNT,
+        // D-122: links expire in hours and answer the host's `need` at once, so neither waits in the outbox;
+        // Queue on another device connects for the send and says so when it can't.
+        Op.GUEST_ADD, Op.LINKS,
     )
 
     /** True when [r] can wait for the host. */
