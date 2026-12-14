@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -122,12 +123,7 @@ fun SavedScreen(vm: LibraryViewModel, destination: String, onNavigate: (Dest) ->
                     }
                 },
                 actions = {
-                    // Expand all / Collapse all (D-119): every torrent under every place.
-                    if (records.isNotEmpty()) app.softfog.tbdm.ui.common.ExpandAllAction(
-                        shownRecords.any { open["t:${it.endpointId}:${it.torrentKey}"] ?: (ranks != null) },
-                        onExpandAll = { records.forEach { open["t:${it.endpointId}:${it.torrentKey}"] = true } },
-                        onCollapseAll = { records.forEach { open["t:${it.endpointId}:${it.torrentKey}"] = false } },
-                    )
+                    // Expand all / Collapse all (D-119) is in the reach bar at the bottom (D-126).
                     if (checking) {
                         Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp) }
                     } else {
@@ -142,31 +138,45 @@ fun SavedScreen(vm: LibraryViewModel, destination: String, onNavigate: (Dest) ->
                     }
                 },
             )
-            androidx.compose.material3.OutlinedTextField(
-                value = query,
-                onValueChange = { query = it },
-                placeholder = { Text("Filter (fzf syntax)") },
-                singleLine = true,
-                leadingIcon = { Icon(painterResource(R.drawable.ic_search), contentDescription = null) },
-                supportingText = ranks?.let { r -> { Text("${r.size} matching files · selecting affects only these") } },
-                trailingIcon = {
-                    Row {
-                        if (query.isNotEmpty()) IconAction(R.drawable.ic_close, "Clear filter", onClick = { query = "" })
-                        IconAction(R.drawable.ic_info, "Filter syntax help", onClick = { help = true })
-                    }
-                },
-                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                    autoCorrectEnabled = false, imeAction = androidx.compose.ui.text.input.ImeAction.Search,
-                ),
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-            )
-            if (help) app.softfog.tbdm.ui.tree.FilterHelpSheet(onTry = { query = it; help = false }, onDismiss = { help = false })
             app.softfog.tbdm.ui.common.OfflineBanner()
             }
         },
         bottomBar = {
-            Surface(tonalElevation = 3.dp) {
+            Surface(tonalElevation = 3.dp, modifier = Modifier.imePadding()) {
                 Column(Modifier.fillMaxWidth()) {
+                    // The reach bar (D-126): the filter and Expand all, in thumb reach; it rides up above the keyboard.
+                    androidx.compose.material3.TextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        placeholder = { Text("Filter (fzf syntax)") },
+                        singleLine = true,
+                        leadingIcon = { Icon(painterResource(R.drawable.ic_search), contentDescription = null) },
+                        supportingText = ranks?.let { r -> { Text("${r.size} matching files · selecting affects only these") } },
+                        trailingIcon = {
+                            Row {
+                                if (query.isNotEmpty()) IconAction(R.drawable.ic_close, "Clear filter", onClick = { query = "" })
+                                IconAction(R.drawable.ic_info, "Filter syntax help", onClick = { help = true })
+                                // Expand all / Collapse all (D-119): every torrent under every place.
+                                if (records.isNotEmpty()) app.softfog.tbdm.ui.common.ExpandAllAction(
+                                    shownRecords.any { open["t:${it.endpointId}:${it.torrentKey}"] ?: (ranks != null) },
+                                    onExpandAll = { records.forEach { open["t:${it.endpointId}:${it.torrentKey}"] = true } },
+                                    onCollapseAll = { records.forEach { open["t:${it.endpointId}:${it.torrentKey}"] = false } },
+                                )
+                            }
+                        },
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                            autoCorrectEnabled = false, imeAction = androidx.compose.ui.text.input.ImeAction.Search,
+                        ),
+                        // The search bar shape (D-125), in the reach bar (D-126).
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(28.dp),
+                        colors = androidx.compose.material3.TextFieldDefaults.colors(
+                            focusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
+                            unfocusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
+                            disabledIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
+                        ),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+                    )
+                    if (help) app.softfog.tbdm.ui.tree.FilterHelpSheet(onTry = { query = it; help = false }, onDismiss = { help = false })
                     if (selected.isNotEmpty()) SavedSelectionBar(
                         count = selected.size,
                         bytes = selected.values.sumOf { it.size },

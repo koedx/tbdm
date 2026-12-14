@@ -81,6 +81,7 @@ class MainActivity : ComponentActivity() {
                         })
                         val destination by graph.profiles.destination.collectAsStateWithLifecycle(initialValue = "")
                         var dest by rememberSaveable { mutableStateOf(Dest.Library) }
+                        val viewStates = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
                         var showStorage by rememberSaveable { mutableStateOf(false) }
                         var about by rememberSaveable { mutableStateOf(AboutPage.None) }
                         var showLog by rememberSaveable { mutableStateOf(false) }
@@ -134,6 +135,7 @@ class MainActivity : ComponentActivity() {
                                     onDiagnostics = { closeScreens(); showLog = true; closeDrawer() },
                                     onUpdates = { closeScreens(); about = AboutPage.About; closeDrawer() },
                                     onSettings = { closeScreens(); showSettings = true; closeDrawer() },
+                                    onAddTorrent = { closeScreens(); dest = Dest.Library; app.softfog.tbdm.ui.addtorrent.Incoming.openBlank(); closeDrawer() },
                                 )
                             },
                         ) {
@@ -182,17 +184,23 @@ class MainActivity : ComponentActivity() {
                                             onOpenLog = { showLog = true },
                                             onOpenAbout = { about = AboutPage.About },
                                         )
-                                        dest == Dest.Transfers -> QueueScreen(v, onBack = { dest = Dest.Library }, onNavigate = nav, onOpenLog = { showLog = true })
-                                        dest == Dest.History -> app.softfog.tbdm.ui.history.HistoryScreen(v, onNavigate = nav, onOpenLog = { showLog = true })
-                                        dest == Dest.Saved -> app.softfog.tbdm.ui.saved.SavedScreen(v, sessionDestination, onNavigate = nav, onOpenLog = { showLog = true })
-                                        else -> LibraryScreen(
-                                            v, prof, sessionDestination,
-                                            onOpenQueue = { dest = Dest.Transfers },
-                                            onOpenAbout = { about = AboutPage.About },
-                                            onOpenLog = { showLog = true },
-                                            onNavigate = nav,
-                                            onManageAccounts = { showAccounts = true },
-                                        )
+                                        // Each view keeps its scroll position, tabs and open folders while another is shown
+                                        // (D-126), per session (this device or a host's mirror) and account.
+                                        else -> viewStates.SaveableStateProvider("${v.remote?.mirrorId?.value ?: "local"}:${prof.id}:${dest.name}") {
+                                            when (dest) {
+                                                Dest.Transfers -> QueueScreen(v, onBack = { dest = Dest.Library }, onNavigate = nav, onOpenLog = { showLog = true })
+                                                Dest.History -> app.softfog.tbdm.ui.history.HistoryScreen(v, onNavigate = nav, onOpenLog = { showLog = true })
+                                                Dest.Saved -> app.softfog.tbdm.ui.saved.SavedScreen(v, sessionDestination, onNavigate = nav, onOpenLog = { showLog = true })
+                                                Dest.Library -> LibraryScreen(
+                                                    v, prof, sessionDestination,
+                                                    onOpenQueue = { dest = Dest.Transfers },
+                                                    onOpenAbout = { about = AboutPage.About },
+                                                    onOpenLog = { showLog = true },
+                                                    onNavigate = nav,
+                                                    onManageAccounts = { showAccounts = true },
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                                 when {

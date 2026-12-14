@@ -11,7 +11,7 @@ Standard Material 3 patterns ("bspp": best practice, standard patterns) for icon
 - Long press on a list row starts selection; while selecting, a tap toggles a row. Every long-press action is also reachable without a long press, except the Start button's tools menu (`13-diagnostics.md`).
 - Verbs that change data (Add to queue, Remove from queue) are labelled buttons, not icons alone.
 - Search and filter fields: search icon at the start; clear (×) and help (ⓘ) at the end.
-- Short help, option lists and forms (Add torrent) open in a bottom sheet; questions that need an answer open a dialog. A screen's main creating action is an extended floating action button at the bottom right (Library: + Add torrent).
+- Short help, option lists and forms (Add torrent) open in a bottom sheet; questions that need an answer open a dialog. A screen's creating action goes in its top bar and the drawer, never a floating button over a list (D-126; Library: + Add torrent).
 - Times shown are in the device's time zone and locale (D-045).
 
 ## Glyphs (D-088, D-106)
@@ -39,8 +39,10 @@ Partly saved is no longer a glyph: it reads as the tinted ⊕ and line 2's "of N
 - Long lists (taller than three screens) get the scrub handle (`05-tree-ui.md`): Library, Completed (bubble: the section) and Saved (no bubble).
 
 ## Screen chrome (D-125)
-- **Filter as a search bar**: the view's fzf field takes Material's search bar shape (filled, fully rounded, no outline) under the top bar. Its end holds Clear (while typing) and the funnel menu; the funnel's **View** section ends with **Filter syntax help** (it replaces the ⓘ icon).
-- **Compact top bars**: below 600 dp wide, Sort and Expand all / Collapse all move from the top bar into the funnel menu (**Sort by**, with the active field's direction arrow; **View**). Wider screens keep them as icons. Top bar order is otherwise unchanged.
+- **Filter as a search bar**: the view's fzf field takes Material's search bar shape (filled, fully rounded, no outline). Its end holds Clear (while typing), Sort, Expand all / Collapse all and the funnel menu; the funnel's **View** section ends with **Filter syntax help** (the Library; Saved keeps ⓘ).
+- **Reach bar (D-126, supersedes D-125's compact top bars)**: controls used while browsing sit at the bottom, in thumb reach on a tablet held in both hands (Material's large-screen guidance; why phone browsers moved the address bar down). Library and Saved: the filter bar above the download strip. Completed: a bar with the totals, Clear completed, Sort, Expand all and the funnel. The bar rides up above the keyboard (`imePadding`). The top bar keeps what is rarely touched: drawer, account, battery saver, Add torrent, refresh, ⋮.
+- **Nothing floats over a list (D-126)**: no element that stays on screen may cover a list's rows or their touch targets; there are no floating action buttons. If an overlay can't be avoided, the list gets bottom padding of the overlay's height + 8 dp so its last row scrolls clear. Transient elements (snackbars, the scrub handle while scrolling) are the only exception.
+- **Views keep their place (D-126)**: switching between Library, Transfers, History and Saved (or into Settings and back) keeps each view's scroll position, tab and open folders, per session and account (`rememberSaveableStateHolder` in `MainActivity`). An app restart starts at the top.
 - **Contextual selection bar**: while anything is selected, the selection bar replaces the top bar (Files and Gmail's pattern), tinted secondary container, under the status bar. Back clears the selection.
 - **One banner slot**: notices that need the user (TorBox rejected the key, restore from backup, interrupted downloads, in that order) share one slot; only the most urgent shows, with "Next notice (N more)" under it to step through the rest. None is hidden silently. The offline banner and SoftFog's update banner stay apart (they are status, not asks).
 - **Details as a bottom sheet**: the Library's details pane is a standard (non-modal) bottom sheet: rounded top, drag handle, ×. Swiping the handle down, ×, or Back closes it; the list above stays usable.
