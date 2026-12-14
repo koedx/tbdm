@@ -25,6 +25,7 @@ import app.softfog.tbdm.R
  * The details pane as a standard (non-modal) bottom sheet (D-125): Material's rounded top and
  * drag handle; the list above stays usable. Swiping the handle down, its ×, or Back closes it.
  */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun DetailsSheet(onClose: () -> Unit, content: @Composable () -> Unit) {
     val closeAfter = with(LocalDensity.current) { 48.dp.toPx() }
