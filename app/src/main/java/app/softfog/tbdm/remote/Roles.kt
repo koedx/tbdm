@@ -37,20 +37,25 @@ object Roles {
     /** Requests that only read the host's state, which a Viewer may send. */
     private val reads = setOf(Op.LIBRARY, Op.FILES, Op.LOG, Op.POWER, Op.DIRS)
 
-    fun allows(role: Role, r: Req): Boolean = when (role) {
+    /** Requests a Guest may send whatever it names: adding its own jobs, their links, and Start (the queue runs in order on the host). */
+    private val guestOps = setOf(Op.GUEST_ADD, Op.LINKS, Op.START)
+    /** Requests a Guest may send for jobs that are all its own (D-122). */
+    private val guestOwnOps = setOf(Op.SKIP, Op.UNSKIP, Op.REMOVE)
+
+    /** [owns] tells whether every job named is the device's own; the host knows, the device assumes so and the host checks. */
+    fun allows(role: Role, r: Req, owns: (List<JobKey>) -> Boolean = { true }): Boolean = when (role) {
         Role.Owner -> true
         // Self-check without a fix only reads.
         Role.Viewer -> r.op in reads || (r.op == Op.SELF_CHECK && r.text == null)
-        // A Guest controls only its own jobs (D-081); it adds them from its own accounts, which
-        // comes with private jobs (D-082). Until then there is nothing of its own to control.
-        Role.Guest -> false
+        // A Guest controls only its own jobs (D-081), which it adds from its own accounts (D-122).
+        Role.Guest -> r.op in guestOps || (r.op in guestOwnOps && !r.keys.isNullOrEmpty() && owns(r.keys))
     }
 
     /** Why [role] can't do it, for the snackbar. */
     fun refusal(role: Role, host: String): String = when (role) {
         Role.Owner -> "$host refused it"
         Role.Viewer -> "View only: $host lets this device look, not change"
-        Role.Guest -> "As a guest on $host, this device can't change the shared queue"
+        Role.Guest -> "As a guest on $host, this device can only change its own jobs"
     }
 
     /** Whether [role] gets the host's session controller (D-114), which runs actions. */
@@ -78,8 +83,23 @@ object Roles {
         if (containsKey("account")) put("account", JsonNull)
     })
 
-    /** A job of the `queue` frame as a Guest receives it. */
-    fun redactJob(j: RemoteJob, addedBy: String) = j.copy(path = redactedName(addedBy), reason = null)
+    /**
+     * A queue row as [role] at device [fp] receives it (D-120, D-122): what only the host keeps
+     * (`guest`: links, sealed keys) never leaves it; a Guest sees its own jobs whole and the rest
+     * as "Added by <who>".
+     */
+    fun queueRow(row: JsonObject, role: Role, fp: String, host: String): JsonObject {
+        val base = if (row["guest"].let { it == null || it is JsonNull }) row else JsonObject(row.toMutableMap().apply { put("guest", JsonNull) })
+        if (role != Role.Guest) return base
+        val owner = (base["owner"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+        if (owner == fp) return base
+        val name = (base["ownerName"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: host
+        return redactJob(base, name)
+    }
+
+    /** A job of the `queue` frame as a Guest at [fp] receives it. */
+    fun redactJob(j: RemoteJob, addedBy: String, fp: String? = null) =
+        if (fp != null && j.owner == fp) j else j.copy(path = redactedName(j.ownerName ?: addedBy), reason = null)
 
     /** The run as a Guest receives it: the current file's name hidden. */
     fun redactRun(r: RemoteRun, addedBy: String) = r.copy(currentPath = r.currentPath?.let { redactedName(addedBy) }, message = null)

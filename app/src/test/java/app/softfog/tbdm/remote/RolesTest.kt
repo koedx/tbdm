@@ -32,9 +32,15 @@ class RolesTest {
     }
 
     @Test fun guestNeverReadsTheHostsLibraryOrChangesTheQueue() {
-        listOf(Op.LIBRARY, Op.FILES, Op.LOG, Op.POWER, Op.DIRS, Op.SELF_CHECK, Op.START, Op.REMOVE, Op.ACT, Op.ACCOUNT).forEach {
+        listOf(Op.LIBRARY, Op.FILES, Op.LOG, Op.POWER, Op.DIRS, Op.SELF_CHECK, Op.PAUSE, Op.REMOVE, Op.MOVE, Op.ACT, Op.ACCOUNT, Op.SETTING).forEach {
             assertFalse(it, Roles.allows(Role.Guest, req(it)))
         }
+        // Its own jobs (D-122): adding them, their links, Start; skip and remove only when every job named is its own.
+        listOf(Op.GUEST_ADD, Op.LINKS, Op.START).forEach { assertTrue(it, Roles.allows(Role.Guest, req(it))) }
+        val mine = Req(1, Op.REMOVE, keys = listOf(JobKey(1, 2)))
+        assertTrue(Roles.allows(Role.Guest, mine) { true })
+        assertFalse(Roles.allows(Role.Guest, mine) { false })
+        assertFalse(Roles.allows(Role.Viewer, req(Op.GUEST_ADD)))
         assertFalse(Roles.controls(Role.Guest))
         assertFalse(Roles.controls(Role.Viewer))
         assertFalse(Roles.hearsChanges(Role.Guest))
@@ -64,6 +70,23 @@ class RolesTest {
         assertNull(run.message)
         val info = Roles.redactInfo(HostInfo("Phone", account = "me@x", destination = "/sdcard/Download/torbox", settings = mapOf("a" to "b")))
         assertNull(info.account); assertNull(info.destination); assertNull(info.settings)
+    }
+
+    @Test fun queueRowsNeverCarryHostSecretsAndGuestsSeeTheirOwn() {
+        val row = buildJsonObject {
+            put("torrentId", 5); put("fileId", 2); put("path", "Private · Tablet"); put("owner", "aa"); put("ownerName", "Tablet")
+            put("guest", "{\"link\":\"https://x\"}")
+        }
+        val owner = Roles.queueRow(row, Role.Owner, "zz", "Phone")
+        assertEquals(JsonNull, owner["guest"])
+        assertEquals(JsonPrimitive("Private · Tablet"), owner["path"])
+        val own = Roles.queueRow(row, Role.Guest, "aa", "Phone")
+        assertEquals(JsonNull, own["guest"])
+        assertEquals(JsonPrimitive("Private · Tablet"), own["path"])
+        val other = Roles.queueRow(row, Role.Guest, "bb", "Phone")
+        assertEquals(JsonPrimitive("Added by Tablet"), other["path"])
+        val hosts = Roles.queueRow(buildJsonObject { put("torrentId", 1); put("path", "Movie.mkv") }, Role.Guest, "bb", "Phone")
+        assertEquals(JsonPrimitive("Added by Phone"), hosts["path"])
     }
 
     @Test fun devicesPairedBeforeRolesAreOwners() {

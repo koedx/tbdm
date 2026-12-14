@@ -8,7 +8,9 @@ import kotlinx.serialization.json.Json
  * The session protocol (spec 18-sessions.md, Connection; D-076): one JSON object per line,
  * its type in "t". Version [PROTOCOL]; unknown fields are ignored so either side can add some.
  */
-const val PROTOCOL = 4
+const val PROTOCOL = 5
+/** Hosts on protocol 5 and later take jobs from a device's own accounts and private jobs (`guestAdd`, `need`, `links`; D-122). */
+const val GUEST_PROTOCOL = 5
 /** Hosts on protocol 3 and later send `rows` (the mirror, D-111). */
 const val SYNC_PROTOCOL = 3
 /** Hosts on protocol 4 and later run actions through their session controller (`act`, `ctl`, `undo`; D-114). */
@@ -35,6 +37,9 @@ data class RemoteJob(
     val reason: String? = null,
     val bytes: Long = 0,
     val changedAt: String? = null,
+    /** The device that added it (D-122), null for the host's own. */
+    val owner: String? = null,
+    val ownerName: String? = null,
 ) {
     val key get() = JobKey(torrent, file)
     val name get() = path.substringAfterLast('/')
@@ -126,6 +131,10 @@ data class Req(
     val setting: String? = null,
     /** [Op.ACT]: the action the host's session controller runs for this device (D-114). */
     val act: Act? = null,
+    /** [Op.GUEST_ADD]: jobs from this device's own accounts (D-122). */
+    val jobs: List<GuestJob>? = null,
+    /** [Op.LINKS]: fresh download links the host asked for with [NeedLinks]. */
+    val links: List<GuestLink>? = null,
 ) : Frame
 
 /**
@@ -300,6 +309,33 @@ data class ControlFrame(val state: ControlState) : Frame
 @Serializable @SerialName("undo")
 data class UndoFrame(val id: Int, val text: String) : Frame
 
+/**
+ * A job a device adds to the host from its own TorBox account (D-122). The host gets the download
+ * link, never the key. A private job carries no names: [path] is ignored and the host shows
+ * "Private · <device>"; [key] is the data key the host encrypts the file's ends with, [id] the
+ * file id (hex) and [trailer] (base64) the sealed manifest it appends when the file is complete.
+ */
+@Serializable
+data class GuestJob(
+    val torrent: Long,
+    val file: Long,
+    val size: Long,
+    val private: Boolean,
+    val link: String,
+    /** "<torrent name>/<path>" for a job that isn't private. */
+    val path: String? = null,
+    val key: String? = null,
+    val id: String? = null,
+    val trailer: String? = null,
+)
+
+@Serializable
+data class GuestLink(val torrent: Long, val file: Long, val link: String)
+
+/** Host → the device that added these jobs: fresh links, please (their turn is near and the old ones expired). Protocol 5. */
+@Serializable @SerialName("need")
+data class NeedLinks(val keys: List<JobKey>) : Frame
+
 @Serializable @SerialName("notice")
 data class Notice(val text: String) : Frame
 
@@ -341,6 +377,10 @@ object Op {
     const val UPDATE = "update"
     /** Switches the account the host's Library shows (D-118): text = one of [HostInfo.accounts]' ids. */
     const val ACCOUNT = "account"
+    /** Adds [Req.jobs] from the device's own accounts (D-122). */
+    const val GUEST_ADD = "guestAdd"
+    /** Answers [NeedLinks] with [Req.links] (D-122). */
+    const val LINKS = "links"
 }
 
 object Wire {

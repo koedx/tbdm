@@ -37,6 +37,14 @@ interface Backend {
 
     /** Deletes a file or an empty folder (a SAF folder is deleted with its contents). False if it wasn't there. */
     fun delete(file: File): Boolean
+
+    /**
+     * Moves [from] to [to] on the same volume without copying (unpacking a private file in place,
+     * D-122): a rename across folders. Never replaces [to]. Throws when it can't, with why.
+     */
+    fun moveWithin(from: File, to: File) {
+        throw IOException("Can't move ${from.name} without copying here")
+    }
 }
 
 /** Plain java.io files: internal storage, and anything else the app may write directly. */
@@ -77,6 +85,16 @@ object PlainBackend : Backend {
     }
 
     override fun delete(file: File): Boolean = file.exists() && file.delete()
+
+    override fun moveWithin(from: File, to: File) {
+        if (to.exists()) throw IOException("A file already exists at ${to.path}")
+        to.parentFile?.let(::mkdirs)
+        try {
+            java.nio.file.Files.move(from.toPath(), to.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+        } catch (e: Exception) {
+            if (!from.renameTo(to)) throw IOException("Can't move ${from.name} to ${to.parent} (${e.javaClass.simpleName}: ${e.message})")
+        }
+    }
 }
 
 /**

@@ -89,6 +89,9 @@ class DownloadRunner(
 
     @Synchronized fun restartFromZero(torrentId: Long, fileId: Long) { restart += torrentId to fileId }
 
+    /** Jobs other devices added from their own accounts (D-122); null = none can run (tests). */
+    @Volatile var guests: GuestSupport? = null
+
     /** Asks a wait (a retry, a hold, the wait for skipped files) to end now. */
     private val retryNowSignal = MutableStateFlow(0)
 
@@ -127,10 +130,25 @@ class DownloadRunner(
             coroutineScope {
                 // A network that comes back or changes is a sign skipped files may work (no polling: Android calls back).
                 val netWatch = net?.let { n -> launch { n.changes.drop(1).collect { if (n.online && book.recover(progress = false)) AppLog.i("Run") { "Network changed: skipped files may go again" } } } }
+                val announced = HashSet<Pair<Long, Long>>()
                 while (true) {
                     val queue = repo.queueNow().filter { it.job.pending }
-                    val open = queue.filter { (it.torrentId to it.fileId) !in finishedOrFailed }
-                    if (open.isEmpty()) break
+                    val unfinished = queue.filter { (it.torrentId to it.fileId) !in finishedOrFailed }
+                    // Another device's job without a fresh link waits for that device; the run goes on (D-122).
+                    val g = guests
+                    val held = unfinished.filter { it.owner != null && (g == null || !g.ready(it)) }
+                    held.forEach { h ->
+                        if (announced.add(h.torrentId to h.fileId)) {
+                            val why = g?.waitingText(h) ?: "Waiting for ${h.ownerName ?: "its device"}"
+                            AppLog.i("Run") { "Job ${h.torrentId}/${h.fileId}: $why" }
+                            repo.setJob(h.torrentId, h.fileId, h.job, why, null)
+                        }
+                    }
+                    val open = unfinished - held.toSet()
+                    if (open.isEmpty()) {
+                        if (held.isNotEmpty()) _state.update { it.copy(message = "${held.size} job(s) wait for the device that added them") }
+                        break
+                    }
                     val item = open.firstOrNull { book.eligible(it.torrentId to it.fileId) }
                     if (item == null) {
                         // Only skipped files are left: wait for the first timer, a sign of recovery or Retry now.
@@ -147,10 +165,12 @@ class DownloadRunner(
                     val index = numbered.indexOf(key) + 1
                     val count = numbered.size + open.count { (it.torrentId to it.fileId) !in numbered }
                     val destination = defaultFolder()
+                    val guest = item.owner != null
                     // The torrent's sorting folder is decided for good before its first file (D-066).
-                    runCatching { repo.freezeCategory(item.torrentId, destination.path) }.onFailure { e -> AppLog.e("Run", e) { "Couldn't store the torrent's category" } }
-                    val where = repo.resolver(destination.path)(item).destination
-                    val target = File(where, item.path)
+                    if (!guest) runCatching { repo.freezeCategory(item.torrentId, destination.path) }.onFailure { e -> AppLog.e("Run", e) { "Couldn't store the torrent's category" } }
+                    // Another device's job goes under the default folder, in Guests/ or Private/ (D-122).
+                    val where = if (guest) destination.path else repo.resolver(destination.path)(item).destination
+                    val target = if (guest) g!!.target(item, destination) else File(where, item.path)
                     curTarget = target
                     val ahead = queue.takeWhile { it !== item }.map { it.torrentId to it.fileId }.toSet()
                     val entry = book[key]
@@ -168,7 +188,7 @@ class DownloadRunner(
                         awaitConnection()
                         repo.setJob(item.torrentId, item.fileId, JobState.Downloading, bytes = target.length())
                         _state.update { it.copy(current = item, waiting = null) }
-                        val a = attempt(repo, File(where), item, key, ahead, book)
+                        val a = attempt(repo, target, item, key, ahead, book)
                         if (a.progressed) { retries = 0; holding = false; holds = 0 }
                         val r = a.result
                         if (r == null) { switched = true; break }   // a skipped file earlier in the queue goes first
@@ -236,10 +256,15 @@ class DownloadRunner(
                     finishedOrFailed += key
                     book.clear(key)
                     AppLog.i("Run") { "File $index/$count result: ${done::class.simpleName} ${done.message}" }
-                    if (done is FileResult.Done || done is FileResult.AlreadyComplete) {
+                    val sealProblem = if (guest && item.private && (done is FileResult.Done || done is FileResult.AlreadyComplete)) g!!.seal(item, target) else null
+                    if (sealProblem != null) {
+                        AppLog.e("Run") { "Private job ${item.torrentId}/${item.fileId}: $sealProblem" }
+                        repo.setJob(item.torrentId, item.fileId, JobState.NeedsAttention, sealProblem, target.length())
+                        _state.update { it.copy(problems = it.problems + ItemOutcome(item.torrentId, item.fileId, item.path, FileResult.Failed(sealProblem)), message = "${item.path}: $sealProblem") }
+                    } else if (done is FileResult.Done || done is FileResult.AlreadyComplete) {
                         repo.setJob(item.torrentId, item.fileId, JobState.Completed, bytes = item.size)
-                        // The finished copy is saved on the endpoint of its volume (D-063).
-                        runCatching {
+                        // The finished copy is saved on the endpoint of its volume (D-063); another device's file isn't this device's Saved (D-122).
+                        if (!guest) runCatching {
                             repo.recordSaved(item.torrentId, item.fileId, item.path, item.size, target, if (done is FileResult.Done) "download" else "found")
                         }.onFailure { e -> AppLog.e("Run", e) { "Couldn't record the saved copy" } }
                         // Downloads (not files found already complete) go into the journal (D-059).
@@ -301,12 +326,12 @@ class DownloadRunner(
      * earlier in the queue ([ahead]) this file pauses cleanly and the run switches back to it
      * (result null). The partial file stays and resumes later.
      */
-    private suspend fun attempt(repo: LibraryRepository, destination: File, item: QueueItemEntity, key: Pair<Long, Long>, ahead: Set<Pair<Long, Long>>, book: RetryBook): Attempt = coroutineScope {
+    private suspend fun attempt(repo: LibraryRepository, target: File, item: QueueItemEntity, key: Pair<Long, Long>, ahead: Set<Pair<Long, Long>>, book: RetryBook): Attempt = coroutineScope {
         var progressed = false
         var switching = false
         val started = mono()
         lastSession = null
-        val dl = async { runOne(repo, destination, item, restart = synchronized(this@DownloadRunner) { restart.remove(key) }) }
+        val dl = async { runOne(repo, target, item, restart = synchronized(this@DownloadRunner) { restart.remove(key) }) }
         val watch = launch {
             while (true) {
                 delay(1_000)
@@ -374,14 +399,19 @@ class DownloadRunner(
         delay(SETTLE_MS)
     }
 
-    private suspend fun runOne(repo: LibraryRepository, destination: File, item: QueueItemEntity, restart: Boolean): FileResult {
-        val target = File(destination, item.path)
+    private suspend fun runOne(repo: LibraryRepository, target: File, item: QueueItemEntity, restart: Boolean): FileResult {
+        val g = if (item.owner != null) guests ?: return FileResult.Transient("Jobs from other devices can't run here now", network = false) else null
+        // A finished private blob carries its trailer, so it is longer than the file (D-122).
+        if (g != null && !restart && item.private && g.sealed(item, target)) return FileResult.AlreadyComplete
+        val transform = try { g?.scrambler(item) } catch (e: Exception) { return FileResult.Failed(e.message ?: "Can't encrypt this private file here") }
         val sidecar = Sidecar(item.torrentId, item.fileId, item.path, item.size, repo.accountIdFor(item.torrentId), Instant.now().truncatedTo(ChronoUnit.SECONDS).toString())
         // A finished or foreign file is decided before going online.
         if (!restart && target.exists() && !Sidecar.fileFor(target).exists()) {
             return if (target.length() == item.size) FileResult.AlreadyComplete else FileResult.Conflict(target.length())
         }
-        val url = try {
+        val url = if (g != null) {
+            g.link(item) ?: return FileResult.Transient("${item.ownerName ?: "The device that added it"} didn't send a fresh link", network = false)
+        } else try {
             repo.downloadUrl(item.torrentId, item.fileId)
         } catch (e: TorBoxException.Network) {
             return FileResult.Transient("Couldn't get a download link: ${e.message}", network = true)
@@ -414,7 +444,7 @@ class DownloadRunner(
                     )
                 }
             }
-        }, restart)
+        }, restart, transform)
     }
 
     private companion object {

@@ -87,6 +87,24 @@ class SafBackend(private val resolver: ContentResolver, private val grant: Grant
         }
     }
 
+    override fun moveWithin(from: File, to: File) {
+        if (to.exists()) throw IOException("A file already exists at ${to.path}")
+        val fromDir = from.parentFile ?: throw IOException("No folder for ${from.path}")
+        val toDir = to.parentFile ?: throw IOException("No folder for ${to.path}")
+        mkdirs(toDir)
+        try {
+            // Same provider and tree: the provider moves it without copying.
+            val moved = if (fromDir.absoluteFile.normalize() == toDir.absoluteFile.normalize()) uri(from)
+                else DocumentsContract.moveDocument(resolver, uri(from), uri(fromDir), uri(toDir)) ?: throw IOException("The provider didn't move it")
+            if (from.name != to.name) DocumentsContract.renameDocument(resolver, moved, to.name)
+        } catch (e: IOException) {
+            throw e
+        } catch (e: Exception) {
+            throw IOException("Can't move ${from.name} to ${toDir.path} through the granted folder (${e.message})", e)
+        }
+        if (!to.exists()) throw IOException("Moved ${from.name}, but ${to.path} isn't there")
+    }
+
     private fun create(parent: File, name: String, mime: String, expected: File) {
         val made: Uri? = try {
             DocumentsContract.createDocument(resolver, uri(parent), mime, name)

@@ -37,6 +37,16 @@ fun SelectionBar(vm: LibraryViewModel, filtering: Boolean) {
     val torrents by vm.torrents.collectAsStateWithLifecycle()
     if (selectedKeys.isEmpty()) return
     var more by remember { mutableStateOf(false) }
+    var onHost by remember { mutableStateOf(false) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val graph = (context.applicationContext as app.softfog.tbdm.TbdmApp).graph
+    if (onHost) {
+        val names = torrents.orEmpty().associate { it.id to it.name }
+        app.softfog.tbdm.ui.remote.QueueOnHostDialog(
+            graph,
+            files.map { app.softfog.tbdm.remote.GuestSender.Pick(it.torrentId, it.fileId, names[it.torrentId] ?: "", it.path, it.size) },
+        ) { onHost = false; vm.clearSelection() }
+    }
     Surface(color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(horizontal = 4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -53,6 +63,8 @@ fun SelectionBar(vm: LibraryViewModel, filtering: Boolean) {
                     DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
                         DropdownMenuItem(text = { Text(if (filtering) "Invert (shown files)" else "Invert") }, onClick = { more = false; vm.invertShown() })
                         DropdownMenuItem(text = { Text("Skip (keep in queue, don't download)") }, onClick = { more = false; vm.skipSelection() })
+                        // This device's own files onto another device's queue (D-122); not from an attached session's library.
+                        if (vm.remote == null) DropdownMenuItem(text = { Text("Queue on another device…") }, onClick = { more = false; onHost = true })
                         // Watched and "Saved on…" (D-063).
                         DropdownMenuItem(text = { Text("Mark watched") }, onClick = { more = false; vm.saved.markWatched(files); vm.clearSelection() })
                         DropdownMenuItem(text = { Text("Clear watched") }, onClick = { more = false; vm.saved.clearWatched(files); vm.clearSelection() })

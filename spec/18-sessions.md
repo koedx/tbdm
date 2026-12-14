@@ -2,7 +2,7 @@
 
 A **session** is one TBxDM's queue, downloads, storage and log, running on that device. Any TBxDM can **host** its session on the local network; another TBxDM **attaches** to it and controls it, like `tmux attach`: the work keeps running on the host, and detaching (or the network dropping) changes nothing there (D-074). Several devices can attach at once. The goal is managing the phone's queue and reading its Diagnostics from the tablet.
 
-Built in 0.6.0: hosting, pairing, the Owner role and the drawer. Since 0.7.0 an attached session shows the same screens as this device (D-110), fed from a synced copy of the host's data (D-111); 0.7.0 brought every screen and the actions listed under Parity, 0.7.1 the rest through the host's session controller (D-113, D-114). 0.7.6 brought the Guest and Viewer roles (D-120). Decided but not built yet (D-082, D-084): Guests adding jobs from their own accounts and private jobs (`19-private-jobs.md`), an outbox that sends adds made while detached, and pulling one's private blobs over the session.
+Built in 0.6.0: hosting, pairing, the Owner role and the drawer. Since 0.7.0 an attached session shows the same screens as this device (D-110), fed from a synced copy of the host's data (D-111); 0.7.0 brought every screen and the actions listed under Parity, 0.7.1 the rest through the host's session controller (D-113, D-114). 0.7.6 brought the Guest and Viewer roles (D-120); 0.7.14 jobs from a device's own account and private jobs (D-122, `19-private-jobs.md`). Decided but not built yet (D-084): an outbox that sends adds made while detached, lending a key, and pulling one's private blobs over the session.
 
 ## Device identity and pairing (D-075)
 - Each install makes one **device key** on first use: an EC P-256 key in Android Keystore (alias `tbdm_remote_identity`, non-exportable), with a self-signed certificate (CN=TBxDM). The device's id is the SHA-256 fingerprint of that certificate, shown in groups of four hex digits.
@@ -16,7 +16,7 @@ Built in 0.6.0: hosting, pairing, the Owner role and the drawer. Since 0.7.0 an 
 
 ## Roles (D-120)
 - **Owner:** everything the host's own screens can do. For your own devices. Devices paired before 0.7.6 are Owners.
-- **Guest:** sees the queue and its progress, with the name of every job that isn't its own replaced by "Added by <who>" (size, state, progress and position stay). It receives no library, History, Saved, host meta, accounts, folders, settings, updater state or log, and no notices of what others change (they name files). It may not start, pause, reorder, skip or remove anything yet: it controls only its own jobs, which it adds from its own accounts with private jobs (D-082, not built yet).
+- **Guest:** sees the queue and its progress, with the name of every job that isn't its own replaced by "Added by <who>" (size, state, progress and position stay). It receives no library, History, Saved, host meta, accounts, folders, settings, updater state or log, and no notices of what others change (they name files). It adds jobs from its own accounts (`19-private-jobs.md`, D-122), sees its own jobs whole, may Skip, Download again and Remove them (every job named must be its own), and may Start (the host's queue runs in order, with the host's preflight). It may not Pause, reorder, or change anyone else's jobs.
 - **Viewer:** sees what an Owner sees, read only, like `tmux attach -r`. It may read the host's library, files, log, power records, folders and self-check (without a fix); everything else is refused.
 - **Pairing:** the host's pairing dialog lists the three roles with what each may do, Guest selected; **Accept as <role>** pairs with it, **Deny** refuses.
 - **Remote access:** paired and attached devices show their role; Edit on a paired device changes it. A device attached at the time is disconnected with "Your role on <host> changed to <role>; reconnecting" and reconnects by itself under the new one.
@@ -26,6 +26,7 @@ Built in 0.6.0: hosting, pairing, the Owner role and the drawer. Since 0.7.0 an 
 
 ## Connection (D-076)
 - One TLS connection per attached device, to the host's port (default **47811**, changeable in Remote access). Frames are single lines of JSON (UTF-8), each at most 8 MiB; a longer line closes the connection. No HTTP server library: `SSLServerSocket` and `SSLSocket` from the platform.
+- Protocol 5 (D-122) adds `req` ops `guestAdd` (jobs from the device's own account, with links) and `links` (fresh links), and the host's `need` frame (links wanted, by job). Queue rows carry `owner`, `ownerName` and `private`.
 - Frames from the attaching device: `hello` (name, app version, protocol 1, probe flag), `req` (id, operation, arguments), `ping`. From the host: `welcome` (host name, status: `ok`, `pairing`, `probe`), `queue` (the whole job list, on every change), `run` (the run state, at most once a second; every 10 s in battery saver, `20-power.md`), `info` (host name, active account, from 0.7.4 its accounts (id, email, marker, plan; never keys) and which one its Library shows, default folder, speed cap, attached devices, log level, battery saver, battery % and charging, and from 0.6.17 `settings`, the remote session settings by registry id, and `storages`, each mounted storage's `Download/torbox` with free space), `reply` (id, ok, message, payload), `notice` (another device's change, for a snackbar), `bye` (reason).
 - Pings every 20 s; either side closes after 60 s without a frame. The attaching side reconnects by itself (after 2, 4, 8 … up to 30 s) while the session is open in the app, showing "Reconnecting…" in the session strip.
 - **Finding a host, without mDNS**, in Add session:
@@ -83,7 +84,7 @@ Each screen, action and synced table has one entry in the parity registry (`Sess
 | Saved: whether each copy is here, away or missing | The host's checks, sent by its session controller | They inspect the host's storage |
 | Opening or sharing a saved file, download notifications | This device only | The file is on the host; the host notifies |
 | Guest and Viewer (D-120) | Filtered by the host before sending; refused requests say why | Roles |
-| Private jobs (later) | Filtered by the host before sending | Privacy |
+| Private jobs and other devices' jobs (D-122) | Filtered by the host before sending; the adding device shows its own names | Privacy |
 
 ## Session controller (D-114)
 - For each attached device on protocol 4, the host runs a **session controller**: its own Library view model without a screen (`LibraryViewModel` with `headless`), for the active account. No launch refresh, storage scans or backups: the host's own session does those. A change of the active account starts a new one; it ends with the connection.

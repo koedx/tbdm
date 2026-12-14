@@ -351,6 +351,7 @@ class HostServer(private val context: Context, private val graph: AppGraph, priv
             broadcast(Notice("$name attached"), except = fp)
             val sync = if (hello.proto >= SYNC_PROTOCOL) scope?.let { startSync(c, it) } else null
             val control = if (hello.proto >= CONTROL_PROTOCOL && Roles.controls(role)) scope?.let { startController(c, it) } else null
+            if (hello.proto >= GUEST_PROTOCOL) scope?.launch { askStaleLinks(c) }
             try {
             while (true) {
                 val f = try { link.receive() } catch (_: SocketTimeoutException) { AppLog.i("Remote") { "$name: no ping for 60 s" }; null } ?: break
@@ -387,9 +388,10 @@ class HostServer(private val context: Context, private val graph: AppGraph, priv
      * saver), always the latest.
      */
     private fun startSync(c: Conn, s: CoroutineScope): List<Job> = Sync.streams.filter { Roles.streams(c.role)(it.id) }.map { spec ->
-        // A Guest's queue rows come with other people's names hidden (D-120); versions are of what it gets.
-        val redact: ((Sync.Snapshot) -> Sync.Snapshot)? = if (c.role == Role.Guest && spec.id == "queue") { snap ->
-            Sync.Snapshot(snap.rows.mapValues { Roles.redactJob(it.value, store.deviceName.value) })
+        // Queue rows never carry what only this device keeps (links, keys); a Guest's come with other
+        // people's names hidden (D-120, D-122). Versions are of what the device gets.
+        val redact: ((Sync.Snapshot) -> Sync.Snapshot)? = if (spec.id == "queue") { snap ->
+            Sync.Snapshot(snap.rows.mapValues { Roles.queueRow(it.value, c.role, c.fp, store.deviceName.value) })
         } else null
         s.launch {
             c.groups.map { spec.group == Sync.Group.CORE || spec.group in it }.distinctUntilChanged().collectLatest { on ->
@@ -520,16 +522,21 @@ class HostServer(private val context: Context, private val graph: AppGraph, priv
 
     /** The queue, run and host details as [c]'s role lets it see them (D-120). */
     private fun queueFor(c: Conn): QueueFrame =
-        if (c.role == Role.Guest) QueueFrame(lastQueue.map { Roles.redactJob(it, store.deviceName.value) }) else QueueFrame(lastQueue)
+        if (c.role == Role.Guest) QueueFrame(lastQueue.map { Roles.redactJob(it, store.deviceName.value, c.fp) }) else QueueFrame(lastQueue)
 
-    private fun runFor(c: Conn): RunFrame =
-        if (c.role == Role.Guest) RunFrame(Roles.redactRun(lastRun, store.deviceName.value)) else RunFrame(lastRun)
+    private fun runFor(c: Conn): RunFrame {
+        if (c.role != Role.Guest) return RunFrame(lastRun)
+        // A Guest sees the name of the current file only when it is its own (D-122).
+        val cur = lastRun.current?.let { k -> lastQueue.firstOrNull { it.key == k } }
+        return if (cur != null && cur.owner == c.fp) RunFrame(lastRun) else RunFrame(Roles.redactRun(lastRun, cur?.ownerName ?: store.deviceName.value))
+    }
 
     private fun infoFor(c: Conn, i: HostInfo): InfoFrame = InfoFrame(if (c.role == Role.Guest) Roles.redactInfo(i) else i)
 
     private suspend fun serve(c: Conn, r: Req): Reply {
         // Every request is checked against the device's role here, whatever the device itself checked (D-120).
-        if (!Roles.allows(c.role, r)) {
+        val owns: (List<JobKey>) -> Boolean = { keys -> keys.all { k -> lastQueue.any { it.key == k && it.owner == c.fp } } }
+        if (!Roles.allows(c.role, r, owns)) {
             AppLog.i("Remote") { "${c.name} (${c.role.label}) asked for ${r.op}: refused" }
             return Reply(r.id, false, Roles.refusal(c.role, store.deviceName.value))
         }
@@ -649,13 +656,109 @@ class HostServer(private val context: Context, private val graph: AppGraph, priv
                 ctl.run(r.id, a, c.name)
             }
             Op.DIRS -> dirs(r)
+            Op.GUEST_ADD -> guestAdd(c, r, repo)
+            Op.LINKS -> links(c, r, repo)
             else -> Reply(r.id, false, "Unknown request ${r.op}; update TBxDM on both devices")
         }
     }
 
+    /** Can the run ask [fp] for a link now (D-122)? It is attached on protocol 5 or later. */
+    fun canAsk(fp: String): Boolean = conns[fp]?.let { it.proto >= GUEST_PROTOCOL && it.role != Role.Viewer } == true
+
+    /** Links the run waits for, by job. */
+    private val linkWaiters = ConcurrentHashMap<Pair<Long, Long>, CompletableDeferred<String>>()
+
+    /** Asks the device that added [item] for a fresh link and waits up to 45 s (D-122). */
+    suspend fun askLink(fp: String, item: QueueItemEntity): String? {
+        val c = conns[fp]?.takeIf { it.proto >= GUEST_PROTOCOL } ?: return null
+        val key = item.torrentId to item.fileId
+        val d = linkWaiters.getOrPut(key) { CompletableDeferred() }
+        if (!c.link.trySend(NeedLinks(listOf(JobKey(item.torrentId, item.fileId))))) { linkWaiters.remove(key, d); return null }
+        AppLog.i("Remote") { "Asked ${c.name} for a fresh link" }
+        return withTimeoutOrNull(45_000) { d.await() }.also { linkWaiters.remove(key, d) }
+    }
+
+    /** On attach, asks a device for fresh links of its next few jobs whose links expired (D-122), so the run can go on after it leaves. */
+    private suspend fun askStaleLinks(c: Conn) {
+        val repo = repo.value ?: return
+        val stale = repo.queueNow().filter { it.owner == c.fp && it.job.pending && !app.softfog.tbdm.data.GuestMeta.of(it.guest).fresh() }.take(5)
+        if (stale.isEmpty()) return
+        AppLog.i("Remote") { "Asking ${c.name} for ${stale.size} fresh link(s)" }
+        c.link.trySend(NeedLinks(stale.map { JobKey(it.torrentId, it.fileId) }))
+    }
+
+    /**
+     * Jobs from the device's own accounts (D-122): links, never keys; a private job arrives without
+     * names, with the data key (sealed here by Keystore at once) and the trailer its device built.
+     */
+    private suspend fun guestAdd(c: Conn, r: Req, repo: LibraryRepository): Reply = queueLock.withLock {
+        val jobs = r.jobs.orEmpty()
+        if (jobs.isEmpty() || jobs.size > 5000) return@withLock Reply(r.id, false, "Nothing to add")
+        val host = store.deviceName.value
+        val have = repo.queueNow().associateBy { it.torrentId to it.fileId }
+        val now = System.currentTimeMillis()
+        val date = java.time.LocalDate.now(java.time.ZoneOffset.UTC).toString()
+        val rnd = java.security.SecureRandom()
+        val add = ArrayList<QueueItemEntity>()
+        var taken = 0
+        var bad = 0
+        for (j in jobs) {
+            val existing = have[j.torrent to j.file]
+            if (existing != null) { if (existing.owner != c.fp) taken++; continue }
+            if (j.link.isBlank() || j.size < 0 || !j.link.startsWith("https://")) { bad++; continue }
+            val meta = if (j.private) {
+                val key = runCatching { java.util.Base64.getDecoder().decode(j.key) }.getOrNull()
+                val id = j.id?.takeIf { it.length == PrivateBlob.ID_BYTES * 2 && it.all { ch -> ch in "0123456789abcdef" } }
+                val trailerOk = runCatching { java.util.Base64.getDecoder().decode(j.trailer).size in 1..65536 }.getOrDefault(false)
+                if (key == null || key.size != 32 || id == null || !trailerOk) { bad++; continue }
+                val random = ByteArray(3).also(rnd::nextBytes).joinToString("") { "%02x".format(it) }
+                app.softfog.tbdm.data.GuestMeta(j.link, now, graph.guestJobs.sealKey(key), id, PrivateBlob.fileName(c.name, date, random), j.trailer)
+            } else app.softfog.tbdm.data.GuestMeta(j.link, now)
+            val path = if (j.private) "Private · ${c.name}" else safePath(j.path) ?: "${j.torrent}/${j.file}"
+            add += QueueItemEntity(j.torrent, j.file, 0, path, j.size, owner = c.fp, ownerName = c.name, private = j.private, guest = meta.encode())
+        }
+        repo.enqueue(add)
+        if (add.isNotEmpty()) {
+            val priv = add.count { it.private }
+            changed(c, "queued ${add.size} file(s) of its own (${formatBytes(add.sumOf { it.size })})" + if (priv > 0) ", $priv private" else "")
+        }
+        val notes = listOfNotNull(
+            taken.takeIf { it > 0 }?.let { "$it already queued by someone else" },
+            bad.takeIf { it > 0 }?.let { "$it couldn't be read" },
+        ).joinToString("; ")
+        Reply(r.id, add.isNotEmpty(), (if (add.isEmpty()) "Nothing new to queue on $host" else "Queued ${add.size} file(s) on $host") + if (notes.isNotEmpty()) " ($notes)" else "")
+    }
+
+    /** A path from another device, kept below its folder: no absolute paths, no "..". */
+    private fun safePath(p: String?): String? = p?.split('/')?.filter { it.isNotBlank() && it != "." }?.map { if (it == "..") "_" else PrivateBlob.safe(it).ifBlank { "_" } }
+        ?.takeIf { it.isNotEmpty() }?.joinToString("/")
+
+    /** Fresh links the device sent after [NeedLinks] (D-122); jobs waiting for it can go. */
+    private suspend fun links(c: Conn, r: Req, repo: LibraryRepository): Reply {
+        val now = System.currentTimeMillis()
+        val queue = repo.queueNow().associateBy { it.torrentId to it.fileId }
+        var n = 0
+        var waited = false
+        for (l in r.links.orEmpty()) {
+            val job = queue[l.torrent to l.file]?.takeIf { it.owner == c.fp } ?: continue
+            if (!l.link.startsWith("https://")) continue
+            repo.setGuest(l.torrent, l.file, app.softfog.tbdm.data.GuestMeta.of(job.guest).copy(link = l.link, linkAt = now).encode())
+            linkWaiters.remove(l.torrent to l.file)?.complete(l.link)
+            if (job.job.pending && job.reason?.startsWith("Waiting for") == true) waited = true
+            n++
+        }
+        if (n > 0) AppLog.i("Remote") { "${c.name} sent $n fresh link(s)" }
+        // A run that ended with jobs waiting for this device goes on now (D-122, "it resumes when that device attaches").
+        if (waited && !graph.downloads.state.value.running && !graph.downloads.state.value.paused) {
+            AppLog.i("Remote") { "Jobs that waited for ${c.name} can go: starting downloads" }
+            DownloadService.start(context)
+        }
+        return Reply(r.id, true, null)
+    }
+
     private fun what(jobs: List<QueueItemEntity>, n: Int) = if (n == 1 && jobs.size == 1) jobs.first().path.substringAfterLast('/') else "$n job(s)"
 
-    private fun QueueItemEntity.toRemote() = RemoteJob(torrentId, fileId, position, path, size, state, reason, bytesOnDisk, changedAt)
+    private fun QueueItemEntity.toRemote() = RemoteJob(torrentId, fileId, position, path, size, state, reason, bytesOnDisk, changedAt, owner, ownerName)
 
     private fun RunState.toRemote() = RemoteRun(
         running, paused, index, count, current?.let { JobKey(it.torrentId, it.fileId) }, current?.path,

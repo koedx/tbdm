@@ -113,8 +113,8 @@ class CategorizerTest {
 
     @Test fun diagnosticsText() {
         val files = fallout().map { Entry(it.first, it.second) }
-        val text = SortDiagnostics.text(SortDiagnostics.Input("Fallout ( Expeditionary Force 13)", 42, "abc", files, null, true, "v0.7.13"), java.time.Instant.parse("2026-12-14T08:00:00Z"))
-        assertTrue(text.startsWith("TBxDM sort diagnostics · v0.7.13 · 2026-12-14T08:00:00Z"))
+        val text = SortDiagnostics.text(SortDiagnostics.Input("Fallout ( Expeditionary Force 13)", 42, "abc", files, null, true, "v0.7.15"), java.time.Instant.parse("2026-12-14T08:00:00Z"))
+        assertTrue(text.startsWith("TBxDM sort diagnostics · v0.7.15 · 2026-12-14T08:00:00Z"))
         Categorizer.Rule.entries.forEach { assertTrue(it.id, text.contains(". ${it.id} → ")) }
         assertTrue(text.contains("Detected: Audiobooks by audiobook"))
         assertTrue(text.contains("audiobook → Audiobooks  ◀ decided"))
