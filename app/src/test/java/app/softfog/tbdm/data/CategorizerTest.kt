@@ -73,7 +73,7 @@ class CategorizerTest {
         assertEquals(Category.Other, classify("Software/setup.exe" to gb))
     }
 
-    /** The book of D-126: 54 chapters of about 11 MB, no token, no .m4b. */
+    /** The book of D-127: 54 chapters of about 11 MB, no token, no .m4b. */
     private fun fallout(): Array<Pair<String, Long>> = Array(54) { i ->
         "Fallout ( Expeditionary Force 13)/Fallout ( Expeditionary Force 13) - %02d.mp3".format(i + 1) to (9 * mb + i * 100_000L)
     }
@@ -113,8 +113,8 @@ class CategorizerTest {
 
     @Test fun diagnosticsText() {
         val files = fallout().map { Entry(it.first, it.second) }
-        val text = SortDiagnostics.text(SortDiagnostics.Input("Fallout ( Expeditionary Force 13)", 42, "abc", files, null, true, "v0.7.12"), java.time.Instant.parse("2026-12-14T08:00:00Z"))
-        assertTrue(text.startsWith("TBxDM sort diagnostics · v0.7.12 · 2026-12-14T08:00:00Z"))
+        val text = SortDiagnostics.text(SortDiagnostics.Input("Fallout ( Expeditionary Force 13)", 42, "abc", files, null, true, "v0.7.13"), java.time.Instant.parse("2026-12-14T08:00:00Z"))
+        assertTrue(text.startsWith("TBxDM sort diagnostics · v0.7.13 · 2026-12-14T08:00:00Z"))
         Categorizer.Rule.entries.forEach { assertTrue(it.id, text.contains(". ${it.id} → ")) }
         assertTrue(text.contains("Detected: Audiobooks by audiobook"))
         assertTrue(text.contains("audiobook → Audiobooks  ◀ decided"))

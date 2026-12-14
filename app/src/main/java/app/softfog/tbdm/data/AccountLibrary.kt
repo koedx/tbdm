@@ -145,7 +145,7 @@ class AccountLibrary(
     /** What the rules make of a torrent's files as TorBox lists them. */
     suspend fun detect(torrentId: Long): Category = Categorizer.classify(categoryFiles(torrentId))
 
-    /** A torrent's files as the rules see them (D-066, D-126). */
+    /** A torrent's files as the rules see them (D-066, D-127). */
     suspend fun categoryFiles(torrentId: Long): List<Categorizer.Entry> =
         dao.filesOf(torrentId).map { Categorizer.Entry(it.path, it.size) }
 

@@ -587,7 +587,7 @@ private fun InfoPane(node: Node, vm: LibraryViewModel, defaultDestination: Strin
     val stored = info?.first?.let { Category.of(it.category) }
     val category = stored ?: if (autoSort) info?.second ?: Category.None else Category.None
     var pickingCategory by remember(node.key) { mutableStateOf(false) }
-    // Copy sort diagnostics (D-126): from the Sort into dialog and the sorting group's long press.
+    // Copy sort diagnostics (D-127): from the Sort into dialog and the sorting group's long press.
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val copySortDiagnostics: () -> Unit = {
@@ -744,7 +744,7 @@ private fun CategoryDialog(torrentName: String, current: Category, detected: Cat
                 }
             }
         },
-        // Wrong guess? Copy diagnostics (D-126) puts what the rules measured on the clipboard.
+        // Wrong guess? Copy diagnostics (D-127) puts what the rules measured on the clipboard.
         confirmButton = { androidx.compose.material3.TextButton(onClick = onCopyDiagnostics) { Text("Copy diagnostics") } },
         dismissButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Cancel") } },
     )

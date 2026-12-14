@@ -25,14 +25,14 @@ enum class Category(val folder: String?, val label: String) {
  * 2. Show: three or more video files with a long common name and different numbers.
  * 3. Audiobook: no video, at least 80% of the bytes in audio files, and an .m4b file, a name token
  *    (audiobook, unabridged, narrated by, read by, chapter), audio files over 30 MB on average, or
- *    three or more audio files named alike that differ only in their numbers (D-126).
+ *    three or more audio files named alike that differ only in their numbers (D-127).
  * 4. Movie: one video file holds at least 70% of the bytes.
  * 5. Other.
  * Samples and extras (a "sample" token, or a folder such as Extras or Featurettes) are ignored for
  * the video rules. Pure, so it is covered by JVM tests.
  *
  * [explain] is the detector: it measures every rule and records each measurement as a [Check], so
- * Copy sort diagnostics (D-126) prints exactly what decided. [classify] is its category. A new rule
+ * Copy sort diagnostics (D-127) prints exactly what decided. [classify] is its category. A new rule
  * or signal goes into [explain] as a [Check]; `CategorizerTest` fails when a [Rule] is never
  * measured or the spec's rule list differs from [Rule].
  */
@@ -77,7 +77,7 @@ object Categorizer {
     const val LONG_AUDIO_BYTES = 30L * 1000 * 1000
     /** Characters a numbered series' names must share before the number. */
     const val SERIES_PREFIX = 4
-    /** Audio files that must share one name template ("Book - ##") for a numbered book (D-126). */
+    /** Audio files that must share one name template ("Book - ##") for a numbered book (D-127). */
     const val BOOK_PARTS = 3
     /** Share of the audio files that template must cover. */
     const val BOOK_PARTS_SHARE = 0.80
@@ -155,7 +155,7 @@ object Categorizer {
 
     /**
      * The commonest name template among audio files ("fallout ( expeditionary force #) #" for
-     * "Fallout ( Expeditionary Force 13) - 01.mp3") and how many distinct names follow it (D-126).
+     * "Fallout ( Expeditionary Force 13) - 01.mp3") and how many distinct names follow it (D-127).
      * Null when the template is generic ([GENERIC_TEMPLATES], under [BOOK_TEMPLATE_LETTERS] letters).
      */
     fun bookTemplate(stems: List<String>): Pair<String, Int>? {

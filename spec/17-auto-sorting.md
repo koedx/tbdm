@@ -34,7 +34,7 @@ First match wins. They run on TorBox's file names and sizes, since media metadat
    - an `.m4b` file;
    - a name token (`audiobook`, `unabridged`, `narrated by`, `read by`, `chapter`);
    - audio files over 30 MB on average (about 40 minutes at typical audiobook bitrates; music tracks are 3–6 minutes);
-   - numbered parts (D-126): three or more audio files, at least 80% of them, whose names are the same once numbers are set aside (`Fallout ( Expeditionary Force 13) - 01.mp3` … `- 54.mp3`). Album tracks have different titles, so they don't match; templates with fewer than 4 letters or only `Track`, `CD`, `Disc` and a number (`01.mp3`, `Track 01.mp3`) don't count.
+   - numbered parts (D-127): three or more audio files, at least 80% of them, whose names are the same once numbers are set aside (`Fallout ( Expeditionary Force 13) - 01.mp3` … `- 54.mp3`). Album tracks have different titles, so they don't match; templates with fewer than 4 letters or only `Track`, `CD`, `Disc` and a number (`01.mp3`, `Track 01.mp3`) don't count.
 4. **Movie** (`movie`): one video file holds at least 70% of the torrent's bytes.
 5. **Other** (`other`): nothing above matched.
 
@@ -44,7 +44,7 @@ First match wins. They run on TorBox's file names and sizes, since media metadat
 - A collection of three or more numbered films (`Film 1`, `Film 2`, `Film 3`) counts as a show by rule 2; the user can change it in the info pane.
 - `Categorizer` in `data/Category.kt` is pure and covered by `CategorizerTest`. The ids above are `Categorizer.Rule`'s; the test fails when this list and the enum differ.
 
-## Copy sort diagnostics (D-126)
+## Copy sort diagnostics (D-127)
 When a torrent lands in the wrong sorting folder, the user copies what the rules saw and pastes it into a chat, so the rules are refined against real file lists rather than guesses.
 - Where: **Copy diagnostics** in the **Sort into** dialog, and **Copy sort diagnostics** in the sorting group's long-press menu (beside Copy path). A snackbar confirms the copy.
 - What: plain text headed by the app version and the time in UTC with `Z`; the torrent's name, id and key; the auto-sorting setting; the stored category with its source and time, or none; the detected category and the rule that decided; every rule in order with each signal it measured, `✓` or `✗` and the value found (counts, shares, averages, the matched name or template); a summary per extension; then every file as `bytes<TAB>path` (over 120 files: the first 80, a count, the last 20).

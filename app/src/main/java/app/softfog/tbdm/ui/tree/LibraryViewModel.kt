@@ -295,7 +295,7 @@ class LibraryViewModel(
     suspend fun categoryInfo(torrentId: Long) = repo.categoryInfo(torrentId)
 
     /**
-     * Copy sort diagnostics (D-126): the torrent's files, setting, stored and detected category and
+     * Copy sort diagnostics (D-127): the torrent's files, setting, stored and detected category and
      * every rule's measurements, as plain text for the clipboard.
      */
     suspend fun sortDiagnostics(torrentId: Long, torrentName: String): String = withContext(Dispatchers.Default) {

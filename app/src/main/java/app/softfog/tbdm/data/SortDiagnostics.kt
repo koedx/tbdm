@@ -4,7 +4,7 @@ import java.time.Instant
 import java.time.temporal.ChronoUnit
 
 /**
- * Copy sort diagnostics (D-126, spec 17-auto-sorting.md): one torrent's auto-sort facts as plain
+ * Copy sort diagnostics (D-127, spec 17-auto-sorting.md): one torrent's auto-sort facts as plain
  * text the user can paste back, so the rules are refined against real file lists. Built from
  * [Categorizer.explain], so every rule and signal the detector measures is printed without a
  * second copy of the rules here. Pure, covered by `CategorizerTest`.
