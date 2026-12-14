@@ -56,6 +56,19 @@ private val DarkColors = darkColorScheme(
     outline = Color(0xFF8D9199),
 )
 
+/**
+ * Tabular figures (D-125): every digit takes the same width, so sizes, percentages, speeds and
+ * counts that change in place don't make the line jitter, and columns of numbers line up.
+ */
+private val TabularTypography = androidx.compose.material3.Typography().let { t ->
+    fun androidx.compose.ui.text.TextStyle.tnum() = copy(fontFeatureSettings = "tnum")
+    t.copy(
+        titleLarge = t.titleLarge.tnum(), titleMedium = t.titleMedium.tnum(), titleSmall = t.titleSmall.tnum(),
+        bodyLarge = t.bodyLarge.tnum(), bodyMedium = t.bodyMedium.tnum(), bodySmall = t.bodySmall.tnum(),
+        labelLarge = t.labelLarge.tnum(), labelMedium = t.labelMedium.tnum(), labelSmall = t.labelSmall.tnum(),
+    )
+}
+
 @Composable
 fun TbdmTheme(content: @Composable () -> Unit) {
     val dark = isSystemInDarkTheme()
@@ -67,5 +80,5 @@ fun TbdmTheme(content: @Composable () -> Unit) {
         dark -> DarkColors
         else -> LightColors
     }
-    MaterialTheme(colorScheme = colors, content = content)
+    MaterialTheme(colorScheme = colors, typography = TabularTypography, content = content)
 }

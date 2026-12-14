@@ -8,6 +8,7 @@ starts with its highlights; changes land in Unreleased with the commit that make
 ## [Unreleased]
 
 ### Highlights
+- Calmer screens: the filter looks like a search bar; on phones Sort and Expand all are in the filter menu; while you select, the selection bar takes the top bar's place; notices share one slot ("Next notice"); details open as a sheet you swipe away; numbers no longer jiggle as they change. Completed and Saved show where copies are inline and get the scrub handle. Saved lists the places you can open first, and while you filter, the best match first
 - Sessions offline: while the phone can't be reached, queue changes, Watched, Saved marks, the speed limit and settings wait for it. When it's back, nothing is sent until you review them: each change shows what changed on the phone meanwhile (say, a file it already finished), and you send the ones you tick, drop the rest, or look first. Rows show "waiting to send" and the strip says how many wait. Things that need the phone's answer (moving files, removing torrents, Start) say they need it connected
 - Library rows are calmer: the first line under the name is TorBox's facts, the second what TBxDM did with it, with a small glyph for where copies are (phone, SD card, another device; hollow when the card is out). The right edge has only ⊕ or ⊖; ⊕ is coloured when some files are already queued or saved
 - Tapping ⊕ on something partly queued or saved asks first: only the new files by default, or also download again the ones saved elsewhere. Files saved here are never downloaded again

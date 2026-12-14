@@ -1282,6 +1282,11 @@ class LibraryViewModel(
         if (node !is Node.File) expanded.update { if (node.key in it) it - node.key else it + node.key }
     }
 
+    /** Closes the details sheet (D-125): swipe it down, its ×, or Back. */
+    fun closeDetails() {
+        _focused.value = null
+    }
+
     fun expandAllBelow(node: Node) {
         _focused.value = node
         expanded.update { it + TreeBuilder.allBelow(node) }

@@ -27,7 +27,7 @@
 - Select first, then act. Checkboxes change only a working selection kept in memory; nothing is queued, removed or changed by selecting.
 - Tri-state checkboxes: all files below selected, some, none. A folder's checkbox selects every file below it, or deselects them all when all are selected; sub-folders and files can then be changed one by one.
 - Selecting while filtered affects only the visible files. The selection survives scrolling, collapsing and changing the filter.
-- While anything is selected, a command bar sits above the download strip: × (clear), "N selected · size", Select all (shown), ⋮ (Invert shown, Skip, Clear selection), and the labelled actions **Add to queue** and **Remove from queue**.
+- While anything is selected, a command bar replaces the top bar (D-125): × (clear), "N selected · size", Select all (shown), ⋮ (Invert shown, Skip, Clear selection), and the labelled actions **Add to queue** and **Remove from queue**.
 - Add to queue appends the selected files not yet queued, in tree order, then clears the selection; the message says how many were added and already queued and offers Undo.
 - Remove from queue asks once with counts (D-033), then removes them; the message offers Undo, which puts the jobs back, with their states, at the end of the queue.
 - Skip marks the selected unfinished jobs Skipped (Undo restores their states).
@@ -54,7 +54,7 @@
 - The info panel above it has tappable fields: Destination (where and why: "default" or "set on Season 1"; opens the picker with a scope choice: this item only, this folder and everything below, reset to inherited), Status (state, position, %, bytes), Free space at that destination against what is still needed.
 
 ## Info pane and footer
-- Bottom info pane: full path of the focused node, counts and sizes, and contextual actions. For a torrent it also shows the date added to the account and, separately, the date TorBox first cached it (`cached_at`). Only the date added is used for sorting. Actions are atomic chips (an action is never split from its label when wrapping).
+- Bottom info pane, shown as a standard bottom sheet (D-125: drag handle, ×, swipe down or Back closes it): full path of the focused node, counts and sizes, and contextual actions. For a torrent it also shows the date added to the account and, separately, the date TorBox first cached it (`cached_at`). Only the date added is used for sorting. Actions are atomic chips (an action is never split from its label when wrapping).
 - **Breadcrumb (D-123)**, replacing the "Saves to:" and "Sorted into:" lines and the path line: the final path as tonal pills in three groups, each with a caption under it, wrapping between groups only:
   - storage and base folder, with the storage glyph and the storage's Saved name (`Download/torbox` shows as `torbox`, D-067); caption: why ("default folder", "set here", "set on Season 1", "set on the torrent"); tap: the destination dialog (`09-storage.md`);
   - the sorting folder, or "no sorting folder"; caption: "detected", "your choice", "kept", "fixed since first download" or "auto-sorting off"; tap: Sort into (`17-auto-sorting.md`);

@@ -96,10 +96,6 @@ fun SavedScreen(vm: LibraryViewModel, destination: String, onNavigate: (Dest) ->
     var removing by remember { mutableStateOf<EndpointEntity?>(null) }
     if (selected.isNotEmpty()) BackHandler { selected.clear() }
 
-    // Places this device can see first, then cards that are out, then other devices.
-    val places = remember(endpoints, mounted) {
-        endpoints.sortedWith(compareBy<EndpointEntity> { if (it.volumeId == null) 2 else if (it.volumeId in mounted) 0 else 1 }.thenBy { it.name.lowercase() })
-    }
     // The filter (D-121): the Library's fzf syntax over each file's TorBox path. While it is set,
     // only matching files show, their torrents open, and torrents follow their best match.
     var query by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
@@ -107,6 +103,9 @@ fun SavedScreen(vm: LibraryViewModel, destination: String, onNavigate: (Dest) ->
     val ranks = remember(records, query) { SavedFilter.ranks(records, query) }
     val shownRecords = remember(records, ranks) { if (ranks == null) records else records.filter { SavedPaths.recordKey(it) in ranks } }
     val byPlace = remember(shownRecords) { shownRecords.groupBy { it.endpointId } }
+    // Places attached now first, then cards that are out, then other devices; within each, the
+    // best match first while filtering, else A to Z (D-125).
+    val places = remember(endpoints, mounted, byPlace, ranks) { SavedFilter.orderPlaces(endpoints, mounted.keys, byPlace, ranks) }
 
     Scaffold(
         topBar = {
@@ -181,7 +180,10 @@ fun SavedScreen(vm: LibraryViewModel, destination: String, onNavigate: (Dest) ->
         },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
-        LazyColumn(Modifier.fillMaxSize().padding(padding)) {
+        // The scrub handle (D-125), as in the Library, for long lists of places and torrents.
+        val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+        Box(Modifier.fillMaxSize().padding(padding)) {
+        LazyColumn(Modifier.fillMaxSize(), state = listState) {
             item(key = "intro") {
                 Text(
                     "Where your offline copies are. Mark where files live so you know what's available without downloading again.",
@@ -239,6 +241,8 @@ fun SavedScreen(vm: LibraryViewModel, destination: String, onNavigate: (Dest) ->
                 }
                 item(key = "d:${e.id}") { HorizontalDivider() }
             }
+        }
+        app.softfog.tbdm.ui.common.ScrubHandle(listState, labelFor = { null }, modifier = Modifier.align(Alignment.TopEnd))
         }
     }
 
@@ -371,17 +375,10 @@ private fun RecordLine(r: SavedFileEntity, state: SavedState?, place: String, se
                 color = if (state == SavedState.Missing) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        when (state) {
-            SavedState.Missing -> IconButton(onClick = onRelink) {
-                Icon(painterResource(R.drawable.ic_error), contentDescription = "Missing: relink or forget", tint = MaterialTheme.colorScheme.error)
-            }
-            else -> Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                Icon(painterResource(R.drawable.ic_offline_pin), contentDescription = if (state == SavedState.Away) "Saved, away" else "Saved, here", tint = MaterialTheme.colorScheme.tertiary)
-                if (state == SavedState.Away) Icon(
-                    painterResource(R.drawable.ic_cloud_off), contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(12.dp).align(Alignment.BottomEnd),
-                )
-            }
+        // The right edge holds an action only (D-125): relink when missing. Here or away is on the
+        // status line and in the place's header glyph.
+        if (state == SavedState.Missing) IconButton(onClick = onRelink) {
+            Icon(painterResource(R.drawable.ic_error), contentDescription = "Missing: relink or forget", tint = MaterialTheme.colorScheme.error)
         }
     }
 }
