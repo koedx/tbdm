@@ -240,6 +240,7 @@ class LibraryRepository(
     val categories: Flow<List<TorrentCategoryEntity>> = merged { it.categories }
     suspend fun categoriesNow(): List<TorrentCategoryEntity> = all().flatMap { it.categoriesNow() }
     suspend fun detect(torrentId: Long): Category = ownerOf(torrentId).detect(torrentId)
+    suspend fun categoryFiles(torrentId: Long): List<Categorizer.Entry> = ownerOf(torrentId).categoryFiles(torrentId)
     suspend fun categoryInfo(torrentId: Long): Pair<TorrentCategoryEntity?, Category> = ownerOf(torrentId).categoryInfo(torrentId)
     suspend fun freezeCategory(torrentId: Long, defaultDestination: String) = ownerOf(torrentId).freezeCategory(torrentId, defaultDestination)
     suspend fun setCategory(torrentId: Long, category: Category) = ownerOf(torrentId).setCategory(torrentId, category)

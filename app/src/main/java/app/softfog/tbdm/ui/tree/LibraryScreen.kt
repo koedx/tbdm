@@ -44,6 +44,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -598,6 +599,16 @@ private fun InfoPane(node: Node, vm: LibraryViewModel, defaultDestination: Strin
     val stored = info?.first?.let { Category.of(it.category) }
     val category = stored ?: if (autoSort) info?.second ?: Category.None else Category.None
     var pickingCategory by remember(node.key) { mutableStateOf(false) }
+    // Copy sort diagnostics (D-127): from the Sort into dialog and the sorting group's long press.
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val copySortDiagnostics: () -> Unit = {
+        scope.launch {
+            val text = vm.sortDiagnostics(node.owningTorrentId, node.path.substringBefore('/'))
+            clipboard.setText(androidx.compose.ui.text.AnnotatedString(text))
+            vm.say("Sort diagnostics copied: paste them into the chat about auto-sorting")
+        }
+    }
     Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         val torboxAdded by vm.manage.torboxAddedAt.collectAsStateWithLifecycle()
         Text(infoLine(node, torboxAdded[node.owningTorrentId]), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -618,7 +629,7 @@ private fun InfoPane(node: Node, vm: LibraryViewModel, defaultDestination: Strin
         )
         val storageAway = app.softfog.tbdm.data.SavedPaths.locate(resolved.base, app.softfog.tbdm.storage.SafBackend.primaryRoot.path)
             ?.volumeId?.let { it != app.softfog.tbdm.data.SavedPaths.PRIMARY && it !in mounted } ?: false
-        BreadcrumbLine(crumbs, storageAway, onOpen = { kind ->
+        BreadcrumbLine(crumbs, storageAway, onCopySortDiagnostics = copySortDiagnostics.takeIf { info != null }, onOpen = { kind ->
             when (kind) {
                 Breadcrumb.Kind.Destination -> picking = true
                 Breadcrumb.Kind.Sorting -> pickingCategory = true
@@ -631,6 +642,7 @@ private fun InfoPane(node: Node, vm: LibraryViewModel, defaultDestination: Strin
             current = category,
             detected = info?.second,
             onPick = { c -> pickingCategory = false; vm.chooseCategory(node.owningTorrentId, node.path.substringBefore('/'), c) },
+            onCopyDiagnostics = copySortDiagnostics,
             onDismiss = { pickingCategory = false },
         )
         // Each action is one chip, so a label never wraps away from its action.
@@ -678,7 +690,7 @@ private fun categoryCaption(stored: TorrentCategoryEntity?, autoSort: Boolean): 
  */
 @OptIn(ExperimentalFoundationApi::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun BreadcrumbLine(crumbs: Breadcrumb.Crumbs, storageAway: Boolean, onOpen: (Breadcrumb.Kind) -> Unit) {
+private fun BreadcrumbLine(crumbs: Breadcrumb.Crumbs, storageAway: Boolean, onCopySortDiagnostics: (() -> Unit)?, onOpen: (Breadcrumb.Kind) -> Unit) {
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     var popup by remember(crumbs.fullPath) { mutableStateOf<Breadcrumb.Kind?>(null) }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -713,6 +725,11 @@ private fun BreadcrumbLine(crumbs: Breadcrumb.Crumbs, storageAway: Boolean, onOp
                         leadingIcon = { Icon(painterResource(R.drawable.ic_content_paste), contentDescription = null) },
                         onClick = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(crumbs.fullPath)); popup = null },
                     )
+                    if (g.kind == Breadcrumb.Kind.Sorting && onCopySortDiagnostics != null) DropdownMenuItem(
+                        text = { Text("Copy sort diagnostics") },
+                        leadingIcon = { Icon(painterResource(R.drawable.ic_content_paste), contentDescription = null) },
+                        onClick = { onCopySortDiagnostics(); popup = null },
+                    )
                 }
             }
         }
@@ -721,7 +738,7 @@ private fun BreadcrumbLine(crumbs: Breadcrumb.Crumbs, storageAway: Boolean, onOp
 
 /** Choose a torrent's sorting folder (D-066): one tap picks, the detected one is marked. */
 @Composable
-private fun CategoryDialog(torrentName: String, current: Category, detected: Category?, onPick: (Category) -> Unit, onDismiss: () -> Unit) {
+private fun CategoryDialog(torrentName: String, current: Category, detected: Category?, onPick: (Category) -> Unit, onCopyDiagnostics: () -> Unit, onDismiss: () -> Unit) {
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Sort into") },
@@ -739,7 +756,8 @@ private fun CategoryDialog(torrentName: String, current: Category, detected: Cat
                 }
             }
         },
-        confirmButton = {},
+        // Wrong guess? Copy diagnostics (D-127) puts what the rules measured on the clipboard.
+        confirmButton = { androidx.compose.material3.TextButton(onClick = onCopyDiagnostics) { Text("Copy diagnostics") } },
         dismissButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }

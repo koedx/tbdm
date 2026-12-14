@@ -294,6 +294,25 @@ class LibraryViewModel(
     /** A torrent's stored sorting folder, if any, and the one the rules detect (D-066). */
     suspend fun categoryInfo(torrentId: Long) = repo.categoryInfo(torrentId)
 
+    /**
+     * Copy sort diagnostics (D-127): the torrent's files, setting, stored and detected category and
+     * every rule's measurements, as plain text for the clipboard.
+     */
+    suspend fun sortDiagnostics(torrentId: Long, torrentName: String): String = withContext(Dispatchers.Default) {
+        val stored = repo.categoryInfo(torrentId).first
+        app.softfog.tbdm.data.SortDiagnostics.text(
+            app.softfog.tbdm.data.SortDiagnostics.Input(
+                torrentName = torrentName,
+                torrentId = torrentId,
+                torrentKey = repo.torrentKeys()[torrentId],
+                files = repo.categoryFiles(torrentId),
+                stored = stored,
+                autoSort = repo.autoSortNow(),
+                appVersion = AppInfo.HUD,
+            ),
+        )
+    }
+
     /** Download folder (spec 09-storage.md). */
     val destination: StateFlow<String> =
         destinationFlow.stateIn(viewModelScope, SharingStarted.Eagerly, ProfileStore.DEFAULT_DESTINATION)
