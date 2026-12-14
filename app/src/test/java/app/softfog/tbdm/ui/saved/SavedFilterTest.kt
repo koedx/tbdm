@@ -32,7 +32,7 @@ class SavedFilterTest {
         assertNull(SavedFilter.best(records, emptyMap()))
     }
 
-    @Test fun `places: attached first, then ranked by best match within each tier`() {
+    @Test fun `places attached first, then ranked by best match within each tier`() {
         fun ep(id: String, name: String, vol: String?) = app.softfog.tbdm.data.EndpointEntity(id, name, vol, createdAt = "2026-12-13T00:00:00Z")
         val phone = ep("primary", "Phone", "primary")
         val card = ep("card", "SD card", "AB12")
