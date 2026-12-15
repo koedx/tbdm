@@ -72,6 +72,7 @@ object SettingsRegistry {
         "meta:active_account" to "a session mirror's record of the host's browsing account (D-118)",
         "meta:completed_view" to "view preference, chosen on the view itself",
         "meta:library_categories" to "view preference, chosen on the view itself",
+        "prefs:view/detailsSheet" to "view preference, chosen on the view itself (ⓘ in the Library's top bar, D-129)",
     )
 
     fun byId(id: String): SettingDef = all.first { it.id == id }

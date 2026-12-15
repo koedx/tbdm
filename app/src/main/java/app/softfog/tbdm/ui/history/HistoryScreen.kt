@@ -2,7 +2,17 @@ package app.softfog.tbdm.ui.history
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.InputChip
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.drawText
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,12 +25,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.Card
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -41,7 +46,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -58,16 +62,16 @@ import app.softfog.tbdm.ui.tree.DownloadStrip
 import app.softfog.tbdm.ui.tree.LibraryViewModel
 import app.softfog.tbdm.ui.tree.rememberDownloadStarter
 import java.time.LocalDate
-import java.time.YearMonth
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
 
 /**
- * History (D-062): the dashboard on top (period, totals, bytes per day), the log of the same period
- * below (the Android Data usage layout). The last 7 days are listed in full; older downloads sit
- * under collapsible Year > Month > Week headers with their totals. Reads the download journal.
+ * History (D-062, D-128): a usage chart like Android's Data usage and Battery usage. Day, Week,
+ * Month or Year; ‹ › (or a swipe) step the period; tapping a bar shows that hour, day or month,
+ * long press opens it on the finer scale. The total and the log below follow what is shown,
+ * newest first. Reads the download journal.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -83,13 +87,20 @@ fun HistoryScreen(vm: LibraryViewModel, onNavigate: (Dest) -> Unit, onOpenLog: (
     val startDownloads = rememberDownloadStarter(vm, snackbar)
     val zone = ZoneId.systemDefault()
     val today = LocalDate.now(zone)
-    var periodKey by rememberSaveable { mutableStateOf("7") }
-    val period = periodOf(periodKey)
-    val entries = remember(all, periodKey, today) { HistoryModel.inPeriod(all, period, today, zone) }
-    val totals = remember(entries) { Totals.of(entries) }
-    val daily = remember(all, periodKey, today) { HistoryModel.daily(all, period, today, zone) }
-    val sections = remember(entries, today) { HistoryModel.sections(entries, today, zone) }
-    val months = remember(all) { HistoryModel.months(all, zone) }
+    // The usage chart's state (D-128): scale, the period shown (its first day) and the tapped bar.
+    var scaleName by rememberSaveable { mutableStateOf(Scale.Week.name) }
+    val scale = Scale.valueOf(scaleName)
+    var startDay by rememberSaveable { mutableStateOf(Window.of(Scale.Week, today).start.toEpochDay()) }
+    var selected by rememberSaveable { mutableStateOf(-1) }
+    val window = Window(scale, LocalDate.ofEpochDay(startDay))
+    val go: (Window) -> Unit = { w -> scaleName = w.scale.name; startDay = w.start.toEpochDay(); selected = -1 }
+    val inWindow = remember(all, window) { HistoryModel.inWindow(all, window, zone) }
+    val bars = remember(inWindow, window) { HistoryModel.bars(inWindow, window, zone) }
+    val slice = bars.getOrNull(selected)?.slice
+    val shown = remember(inWindow, slice) { if (slice == null) inWindow else HistoryModel.between(inWindow, slice.from, slice.to, zone) }
+    val totals = remember(shown) { Totals.of(shown) }
+    val groups = remember(shown, scale, slice) { HistoryModel.groups(shown, HistoryModel.grain(scale, slice != null), zone) }
+    val first = remember(all) { HistoryModel.firstDay(all, zone) }
     val open = remember { mutableStateMapOf<String, Boolean>() }
 
     Scaffold(
@@ -116,9 +127,26 @@ fun HistoryScreen(vm: LibraryViewModel, onNavigate: (Dest) -> Unit, onOpenLog: (
     ) { padding ->
       androidx.compose.runtime.CompositionLocalProvider(app.softfog.tbdm.ui.tree.LocalAccountMarkers provides markers) {
         LazyColumn(Modifier.fillMaxSize().padding(padding)) {
-            item(key = "periods") { PeriodChips(periodKey, months, onPick = { periodKey = it }) }
-            item(key = "totals") { TotalsCard(period.label, totals) }
-            item(key = "chart") { DailyChart(daily) }
+            item(key = "scale") {
+                ScaleSwitch(scale) { go(Window.of(it, if (window.start <= today && today < window.end) today else window.start)) }
+            }
+            item(key = "period") {
+                PeriodLine(
+                    title = if (slice != null) sliceTitle(scale, slice, today) else windowTitle(window, today),
+                    selected = slice != null, onClear = { selected = -1 },
+                    back = HistoryModel.canStep(window, -1, first, today).takeIf { it }?.let { { go(window.step(-1)) } },
+                    forward = HistoryModel.canStep(window, 1, first, today).takeIf { it }?.let { { go(window.step(1)) } },
+                )
+            }
+            item(key = "totals") { TotalsLine(totals, of = if (slice != null) Totals.of(inWindow).bytes to windowTitle(window, today) else null) }
+            item(key = "chart") {
+                UsageChart(
+                    bars, selected, scale,
+                    onTap = { i -> selected = if (selected == i) -1 else i },
+                    onLongPress = { i -> scale.finer?.let { f -> go(Window.of(f, bars[i].slice.from.toLocalDate())) } },
+                    onSwipe = { by -> if (HistoryModel.canStep(window, by, first, today)) go(window.step(by)) },
+                )
+            }
             if (all.isEmpty()) {
                 item(key = "empty") {
                     Text(
@@ -126,25 +154,15 @@ fun HistoryScreen(vm: LibraryViewModel, onNavigate: (Dest) -> Unit, onOpenLog: (
                         style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(24.dp),
                     )
                 }
-            } else if (entries.isEmpty()) {
-                item(key = "none") { Text("No downloads in this period.", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(16.dp)) }
+            } else if (shown.isEmpty()) {
+                item(key = "none") { Text(if (slice != null) "Nothing finished then." else "No downloads in this period.", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(16.dp)) }
             }
-            if (sections.recent.isNotEmpty()) {
-                item(key = "recentHeader") { SectionHeader("Last 7 days", Totals.of(sections.recent), expanded = null, onClick = {}) }
-                items(sections.recent, key = { "e${it.id}" }) { EntryLine(it) }
-            }
-            sections.older.forEach { y ->
-                val yk = "y${y.year}"
-                item(key = yk) { SectionHeader(y.year.toString(), y.totals, open[yk] == true) { open[yk] = open[yk] != true } }
-                if (open[yk] == true) y.months.forEach { m ->
-                    val mk = "m${m.month}"
-                    item(key = mk) { SectionHeader(monthName(m.month), m.totals, open[mk] == true, indent = 1) { open[mk] = open[mk] != true } }
-                    if (open[mk] == true) m.weeks.forEach { w ->
-                        val wk = "w${w.start}"
-                        item(key = wk) { SectionHeader("Week of ${LocalTime.shortDate(w.start.atStartOfDay(zone).toInstant().toEpochMilli())}", w.totals, open[wk] == true, indent = 2) { open[wk] = open[wk] != true } }
-                        if (open[wk] == true) entryItems(w.entries)
-                    }
-                }
+            groups.forEach { g ->
+                val k = "g${g.grain}${g.start}"
+                // A whole Year's months fold (they can hold hundreds of files); hours and days are listed open.
+                val folds = g.grain == Grain.Month
+                item(key = k) { SectionHeader(groupTitle(g, today), g.totals, if (folds) open[k] == true else null) { open[k] = open[k] != true } }
+                if (!folds || open[k] == true) entryItems(g.entries)
             }
         }
       }
@@ -153,90 +171,168 @@ fun HistoryScreen(vm: LibraryViewModel, onNavigate: (Dest) -> Unit, onOpenLog: (
 
 private fun LazyListScope.entryItems(list: List<JournalEntity>) = items(list, key = { "e${it.id}" }) { EntryLine(it) }
 
-private fun periodOf(key: String): Period = when {
-    key == "30" -> Period.LastDays(30)
-    key == "month" -> Period.ThisMonth
-    key.startsWith("m:") -> runCatching { Period.Month(YearMonth.parse(key.removePrefix("m:"))) }.getOrDefault(Period.LastDays(7))
-    else -> Period.LastDays(7)
+private val Locale0: Locale get() = Locale.getDefault()
+private fun fmt(p: String) = DateTimeFormatter.ofPattern(p, Locale0)
+private fun monthTitle(d: LocalDate, today: LocalDate) =
+    d.month.getDisplayName(TextStyle.FULL, Locale0) + if (d.year != today.year) " ${d.year}" else ""
+private fun dayTitle(d: LocalDate, today: LocalDate) = when (d) {
+    today -> "Today, " + fmt("MMM d").format(d)
+    today.minusDays(1) -> "Yesterday, " + fmt("MMM d").format(d)
+    else -> fmt(if (d.year == today.year) "EEE, MMM d" else "EEE, MMM d, yyyy").format(d)
 }
 
-private fun monthName(m: YearMonth): String =
-    m.month.getDisplayName(TextStyle.FULL, Locale.getDefault()) + if (m.year != LocalDate.now().year) " ${m.year}" else ""
+/** "Dec 8 – 14", "Nov 30 – Dec 6", "December", "2026", "Today, Dec 14". */
+private fun windowTitle(w: Window, today: LocalDate): String = when (w.scale) {
+    Scale.Day -> dayTitle(w.start, today)
+    Scale.Week -> {
+        val last = w.end.minusDays(1)
+        val y = if (last.year != today.year) ", ${last.year}" else ""
+        fmt("MMM d").format(w.start) + " – " + (if (last.month == w.start.month) fmt("d") else fmt("MMM d")).format(last) + y
+    }
+    Scale.Month -> monthTitle(w.start, today)
+    Scale.Year -> w.start.year.toString()
+}
 
-/** 7 days · 30 days · This month · a chosen month (D-062). */
+/** The tapped bar: "21:00–22:00", "Thu, Dec 11", "November". */
+private fun sliceTitle(scale: Scale, s: Slice, today: LocalDate): String = when (scale) {
+    Scale.Day -> fmt("HH:mm").format(s.from) + "–" + fmt("HH:mm").format(s.to) + ", " + fmt("MMM d").format(s.from)
+    Scale.Week, Scale.Month -> dayTitle(s.from.toLocalDate(), today)
+    Scale.Year -> monthTitle(s.from.toLocalDate(), today)
+}
+
+private fun groupTitle(g: LogGroup, today: LocalDate): String = when (g.grain) {
+    Grain.Hour -> fmt("HH:00").format(g.start) + if (g.start.toLocalDate() != today) " · " + fmt("MMM d").format(g.start) else ""
+    Grain.Day -> dayTitle(g.start.toLocalDate(), today)
+    Grain.Month -> monthTitle(g.start.toLocalDate(), today)
+}
+
+/** Day · Week · Month · Year (D-128), Material's segmented button. */
 @Composable
-private fun PeriodChips(key: String, months: List<YearMonth>, onPick: (String) -> Unit) {
-    var menu by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FilterChip(selected = key == "7", onClick = { onPick("7") }, label = { Text("7 days") })
-        FilterChip(selected = key == "30", onClick = { onPick("30") }, label = { Text("30 days") })
-        FilterChip(selected = key == "month", onClick = { onPick("month") }, label = { Text("This month") })
-        Box {
-            val chosen = key.startsWith("m:")
-            FilterChip(
-                selected = chosen, onClick = { menu = true },
-                label = { Text(if (chosen) monthName(YearMonth.parse(key.removePrefix("m:"))) else "Month") },
-                trailingIcon = { Icon(painterResource(R.drawable.ic_expand_more), contentDescription = null, modifier = Modifier.size(18.dp)) },
+private fun ScaleSwitch(scale: Scale, onPick: (Scale) -> Unit) {
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
+        Scale.entries.forEachIndexed { i, s ->
+            SegmentedButton(selected = s == scale, onClick = { onPick(s) }, shape = SegmentedButtonDefaults.itemShape(i, Scale.entries.size)) { Text(s.label) }
+        }
+    }
+}
+
+/** ‹ title › ; a tapped bar's title carries × to go back to the whole period. */
+@Composable
+private fun PeriodLine(title: String, selected: Boolean, onClear: () -> Unit, back: (() -> Unit)?, forward: (() -> Unit)?) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = { back?.invoke() }, enabled = back != null) { Icon(painterResource(R.drawable.ic_chevron_left), contentDescription = "Previous period") }
+        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+            Text(title, style = MaterialTheme.typography.titleSmall)
+            if (selected) InputChip(
+                selected = true, onClick = onClear, label = { Text("Whole period") },
+                trailingIcon = { Icon(painterResource(R.drawable.ic_close), contentDescription = "Show the whole period", modifier = Modifier.size(16.dp)) },
+                modifier = Modifier.padding(start = 8.dp),
             )
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                if (months.isEmpty()) DropdownMenuItem(text = { Text("No months yet") }, onClick = { menu = false }, enabled = false)
-                months.forEach { m -> DropdownMenuItem(text = { Text(monthName(m)) }, onClick = { menu = false; onPick("m:$m") }) }
-            }
         }
+        IconButton(onClick = { forward?.invoke() }, enabled = forward != null) { Icon(painterResource(R.drawable.ic_chevron_right), contentDescription = "Next period") }
     }
 }
 
+/** The big number: bytes, then files and average speed; for a tapped bar, also the period's total. */
 @Composable
-private fun TotalsCard(label: String, t: Totals) {
-    Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
-        Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-            Stat("Files", t.files.toString())
-            Stat("Downloaded", formatBytes(t.bytes))
-            Stat("Avg speed", if (t.seconds > 0) "${formatBytes(t.avgBytesPerSecond)}/s" else "–")
-        }
-        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 16.dp, bottom = 8.dp))
+private fun TotalsLine(t: Totals, of: Pair<Long, String>?) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+        Text(formatBytes(t.bytes), style = MaterialTheme.typography.headlineSmall)
+        Text(
+            listOfNotNull(
+                "${t.files} ${if (t.files == 1) "file" else "files"}",
+                if (t.seconds > 0) "avg ${formatBytes(t.avgBytesPerSecond)}/s" else null,
+                of?.let { (bytes, label) -> "of ${formatBytes(bytes)} in $label" },
+            ).joinToString(" · "),
+            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
+/**
+ * The usage chart (D-128): one bar per hour, day or month. Tap selects a bar (again: whole
+ * period), long press opens it on the finer scale, a horizontal swipe steps the period.
+ * Two dashed gridlines carry the scale's half and full height. Drawn with Canvas (no chart library).
+ */
 @Composable
-private fun Stat(name: String, value: String) {
-    Column {
-        Text(value, style = MaterialTheme.typography.titleMedium)
-        Text(name, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
-/** Bytes per day as bars, oldest left; the tallest day and the first and last dates are labelled. */
-@Composable
-private fun DailyChart(days: List<Pair<LocalDate, Long>>) {
-    if (days.isEmpty()) return
-    val max = days.maxOf { it.second }.coerceAtLeast(1)
-    val bar = MaterialTheme.colorScheme.primary
-    val base = MaterialTheme.colorScheme.outlineVariant
-    val locale = LocalConfiguration.current.locales[0]
-    val fmt = remember(locale) { DateTimeFormatter.ofPattern("MMM d", locale) }
+private fun UsageChart(bars: List<Bar>, selected: Int, scale: Scale, onTap: (Int) -> Unit, onLongPress: (Int) -> Unit, onSwipe: (Int) -> Unit) {
+    if (bars.isEmpty()) return
+    val max = bars.maxOf { it.bytes }.coerceAtLeast(1)
+    val on = MaterialTheme.colorScheme.primary
+    val dim = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+    val empty = MaterialTheme.colorScheme.outlineVariant
+    val grid = MaterialTheme.colorScheme.outlineVariant
+    val highlight = MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
+    val labelStyle = MaterialTheme.typography.labelSmall
+    val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    val swipeAt = with(androidx.compose.ui.platform.LocalDensity.current) { 64.dp.toPx() }
+    val labels = remember(bars, scale) { axisLabels(bars, scale) }
+    // The gesture detectors outlive recompositions: read the latest callbacks, not the first ones.
+    val tap by androidx.compose.runtime.rememberUpdatedState(onTap)
+    val press by androidx.compose.runtime.rememberUpdatedState(onLongPress)
+    val swipe by androidx.compose.runtime.rememberUpdatedState(onSwipe)
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-        Text("Per day · peak ${formatBytes(days.maxOf { it.second })}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Canvas(
-            Modifier.fillMaxWidth().height(88.dp).padding(top = 4.dp)
-                .semantics { contentDescription = "Bytes downloaded per day, ${days.size} days" },
+            Modifier.fillMaxWidth().height(140.dp)
+                .semantics { contentDescription = "Bytes downloaded per ${if (scale == Scale.Day) "hour" else if (scale == Scale.Year) "month" else "day"}, ${bars.size} bars. Tap a bar to see it, long press to open it." }
+                .pointerInput(bars.size) {
+                    fun at(x: Float) = (x / (size.width / bars.size)).toInt().coerceIn(0, bars.size - 1)
+                    detectTapGestures(onTap = { tap(at(it.x)) }, onLongPress = { press(at(it.x)) })
+                }
+                .pointerInput(bars.size) {
+                    var dx = 0f
+                    detectHorizontalDragGestures(
+                        onDragStart = { dx = 0f },
+                        onDragEnd = { if (dx > swipeAt) swipe(-1) else if (dx < -swipeAt) swipe(1) },
+                    ) { _, d -> dx += d }
+                },
         ) {
-            val slot = size.width / days.size
-            val w = (slot * 0.7f).coerceAtLeast(1f)
-            days.forEachIndexed { i, (_, bytes) ->
-                val h = size.height * bytes / max
-                if (bytes > 0) drawRect(bar, topLeft = Offset(i * slot + (slot - w) / 2, size.height - h), size = Size(w, h))
+            val top = 14.dp.toPx()
+            val h = size.height - top
+            val slot = size.width / bars.size
+            val w = (slot * 0.72f).coerceAtLeast(1f)
+            if (selected in bars.indices) drawRect(highlight, Offset(selected * slot, 0f), Size(slot, size.height))
+            listOf(0.5f, 1f).forEach { f ->
+                val y = size.height - f * h
+                drawLine(grid, Offset(0f, y), Offset(size.width, y), strokeWidth = 1f, pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(6f, 6f)))
             }
-            drawLine(base, Offset(0f, size.height), Offset(size.width, size.height), strokeWidth = 1f)
+            bars.forEachIndexed { i, b ->
+                val bh = if (b.bytes > 0) (h * b.bytes / max).coerceAtLeast(3f) else 1f
+                val c = when { b.bytes == 0L -> empty; selected < 0 || selected == i -> on; else -> dim }
+                drawRect(c, Offset(i * slot + (slot - w) / 2, size.height - bh), Size(w, bh))
+            }
+            listOf(0.5f, 1f).forEach { f ->
+                val y = size.height - f * h
+                val t = measurer.measure(formatBytes((max * f).toLong()), labelStyle.copy(color = labelColor))
+                drawText(t, topLeft = Offset(size.width - t.size.width, y - t.size.height))
+            }
         }
-        Row(Modifier.fillMaxWidth()) {
-            Text(fmt.format(days.first().first), style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
-            Text(fmt.format(days.last().first), style = MaterialTheme.typography.labelSmall)
+        Box(Modifier.fillMaxWidth().height(16.dp)) {
+            androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+                val slot = maxWidth / bars.size
+                labels.forEach { (i, text) ->
+                    Text(
+                        text, style = labelStyle,
+                        color = if (i == selected) MaterialTheme.colorScheme.onSurface else labelColor,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 1, softWrap = false,
+                        modifier = Modifier.width(slot * 3).offset(x = slot * i - slot),
+                    )
+                }
+            }
         }
     }
 }
 
-/** A Year, Month or Week header with its totals; [expanded] null for a header that doesn't fold. */
+/** Which bars get a label under the chart: every hour divisible by 6, every weekday, every 7th day, every month. */
+private fun axisLabels(bars: List<Bar>, scale: Scale): List<Pair<Int, String>> = when (scale) {
+    Scale.Day -> listOf(0, 6, 12, 18).map { it to it.toString() }
+    Scale.Week -> bars.map { it.slice.index to it.slice.from.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale0) }
+    Scale.Month -> bars.filter { it.slice.index % 7 == 0 }.map { it.slice.index to (it.slice.index + 1).toString() }
+    Scale.Year -> bars.map { it.slice.index to it.slice.from.month.getDisplayName(TextStyle.NARROW, Locale0) }
+}
+
+/** An hour, day or month header with its totals; [expanded] null for a header that doesn't fold. */
 @Composable
 private fun SectionHeader(title: String, t: Totals, expanded: Boolean?, indent: Int = 0, onClick: () -> Unit) {
     Row(

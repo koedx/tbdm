@@ -155,7 +155,7 @@ fun SavedScreen(vm: LibraryViewModel, destination: String, onNavigate: (Dest) ->
                         trailingIcon = {
                             Row {
                                 if (query.isNotEmpty()) IconAction(R.drawable.ic_close, "Clear filter", onClick = { query = "" })
-                                IconAction(R.drawable.ic_info, "Filter syntax help", onClick = { help = true })
+                                IconAction(R.drawable.ic_help_outline, "Filter syntax help", onClick = { help = true })
                                 // Expand all / Collapse all (D-119): every torrent under every place.
                                 if (records.isNotEmpty()) app.softfog.tbdm.ui.common.ExpandAllAction(
                                     shownRecords.any { open["t:${it.endpointId}:${it.torrentKey}"] ?: (ranks != null) },
