@@ -515,7 +515,7 @@ private fun TreeLine(row: TreeRow, focused: Boolean, onTap: () -> Unit, onLongPr
                 parts.forEach { p -> StatusPiece(p, dim, if (p.relink) onRelink else null) }
             }
         }
-        // The right edge holds only the row's action (D-123): ⊕, tinted when partly queued or saved, or ⊖.
+        // The right edge holds only the row's action (D-123): ⊕, filled when partly queued or saved (D-128), or ⊖.
         QuickAdd(RowStatus.action(row), onClick = onQuick)
     }
 }
@@ -548,8 +548,9 @@ private fun StatusPiece(p: RowStatus.Part, dim: Float, onClick: (() -> Unit)?) {
 }
 
 /**
- * ⊕ turns into ⊖ with a quarter turn and a crossfade (D-055). A partly queued or saved item keeps
- * ⊕ in the primary colour (D-123), so line 2's "of N" counts and the action read together.
+ * ⊕ turns into ⊖ with a quarter turn and a crossfade (D-055). A partly queued or saved item shows
+ * ⊕ as a filled disc in the primary colour (D-123, D-128), so line 2's "of N" counts and the action
+ * read together, and it stands out from the plain ⊕ by shape, not only by colour.
  */
 @Composable
 private fun QuickAdd(action: RowStatus.Action, onClick: () -> Unit) {
@@ -558,7 +559,14 @@ private fun QuickAdd(action: RowStatus.Action, onClick: () -> Unit) {
     IconButton(onClick = onClick) {
         androidx.compose.animation.Crossfade(queued, label = "quickAdd") { q ->
             Icon(
-                painterResource(if (q) R.drawable.ic_remove_circle else R.drawable.ic_add_circle),
+                painterResource(
+                    when {
+                        q -> R.drawable.ic_remove_circle
+                        // Partly queued or saved: a filled disc, so shape and colour both differ from the plain ⊕ (D-128).
+                        action == RowStatus.Action.AddPartial -> R.drawable.ic_add_circle_filled
+                        else -> R.drawable.ic_add_circle
+                    },
+                ),
                 contentDescription = when (action) {
                     RowStatus.Action.Remove -> "Remove from queue"
                     RowStatus.Action.AddPartial -> "Add the rest to the queue"

@@ -32,7 +32,7 @@ Glyphs are welcome where they make a screen quicker to scan or save space (glanc
 | Watched / partly watched | `visibility` / outlined, before "watched" on line 2 | Library (D-123) |
 | Queued, finished, paused, skipped | none: words | everywhere |
 
-Partly saved is no longer a glyph: it reads as the tinted ⊕ and line 2's "of N" counts (D-123). Actions are not states: ⊕/⊖ (add to and remove from the queue; ⊕ in the primary colour when partly queued or saved), `filter_list` (the filter menu, D-123), the filter chip's check, sort arrows, + (Add torrent), `unarchive` (Restore from the Archive, D-100; never ⊕, which is Add to queue), `delete` (the Remove from TorBox dialog's icon).
+Partly saved is no longer a glyph: it reads as the filled ⊕ (D-128) and line 2's "of N" counts (D-123). Actions are not states: ⊕/⊖ (add to and remove from the queue; ⊕ as a filled primary disc when partly queued or saved, D-128), `filter_list` (the filter menu, D-123), the filter chip's check, sort arrows, + (Add torrent), `unarchive` (Restore from the Archive, D-100; never ⊕, which is Add to queue), `delete` (the Remove from TorBox dialog's icon).
 
 ## Filter menu and scrub handle (D-123)
 - Filter options live in a funnel (`filter_list`) menu at the end of a view's filter field or summary row, not in a chip row: checkable items under section titles, **Show** for filters that hide things and **Group** for layout (by category, by folder). The menu stays open while items change. While a Show item hides something, the funnel carries a dot and the view says "N hidden by filters · Show all". Library and Completed use it.

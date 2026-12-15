@@ -8,6 +8,8 @@ starts with its highlights; changes land in Unreleased with the commit that make
 ## [Unreleased]
 
 ### Highlights
+- History works like Android's Data usage: pick Day, Week, Month or Year, step back with ‹ › or a swipe, tap a bar to see that hour, day or month in the list below, and long press it to open it (a month opens as Month, a day as Day)
+- In the Library, the ⊕ of something partly queued or saved is now a filled disc, so it no longer looks like a plain ⊕
 - Audiobooks split into many numbered MP3s (`Book - 01.mp3` … `Book - 54.mp3`) now sort into Audiobooks. If a torrent still lands in the wrong folder, tap its category in the details panel and use **Copy diagnostics** (or long-press the category): it copies what the sorting rules saw, ready to paste into a chat
 - Sessions: queue your own files on another device. Select files in your Library, then ⋮ → Queue on another device…. Your TorBox key stays on your device; only download links are sent. Private (on by default) shows them on the other device as "Private · <your device>" and encrypts their names and the start and end of each file; get them back with Remote access → Private files → Find private files, then Unpack (no extra space needed). Export key… / Import key… there lets your other devices unpack too. Guests can now add, start, skip and remove their own jobs. Update both devices
 - Easier to reach on a tablet: the filter, Sort and Expand all now sit at the bottom, above the download strip (Completed too). Each view keeps its place when you switch away and back. Add torrent moved to the top bar and the drawer, so nothing covers the last row any more
