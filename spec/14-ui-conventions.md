@@ -10,7 +10,7 @@ Standard Material 3 patterns ("bspp": best practice, standard patterns) for icon
 - Touch targets are at least 48 dp. Every tappable element shows Material's ripple (state layer) when pressed; actions that take time also change visibly ("Checking…", a spinner, a progress bar).
 - Long press on a list row starts selection; while selecting, a tap toggles a row. Every long-press action is also reachable without a long press, except the Start button's tools menu (`13-diagnostics.md`).
 - Verbs that change data (Add to queue, Remove from queue) are labelled buttons, not icons alone.
-- Search and filter fields: search icon at the start; clear (×) and help (ⓘ) at the end.
+- Search and filter fields: search icon at the start; clear (×) and help (`help_outline`, D-129) at the end.
 - Short help, option lists and forms (Add torrent) open in a bottom sheet; questions that need an answer open a dialog. A screen's creating action goes in its top bar and the drawer, never a floating button over a list (D-126; Library: + Add torrent).
 - Times shown are in the device's time zone and locale (D-045).
 
@@ -39,12 +39,12 @@ Partly saved is no longer a glyph: it reads as the filled ⊕ (D-128) and line 2
 - Long lists (taller than three screens) get the scrub handle (`05-tree-ui.md`): Library, Completed (bubble: the section) and Saved (no bubble).
 
 ## Screen chrome (D-125)
-- **Filter as a search bar**: the view's fzf field takes Material's search bar shape (filled, fully rounded, no outline). Its end holds Clear (while typing), Sort, Expand all / Collapse all and the funnel menu; the funnel's **View** section ends with **Filter syntax help** (the Library; Saved keeps ⓘ).
+- **Filter as a search bar**: the view's fzf field takes Material's search bar shape (filled, fully rounded, no outline). Its end holds Clear (while typing), Sort, Expand all / Collapse all and the funnel menu; the funnel's **View** section ends with **Filter syntax help** (the Library; Saved keeps the help icon).
 - **Reach bar (D-126, supersedes D-125's compact top bars)**: controls used while browsing sit at the bottom, in thumb reach on a tablet held in both hands (Material's large-screen guidance; why phone browsers moved the address bar down). Library and Saved: the filter bar above the download strip. Completed: a bar with the totals, Clear completed, Sort, Expand all and the funnel. The bar rides up above the keyboard (`imePadding`). The top bar keeps what is rarely touched: drawer, account, battery saver, Add torrent, refresh, ⋮.
 - **Nothing floats over a list (D-126)**: no element that stays on screen may cover a list's rows or their touch targets; there are no floating action buttons. If an overlay can't be avoided, the list gets bottom padding of the overlay's height + 8 dp so its last row scrolls clear. Transient elements (snackbars, the scrub handle while scrolling) are the only exception.
 - **Views keep their place (D-126)**: switching between Library, Transfers, History and Saved (or into Settings and back) keeps each view's scroll position, tab and open folders, per session and account (`rememberSaveableStateHolder` in `MainActivity`). An app restart starts at the top.
 - **Contextual selection bar**: while anything is selected, the selection bar replaces the top bar (Files and Gmail's pattern), tinted secondary container, under the status bar. Back clears the selection.
 - **One banner slot**: notices that need the user (TorBox rejected the key, restore from backup, interrupted downloads, in that order) share one slot; only the most urgent shows, with "Next notice (N more)" under it to step through the rest. None is hidden silently. The offline banner and SoftFog's update banner stay apart (they are status, not asks).
-- **Details as a bottom sheet**: the Library's details pane is a standard (non-modal) bottom sheet: rounded top, drag handle, ×. Swiping the handle down, ×, or Back closes it; the list above stays usable.
+- **Details as a bottom sheet**: the Library's details pane is a standard (non-modal) bottom sheet: rounded top, drag handle, ×, with peek and expanded heights; the list above stays usable. ⓘ (`info`) in the top bar turns Details on or off and the choice is kept (D-129); ⓘ means details or information only, help is `help_outline`.
 - **Tabular figures**: the app's title, body and label styles use tabular figures (`tnum`), so sizes, percentages, speeds and counts don't shift as they change, and columns of numbers line up.
 - **Right edge = action only** also on Completed and Saved rows: relink (`error`) when a file is missing; saved state is on the status line (Completed: the storage glyph before the stats; Saved: the place header's glyph and "here" / "on <place>").

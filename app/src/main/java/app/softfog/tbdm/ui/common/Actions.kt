@@ -45,3 +45,23 @@ fun BackAction(onBack: () -> Unit) = IconAction(R.drawable.ic_arrow_back, "Back"
 fun ExpandAllAction(anyExpanded: Boolean, onExpandAll: () -> Unit, onCollapseAll: () -> Unit) =
     if (anyExpanded) IconAction(R.drawable.ic_unfold_less, "Collapse all", onClick = onCollapseAll)
     else IconAction(R.drawable.ic_unfold_more, "Expand all", onClick = onExpandAll)
+
+/**
+ * An on/off icon in a top bar (D-129): Material's filled tonal icon toggle, so "on" shows as a
+ * filled circle behind the icon; the label is the tooltip and the content description.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TooltipToggle(@DrawableRes icon: Int, label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    TooltipBox(
+        positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
+        tooltip = { PlainTooltip { Text(label) } },
+        state = rememberTooltipState(),
+    ) {
+        if (checked) androidx.compose.material3.FilledTonalIconToggleButton(checked = true, onCheckedChange = onCheckedChange) {
+            Icon(painterResource(icon), contentDescription = label)
+        } else androidx.compose.material3.IconToggleButton(checked = false, onCheckedChange = onCheckedChange) {
+            Icon(painterResource(icon), contentDescription = label)
+        }
+    }
+}

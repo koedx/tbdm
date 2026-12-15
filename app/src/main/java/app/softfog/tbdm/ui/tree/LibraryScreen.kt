@@ -97,6 +97,11 @@ fun LibraryScreen(
     val selecting = selectedKeys.isNotEmpty()
     var chipFor by remember { mutableStateOf<TreeRow?>(null) }
     val focused by vm.focused.collectAsStateWithLifecycle()
+    // Details sheet on or off (D-129): the user's choice, this device's own, kept until ⓘ changes it.
+    val viewPrefs = (androidx.compose.ui.platform.LocalContext.current.applicationContext as app.softfog.tbdm.TbdmApp).graph.viewPrefs
+    val detailsOn by viewPrefs.details.collectAsStateWithLifecycle()
+    var detailsExpanded by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    val sheetScope = androidx.compose.runtime.rememberCoroutineScope()
     val query by vm.query.collectAsStateWithLifecycle()
     val matchCount by vm.matchCount.collectAsStateWithLifecycle()
     val hiddenCount by vm.hiddenCount.collectAsStateWithLifecycle()
@@ -151,6 +156,11 @@ fun LibraryScreen(
                     actions = {
                         // Battery saver (D-096): first, so its state is always in view.
                         app.softfog.tbdm.ui.power.SaverAction(vm::say)
+                        // Details on or off (D-129): filled while on; the sheet follows the tapped row.
+                        app.softfog.tbdm.ui.common.TooltipToggle(
+                            R.drawable.ic_info, if (detailsOn) "Hide details" else "Show details", checked = detailsOn,
+                            onCheckedChange = { on -> viewPrefs.setDetails(on); if (on) detailsExpanded = false },
+                        )
                         // Add torrent (D-126): rare, so in the top bar (and the drawer), not a floating button over the list.
                         if (tab == 0) IconAction(R.drawable.ic_add, "Add torrent", onClick = { vm.manage.openAdd() })
                         if (refresh is RefreshState.Running) {
@@ -230,8 +240,23 @@ fun LibraryScreen(
         bottomBar = {
             Surface(tonalElevation = 3.dp, modifier = Modifier.imePadding()) {
                 Column(Modifier.fillMaxWidth()) {
-                    // Details as a standard bottom sheet (D-125); the selection bar is at the top.
-                    focused?.let { app.softfog.tbdm.ui.common.DetailsSheet(onClose = vm::closeDetails) { InfoPane(it, vm, destination, rules, watchedKeys) } }
+                    // Details as a standard bottom sheet (D-125) with peek and expanded heights, shown only
+                    // while the user has Details on (D-129); the selection bar is at the top.
+                    focused?.takeIf { detailsOn }?.let { node ->
+                        app.softfog.tbdm.ui.common.DetailsSheet(
+                            expanded = detailsExpanded,
+                            onExpand = { detailsExpanded = it },
+                            onTurnOff = {
+                                viewPrefs.setDetails(false)
+                                sheetScope.launch {
+                                    val r = snackbar.showSnackbar("Details hidden. ⓘ shows them again.", actionLabel = "Undo", duration = SnackbarDuration.Short)
+                                    if (r == SnackbarResult.ActionPerformed) viewPrefs.setDetails(true)
+                                }
+                            },
+                            onBack = vm::closeDetails,
+                            peek = { DetailsPeek(node) },
+                        ) { InfoPane(node, vm, destination, rules, watchedKeys) }
+                    }
                     // The reach bar (D-126): the filter with Sort, Expand all and the funnel at the bottom,
                     // in thumb reach on a tablet held in both hands; it rides up above the keyboard.
                     val anyOpen by vm.anyExpanded.collectAsStateWithLifecycle()
@@ -576,6 +601,15 @@ private fun QuickAdd(action: RowStatus.Action, onClick: () -> Unit) {
                 modifier = Modifier.graphicsLayer { rotationZ = turn },
             )
         }
+    }
+}
+
+/** The details sheet's peek line (D-129): where the item is, then TorBox's facts. */
+@Composable
+private fun DetailsPeek(node: Node) {
+    Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) {
+        Text(node.path.replace("/", " › "), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        Text(statsLine(node), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
     }
 }
 

@@ -213,6 +213,9 @@ class AppGraph(app: Application) {
     /** Edge swipe for ☰ and swipe actions on jobs, this device's own (D-115). */
     val gestures = GestureSettings(context)
 
+    /** View preferences chosen on the views, this device's own (D-129): the Library's details sheet. */
+    val viewPrefs = app.softfog.tbdm.ui.common.ViewPrefs(context)
+
     val downloads = DownloadRunner(
         FileDownloader(http, storage, speedLimit = { speedCap.limit.value }, writeChunk = power::writeChunk, counters = power.counters),
         power,
