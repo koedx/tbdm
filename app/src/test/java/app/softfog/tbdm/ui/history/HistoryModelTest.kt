@@ -12,7 +12,7 @@ import java.time.ZoneOffset
 
 class HistoryModelTest {
     private val utc = ZoneOffset.UTC
-    private val today = LocalDate.of(2026, 12, 14)  // a Monday is Dec 8; Dec 14 is a Sunday
+    private val today = LocalDate.of(2026, 12, 20)  // a Sunday; its week starts Monday Dec 14
 
     private fun e(id: Long, finished: String, size: Long = 100, fetched: Long = size, seconds: Long = 10) = JournalEntity(
         id = id, torrentId = 1, fileId = id, path = "t/f$id.mkv", size = size, destination = "/d",
@@ -21,20 +21,20 @@ class HistoryModelTest {
     )
 
     private val entries = listOf(
-        e(1, "2026-12-14T21:05:00Z"),
-        e(2, "2026-12-14T21:40:00Z", size = 50),
-        e(3, "2026-12-11T18:00:00Z", size = 300),
-        e(4, "2026-12-07T23:59:59Z"),            // Sunday of the previous week
+        e(1, "2026-12-20T21:05:00Z"),
+        e(2, "2026-12-20T21:40:00Z", size = 50),
+        e(3, "2026-12-17T18:00:00Z", size = 300),
+        e(4, "2026-12-13T23:59:59Z"),            // Sunday of the previous week
         e(5, "2026-11-20T12:00:00Z", size = 1000),
         e(6, "2025-06-02T12:00:00Z"),
     )
 
     @Test fun windowsStartOnTheirFirstDay() {
-        assertEquals(LocalDate.of(2026, 12, 8), Window.of(Scale.Week, today).start)
+        assertEquals(LocalDate.of(2026, 12, 14), Window.of(Scale.Week, today).start)
         assertEquals(LocalDate.of(2026, 12, 1), Window.of(Scale.Month, today).start)
         assertEquals(LocalDate.of(2026, 1, 1), Window.of(Scale.Year, today).start)
         assertEquals(today, Window.of(Scale.Day, today).start)
-        assertEquals(LocalDate.of(2026, 12, 1), Window.of(Scale.Week, today).step(-1).start)
+        assertEquals(LocalDate.of(2026, 12, 7), Window.of(Scale.Week, today).step(-1).start)
     }
 
     @Test fun eachScaleHasItsBars() {
@@ -58,7 +58,7 @@ class HistoryModelTest {
     }
 
     @Test fun barsFollowTheLocalTimeZone() {
-        // 23:59:59Z on Sunday Dec 7 is Monday Dec 8 in Berlin: it moves into this week.
+        // 23:59:59Z on Sunday Dec 13 is Monday Dec 14 in Berlin: it moves into this week.
         val berlin = ZoneId.of("Europe/Berlin")
         val week = HistoryModel.bars(entries, Window.of(Scale.Week, today), berlin)
         assertEquals(100L, week[0].bytes)
