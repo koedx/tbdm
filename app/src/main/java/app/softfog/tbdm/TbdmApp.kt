@@ -3,6 +3,7 @@ package app.softfog.tbdm
 import app.softfog.tbdm.remote.GuestJobs
 import app.softfog.tbdm.remote.PrivateKeys
 import app.softfog.tbdm.remote.SentJobs
+import app.softfog.tbdm.ui.common.ViewPrefs
 import app.softfog.tbdm.ui.settings.GestureSettings
 import android.app.Application
 import app.softfog.tbdm.api.TorBoxApi
@@ -214,7 +215,7 @@ class AppGraph(app: Application) {
     val gestures = GestureSettings(context)
 
     /** View preferences chosen on the views, this device's own (D-129): the Library's details sheet. */
-    val viewPrefs = app.softfog.tbdm.ui.common.ViewPrefs(context)
+    val viewPrefs = ViewPrefs(context)
 
     val downloads = DownloadRunner(
         FileDownloader(http, storage, speedLimit = { speedCap.limit.value }, writeChunk = power::writeChunk, counters = power.counters),
