@@ -101,6 +101,9 @@ fun SavedScreen(vm: LibraryViewModel, destination: String, onNavigate: (Dest) ->
     // The filter (D-121): the Library's fzf syntax over each file's TorBox path. While it is set,
     // only matching files show, their torrents open, and torrents follow their best match.
     var query by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    // Opened from the Library's "Where it is" (D-131): start filtered to that item.
+    val handed by vm.savedQuery.collectAsStateWithLifecycle()
+    LaunchedEffect(handed) { vm.takeSavedQuery()?.let { query = it } }
     var help by remember { mutableStateOf(false) }
     val ranks = remember(records, query) { SavedFilter.ranks(records, query) }
     val shownRecords = remember(records, ranks) { if (ranks == null) records else records.filter { SavedPaths.recordKey(it) in ranks } }
@@ -319,14 +322,14 @@ private fun PlaceHeader(e: EndpointEntity, kind: String, files: Int, bytes: Long
             .clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // The place's storage glyph (D-123): solid while visible here, hollow when it's away.
-        app.softfog.tbdm.ui.common.StorageGlyph(app.softfog.tbdm.data.StorageKind.of(e).bit, away = kind != "here", size = 24.dp)
+        // The place's storage glyph (D-123): solid while attached, hollow when not (D-131).
+        app.softfog.tbdm.ui.common.StorageGlyph(app.softfog.tbdm.data.StorageKind.of(e).bit, away = kind != PLACE_ATTACHED, size = 24.dp)
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
             Text(e.name, style = MaterialTheme.typography.titleSmall)
             Text(
-                "$kind · $files files · ${formatBytes(bytes)}" + if (missing > 0) " · $missing missing" else "",
+                "$kind · $files files · ${formatBytes(bytes)}" + if (missing > 0) " · $missing not found" else "",
                 style = MaterialTheme.typography.bodySmall,
-                color = if (missing > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (missing > 0) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }
@@ -351,9 +354,9 @@ private fun TorrentLine(name: String, files: Int, bytes: Long, missing: Int, ope
         Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
             Text(name, style = MaterialTheme.typography.titleSmall)
             Text(
-                "$files files · ${formatBytes(bytes)}" + if (missing > 0) " · missing: $missing" else "",
+                "$files files · ${formatBytes(bytes)}" + if (missing > 0) " · not found: $missing" else "",
                 style = MaterialTheme.typography.bodySmall,
-                color = if (missing > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (missing > 0) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }
@@ -375,21 +378,21 @@ private fun RecordLine(r: SavedFileEntity, state: SavedState?, place: String, se
                 listOfNotNull(
                     formatBytes(r.size),
                     when (state) {
-                        SavedState.Here -> "here"
+                        SavedState.Here -> "found"
                         SavedState.Away -> "on $place"
-                        SavedState.Missing -> "missing on $place"
+                        SavedState.Missing -> "not found"
                         null -> "checking…"
                     },
                     when (r.source) { "found" -> "found on disk"; "marked" -> "marked by you"; else -> null },
                 ).joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall,
-                color = if (state == SavedState.Missing) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (state == SavedState.Missing) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        // The right edge holds an action only (D-125): relink when missing. Here or away is on the
-        // status line and in the place's header glyph.
+        // The right edge holds an action only (D-125): relink when not found, a status, not an
+        // error (D-131). Attached or not is on the status line and in the place's header glyph.
         if (state == SavedState.Missing) IconButton(onClick = onRelink) {
-            Icon(painterResource(R.drawable.ic_error), contentDescription = "Missing: relink or forget", tint = MaterialTheme.colorScheme.error)
+            Icon(painterResource(R.drawable.ic_help_outline), contentDescription = "Not found: relink or forget", tint = MaterialTheme.colorScheme.tertiary)
         }
     }
 }

@@ -18,7 +18,7 @@ class RowStatusTest {
         val row = TreeRow(torrent, 0, false, total = 10, queuedFiles = 3, queuedSize = 300, queuedDone = 150,
             savedFiles = 5, savedBytes = 500, awayFiles = 2, watchedFiles = 4, savedKinds = StorageKind.Card.bit)
         val p = RowStatus.parts(row)
-        assertEquals(listOf("queued: 3 of 10 · 300 B left · 50%", "saved: 5 of 10 · 500 B (2 away)", "watched: 4 of 10"), p.map { it.text })
+        assertEquals(listOf("queued: 3 of 10 · 300 B left · 50%", "saved: 5 of 10 · 500 B (2 not attached)", "watched: 4 of 10"), p.map { it.text })
         assertEquals(RowStatus.Lead.Storage(StorageKind.Card.bit, away = false), p[1].lead)
         assertEquals(RowStatus.Lead.Watched(false), p[2].lead)
         assertEquals(RowStatus.Action.AddPartial, RowStatus.action(row))
@@ -45,15 +45,16 @@ class RowStatusTest {
         assertEquals(listOf("saved · Internal", "watched"), RowStatus.parts(saved).map { it.text })
         val missing = TreeRow(f, 1, false, total = 1, missingFiles = 1, saved = SavedMark(SavedState.Missing, "32 GB SD card", rec, StorageKind.Card))
         val m = RowStatus.parts(missing).single()
-        assertEquals("missing on 32 GB SD card", m.text)
-        assertTrue(m.relink && m.problem)
+        assertEquals("not found · 32 GB SD card", m.text)
+        // Not found is a status, not an error (D-131).
+        assertTrue(m.relink && m.notFound && !m.problem)
         val queued = TreeRow(f, 1, false, total = 1, queuedFiles = 1, job = JobProgress(50, 100, JobState.Paused))
         assertEquals(listOf("paused · 50%"), RowStatus.parts(queued).map { it.text })
     }
 
     @Test fun `the add dialog's summary names only what applies`() {
         val ask = LibraryViewModel.QueueAsk("Show", files.take(2), files.subList(2, 4), alreadyQueued = 1, savedHere = 5, total = 10)
-        assertEquals("10 files: 5 saved here, 2 saved elsewhere or missing, 1 queued, 2 new.", ask.summary)
+        assertEquals("10 files: 5 saved on attached storage, 2 saved elsewhere or not found, 1 queued, 2 new.", ask.summary)
         assertEquals(200L, ask.freshSize)
         assertEquals("3 files: 3 new.", LibraryViewModel.QueueAsk("A", files.take(3), emptyList(), 0, 0, 3).summary)
     }

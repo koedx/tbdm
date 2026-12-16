@@ -8,6 +8,10 @@ starts with its highlights; changes land in Unreleased with the commit that make
 ## [Unreleased]
 
 ### Highlights
+- Saved works as a catalog: a card that's out is simply "not attached", and a copy that isn't where it was recorded shows a calm "not found" (?) with Relink, not a red error. Red now means a download needs you
+- The filter menu offers Any · Only · Hide for Saved, Attached, Watched, Queued and Not found, so you can show only what's on attached storage, hide what you've watched, and so on
+- Move to… from a Library selection moves the files TBxDM can move and says how many of the selection that is
+- Tap a row's saved label for "Where it is": each place with copies, whether it's attached, Relink, Move to… and Open in Saved
 - Messages at the bottom can be swiped away and go after 4 seconds. Undo shows only when something leaves the screen (a job swiped away, Clear completed, Forget); ⊕ and ⊖, skip and Watched undo themselves in place, so they no longer cover the list with a message
 - Sort shows the current order as its icon (AZ, ZA, newest, oldest, largest, smallest), and the menu lists all six, one tap each
 - Library section headers also say what's saved and queued, with sizes

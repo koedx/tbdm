@@ -112,11 +112,12 @@ fun LibraryScreen(
     val restore by vm.restore.collectAsStateWithLifecycle()
     val restoreDir by vm.restoreDir.collectAsStateWithLifecycle()
     val rules by vm.rules.collectAsStateWithLifecycle()
-    val hideSaved by vm.hideSaved.collectAsStateWithLifecycle()
-    val hideWatched by vm.hideWatched.collectAsStateWithLifecycle()
+    val facets by vm.facets.collectAsStateWithLifecycle()
     val byCategory by vm.libraryCategories.collectAsStateWithLifecycle()
     val categoriesById by vm.torrentCategories.collectAsStateWithLifecycle()
     // Saved with the view (D-130): sections closed before switching views stay closed, so the list keeps its place.
+    var whereFor by remember { mutableStateOf<Node?>(null) }
+    var whereMove by remember { mutableStateOf(0) }
     var closedSections by androidx.compose.runtime.saveable.rememberSaveable(stateSaver = CategorySetSaver) { mutableStateOf(setOf<Category>()) }
     val watchedKeys by vm.saved.watchedKeys.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
@@ -277,7 +278,7 @@ fun LibraryScreen(
                                     )
                                     if (hiddenCount > 0) Text(
                                         "  Show all", color = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.clickable(onClickLabel = "Turn the Hide filters off") { vm.setHideSaved(false); vm.setHideWatched(false) },
+                                        modifier = Modifier.clickable(onClickLabel = "Turn the filters off") { vm.clearFacets() },
                                     )
                                 }
                             }
@@ -296,9 +297,11 @@ fun LibraryScreen(
                                 if (tab == 0 && !compact) app.softfog.tbdm.ui.common.ExpandAllAction(anyOpen, onExpandAll = vm::expandAll, onCollapseAll = vm::collapseAll)
                                 app.softfog.tbdm.ui.common.FilterMenuButton(
                                     listOfNotNull(
-                                        app.softfog.tbdm.ui.common.MenuSection("Show", listOf(
-                                            app.softfog.tbdm.ui.common.MenuToggle("Hide saved", hideSaved, filter = true, onChange = vm::setHideSaved),
-                                            app.softfog.tbdm.ui.common.MenuToggle("Hide watched", hideWatched, filter = true, onChange = vm::setHideWatched),
+                                        // Each facet Any · Only · Hide (D-131), from one registry.
+                                        app.softfog.tbdm.ui.common.MenuSection("Show", LibraryFacet.entries.map<LibraryFacet, app.softfog.tbdm.ui.common.MenuEntry> { f ->
+                                            app.softfog.tbdm.ui.common.MenuFacet(f.label, f.note, facets.mode(f)) { m -> vm.setFacet(f, m) }
+                                        } + listOfNotNull(
+                                            if (facets.active) app.softfog.tbdm.ui.common.MenuAction("Show all") { vm.clearFacets() } else null,
                                         )),
                                         app.softfog.tbdm.ui.common.MenuSection("Group", listOf(
                                             app.softfog.tbdm.ui.common.MenuToggle("By category", byCategory, filter = false, onChange = vm::setLibraryCategories),
@@ -377,7 +380,7 @@ fun LibraryScreen(
                 list.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(
                         when {
-                            hideSaved || hideWatched -> "Nothing left to show: the Hide chips above hide every file here."
+                            facets.active -> "Nothing left to show: the filters hide every file here. Show all in the filter menu turns them off."
                             refresh is RefreshState.Running -> "Loading your library…"
                             else -> "No cached library yet. Refresh when online."
                         },
@@ -405,6 +408,7 @@ fun LibraryScreen(
                             onQuick = { vm.quickToggle(row) },
                             onChip = { chipFor = row },
                             onRelink = { row.saved?.record?.let(vm.saved::openRelink) },
+                            onWhere = { whereFor = row.node },
                         )
                     }
                     if (sections == null) {
@@ -426,6 +430,16 @@ fun LibraryScreen(
         }
     }
     RemoveJobsDialog(vm)
+    whereFor?.let { n ->
+        WhereItIsSheet(
+            n, vm,
+            onOpenSaved = { q -> vm.openInSaved(q); onNavigate(Dest.Saved) },
+            onMove = { vm.selectOnly(n); whereMove = vm.movableSelection(); whereFor = null },
+            onDismiss = { whereFor = null },
+        )
+    }
+    // The item's files stay selected afterwards, so the selection bar shows what was moved.
+    if (whereMove > 0) MoveToDialog(vm, whereMove, onDismiss = { whereMove = 0 }, selected = vm.selectedJobs().size.coerceAtLeast(whereMove))
     app.softfog.tbdm.ui.addtorrent.AddTorrentSheet(vm.manage)
     app.softfog.tbdm.ui.addtorrent.RemoveTorrentDialog(vm.manage)
     app.softfog.tbdm.ui.saved.SavedDialogs(vm.saved, destination, onDownloadAgain = vm::downloadAgain)
@@ -477,7 +491,7 @@ private fun scrubLabels(rows: List<TreeRow>, sections: List<Pair<SectionInfo, Li
  */
 @OptIn(ExperimentalFoundationApi::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun TreeLine(row: TreeRow, focused: Boolean, onTap: () -> Unit, onLongPress: () -> Unit, onQuick: () -> Unit, onChip: () -> Unit, onRelink: () -> Unit) {
+private fun TreeLine(row: TreeRow, focused: Boolean, onTap: () -> Unit, onLongPress: () -> Unit, onQuick: () -> Unit, onChip: () -> Unit, onRelink: () -> Unit, onWhere: () -> Unit) {
     val node = row.node
     val fill = row.fill
     val fillColor = MaterialTheme.colorScheme.primary.copy(alpha = if (node is Node.File) 0.20f else 0.10f)
@@ -532,7 +546,8 @@ private fun TreeLine(row: TreeRow, focused: Boolean, onTap: () -> Unit, onLongPr
             // Each piece wraps whole, never cut; a missing copy's words open Relink.
             val parts = RowStatus.parts(row)
             if (parts.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                parts.forEach { p -> StatusPiece(p, dim, if (p.relink) onRelink else null) }
+                // A saved label opens "Where it is" (D-131); a not-found one opens Relink.
+                parts.forEach { p -> StatusPiece(p, dim, when { p.relink -> onRelink; p.lead is RowStatus.Lead.Storage -> onWhere; else -> null }) }
             }
         }
         // The right edge holds only the row's action (D-123): ⊕, filled when partly queued or saved (D-128), or ⊖.
@@ -543,14 +558,19 @@ private fun TreeLine(row: TreeRow, focused: Boolean, onTap: () -> Unit, onLongPr
 /** One piece of the status line with its leading glyph (spec 14-ui-conventions.md, Glyphs). */
 @Composable
 private fun StatusPiece(p: RowStatus.Part, dim: Float, onClick: (() -> Unit)?) {
-    val color = if (p.problem) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary.copy(alpha = dim)
+    val color = when {
+        p.problem -> MaterialTheme.colorScheme.error
+        // Not found is the catalog's status, not an error (D-131).
+        p.notFound -> MaterialTheme.colorScheme.tertiary
+        else -> MaterialTheme.colorScheme.primary.copy(alpha = dim)
+    }
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = if (onClick != null) Modifier.clip(MaterialTheme.shapes.small).clickable(onClickLabel = "Relink", onClick = onClick) else Modifier,
+        modifier = if (onClick != null) Modifier.clip(MaterialTheme.shapes.small).heightIn(min = 32.dp).clickable(onClickLabel = if (p.relink) "Relink" else "Where it is", onClick = onClick) else Modifier,
     ) {
         when (val lead = p.lead) {
             is RowStatus.Lead.Storage -> app.softfog.tbdm.ui.common.StorageGlyph(lead.kinds, lead.away, Modifier.padding(end = 4.dp), size = 14.dp)
-            RowStatus.Lead.Missing -> Icon(painterResource(R.drawable.ic_error), contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.padding(end = 4.dp).size(14.dp))
+            RowStatus.Lead.NotFound -> Icon(painterResource(R.drawable.ic_help_outline), contentDescription = null, tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.padding(end = 4.dp).size(14.dp))
             is RowStatus.Lead.Watched -> Icon(
                 painterResource(if (lead.all) R.drawable.ic_visibility else R.drawable.ic_visibility_outline),
                 contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = dim),

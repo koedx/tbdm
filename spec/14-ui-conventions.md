@@ -20,11 +20,12 @@ Glyphs are welcome where they make a screen quicker to scan or save space (glanc
 | Meaning | Glyph | Where |
 |---|---|---|
 | Saved on internal storage | phone (`ic_phone`), solid, tertiary | Library line 2, Saved, breadcrumb (D-123) |
-| Saved on an SD card that is in / out | `sd_card`, solid tertiary / hollow muted | Library line 2, Saved, breadcrumb (D-123) |
+| Saved on an SD card that is attached / not attached | `sd_card`, solid tertiary / hollow muted | Library line 2, Saved, breadcrumb (D-123) |
 | Saved on another device | `devices`, muted | Library line 2, Saved (D-123) |
 | Saved on several kinds of place (visible / all away) | `offline_pin`, solid / outlined | Library line 2 (D-123) |
 | Saved, in rows not yet on the new anatomy | `offline_pin` badge, small `cloud_off` when away | Completed, Saved records (until 0.7.11) |
-| Problem that needs you: a missing file, a failed self-check | `error` (!), error colour | Library, Completed, Saved, Self-check |
+| Problem that needs you: a download that needs attention, a partial file not found, a failed self-check | `error` (!), error colour | Library, Transfers, Self-check |
+| A saved copy not found on attached storage (the catalog's status, not an error) | `help_outline` (?), tertiary | Library line 2, Completed, Saved, Where it is (D-131) |
 | Self-check passed | `check_circle`, primary | Self-check |
 | Self-check: worth a look | `warning`, tertiary | Self-check |
 | Information only | `info`, muted | Self-check |
