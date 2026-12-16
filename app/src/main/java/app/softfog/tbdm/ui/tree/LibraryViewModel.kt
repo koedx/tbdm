@@ -388,7 +388,7 @@ class LibraryViewModel(
 
     /** True when the facets hide [f] (D-131). */
     private fun hidden(d: Decor, f: Node.File, job: JobProgress?): Boolean =
-        !d.facets.keeps(LibraryFacet.of(d.saved[f.key]?.state, job, f.key in d.watched))
+        !d.facets.keeps(LibraryFacet.of(d.saved[f.key]?.state, job, f.key in d.watched, if (d.facets.quality) f.path else null))
 
     /**
      * Free-space preflight: bytes still to write for the whole queue (partials count only

@@ -7,14 +7,15 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * View preferences chosen on the views themselves, this device's own (D-129): whether the
- * Library's details sheet shows. They stay as the user left them until changed there again.
+ * View preferences, this device's own: whether the Library's details sheet shows (D-129) and
+ * how names show (D-133: Clean or Raw from the sort menu, the templates from Settings → Name
+ * display). They stay as the user left them until changed again.
  */
 class ViewPrefs(context: Context) {
     private val prefs = context.getSharedPreferences("view", Context.MODE_PRIVATE)
     private val _details = MutableStateFlow(prefs.getBoolean(KEY_DETAILS, true))
 
-    /** The Library's details sheet is on (ⓘ in the top bar): it follows the tapped row. */
+    /** The Library's details sheet is on (ⓘ in the reach bar): it follows the tapped row. */
     val details: StateFlow<Boolean> = _details.asStateFlow()
 
     fun setDetails(on: Boolean) {
@@ -22,7 +23,34 @@ class ViewPrefs(context: Context) {
         _details.value = on
     }
 
+    private val _cleanNames = MutableStateFlow(prefs.getBoolean(KEY_CLEAN, true))
+    private val _templates = MutableStateFlow(readTemplates())
+
+    /** Names: Clean (true) or Raw, from the Library's sort menu (D-133). */
+    val cleanNames: StateFlow<Boolean> = _cleanNames.asStateFlow()
+
+    /** The torrent and file name templates (Settings → Name display, D-133). */
+    val templates: StateFlow<app.softfog.tbdm.ui.names.NameTemplates> = _templates.asStateFlow()
+
+    fun setCleanNames(on: Boolean) {
+        prefs.edit { putBoolean(KEY_CLEAN, on) }
+        _cleanNames.value = on
+    }
+
+    fun setTemplates(t: app.softfog.tbdm.ui.names.NameTemplates) {
+        prefs.edit { putString(KEY_TORRENT, t.torrent); putString(KEY_FILE, t.file) }
+        _templates.value = t
+    }
+
+    private fun readTemplates() = app.softfog.tbdm.ui.names.NameTemplates(
+        prefs.getString(KEY_TORRENT, null) ?: app.softfog.tbdm.ui.names.NameTemplates.DEFAULT_TORRENT,
+        prefs.getString(KEY_FILE, null) ?: app.softfog.tbdm.ui.names.NameTemplates.DEFAULT_FILE,
+    )
+
     private companion object {
         const val KEY_DETAILS = "detailsSheet"
+        const val KEY_CLEAN = "cleanNames"
+        const val KEY_TORRENT = "nameTorrent"
+        const val KEY_FILE = "nameFile"
     }
 }

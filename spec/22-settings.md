@@ -23,6 +23,7 @@ Kept equal to `SettingsRegistry` (`ui/settings/SettingsRegistry.kt`) by `Setting
 | `downloadLocation` | Storage | Session | Download location | DataStore `destination` | yes |
 | `storageAccess` | Storage | Session | Storage access | Android permission | no |
 | `storageVolumes` | Storage | Session | Storage volumes | (screen) | no |
+| `nameDisplay` | Display | Device | Name display | prefs `view/nameTorrent`, `nameFile` | no |
 | `drawerSwipe` | Gestures | Device | Open the menu by swiping from the edge | prefs `gestures/drawerSwipe` | no |
 | `swipeActions` | Gestures | Device | Swipe actions on jobs | prefs `gestures/swipeRight`, `swipeLeft`, `swipeCompleted` | no |
 | `notifications` | Notifications | Device | Notifications | Android settings | no |
@@ -32,7 +33,7 @@ Kept equal to `SettingsRegistry` (`ui/settings/SettingsRegistry.kt`) by `Setting
 
 ## Scopes
 - **Session:** belongs to the device that runs the queue. While attached to another TBxDM (`18-sessions.md`), Settings opened from the remote session shows and changes the host's value (below).
-- **Device:** always this device's own: accounts and keys, gestures (each device has its own hands; an attached session uses the viewing device's), notifications, Remote access (hosting, pairing), About and updates, and view preferences (sort, filters and chips, chosen on the views themselves and not shown in Settings).
+- **Device:** always this device's own: accounts and keys, gestures (each device has its own hands; an attached session uses the viewing device's), name display (D-133: the templates; Clean or Raw is chosen in the Library's sort menu), notifications, Remote access (hosting, pairing), About and updates, and view preferences (sort, filters and chips, chosen on the views themselves and not shown in Settings).
 - **Remote** marks session settings an Owner may change on the host. Rows that need the host's own screen (Android permission prompts, the system folder picker) show the host's state and say "Change this on <host>".
 
 ## Keeping Settings in step (D-108)
@@ -41,7 +42,7 @@ Kept equal to `SettingsRegistry` (`ui/settings/SettingsRegistry.kt`) by `Setting
 - A new setting therefore changes the registry, the screen, this table and, if it moves, the old menu, in the same commit.
 
 ## Attached sessions (D-109)
-- Settings from the drawer in a remote session is the same list with the session strip on top ("On Phone · Connected"). Session settings come first, each section headed "<section> · on <host>"; this device's settings follow under "This device" (TorBox accounts, the two Gestures rows, Notifications, Remote access, About TBxDM, opening this device's screens or dialogs).
+- Settings from the drawer in a remote session is the same list with the session strip on top ("On Phone · Connected"). Session settings come first, each section headed "<section> · on <host>"; this device's settings follow under "This device" (TorBox accounts, Name display, the two Gestures rows, Notifications, Remote access, About TBxDM, opening this device's screens or dialogs).
 - The host is the only source of truth. Its `info` frame carries `settings`, the value of each remote setting by id as text (`SettingValues`: speed in bytes per second, retries as `retries,maxWait,rounds`, `on`/`off`, the log level's name, the folder path), so the ids it sends are the ones it supports. A change is one `setting` request (id and value as text), accepted only for registry settings marked remote and only with values the host's own screen offers; the row shows "Saving…" until the reply, and the reply's message shows in a snackbar. The host logs "<device>: set <title> to <value>" and tells other attached devices.
 - A row whose id the host didn't send says "Update TBxDM on <host> to change this here". Session settings that aren't remote (Storage access, Storage volumes) say "Change this on <host>": Android's permission prompts and folder pickers run only on the device itself.
 - Diagnostics here sets the host's log detail. Download location offers the host's storages (`storages` in `info`) and is changed only when nothing in the host's Transfers would move (no file on disk, no active job with a folder of its own) and a test write there works; otherwise the reply says to change it on the host, where it asks what to move (D-069, D-071).

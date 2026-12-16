@@ -30,4 +30,12 @@ class FacetsTest {
         // Back to Any drops it, so Show all and a clean menu agree.
         assertFalse(attachedOnly.with(LibraryFacet.Attached, FacetMode.Any).active)
     }
+
+    @Test fun `quality comes from the nearest name that says it`() {
+        assertEquals(setOf(LibraryFacet.FullHd), LibraryFacet.qualityOf("Severance.S02.1080p.WEB-DL-FLUX/Severance.S02E01.mkv"))
+        assertEquals(setOf(LibraryFacet.Uhd, LibraryFacet.Hdr), LibraryFacet.qualityOf("Dune.2024.2160p.BluRay.HDR10-FGT/Dune.2024.2160p.BluRay.HDR10-FGT.mkv"))
+        assertEquals(setOf(LibraryFacet.Hd), LibraryFacet.qualityOf("Show.S01.1080p/Show.S01E01.720p.HDTV.mkv"))
+        assertEquals(emptySet<LibraryFacet>(), LibraryFacet.qualityOf("Photos/IMG_0001.jpg"))
+        assertTrue(Facets().with(LibraryFacet.Hdr, FacetMode.Only).quality)
+    }
 }

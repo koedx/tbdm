@@ -83,6 +83,9 @@ fun SettingsScreen(
     val hosting by graph.peers.hosting.collectAsStateWithLifecycle()
     val attached by graph.host.attached.collectAsStateWithLifecycle()
     val gestures by graph.gestures.value.collectAsStateWithLifecycle()
+    val cleanNames by graph.viewPrefs.cleanNames.collectAsStateWithLifecycle()
+    val nameTemplates by graph.viewPrefs.templates.collectAsStateWithLifecycle()
+    val libraryTorrents by vm.allTorrents.collectAsStateWithLifecycle()
 
     // Storage access is re-read whenever the user comes back from Android's settings screen.
     var granted by remember { mutableStateOf(StorageAccess.granted(context)) }
@@ -96,6 +99,7 @@ fun SettingsScreen(
         "retries" -> RetriesDialog(onDismiss = { dialog = null })
         "downloadLocation" -> DefaultLocationDialog(destination, onChoose = vm::chooseDefaultDestination, onDismiss = { dialog = null })
         "swipeActions" -> SwipeActionsDialog(gestures, onChange = graph.gestures::set, onDismiss = { dialog = null })
+        "nameDisplay" -> app.softfog.tbdm.ui.names.NameDisplayDialog(nameTemplates, libraryTorrents.map { it.name }, onSave = graph.viewPrefs::setTemplates, onDismiss = { dialog = null })
     }
     // A default change asks whether to move jobs along (D-069), here as everywhere else.
     app.softfog.tbdm.ui.tree.RelocateDialog(vm)
@@ -162,6 +166,7 @@ fun SettingsScreen(
                                 },
                             )
                             "storageVolumes" -> SettingRow(def, "Check SD card writes and folder grants", onClick = onOpenStorage)
+                            "nameDisplay" -> SettingRow(def, app.softfog.tbdm.ui.names.nameDisplaySummary(cleanNames, nameTemplates), onClick = { dialog = def.id })
                             "drawerSwipe" -> SwitchRow(
                                 def,
                                 if (gestures.drawerSwipe) "Swipe right from the left edge to open ☰; swipes elsewhere stay with the rows" else "Off: open it with ☰",

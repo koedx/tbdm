@@ -1,5 +1,10 @@
 package app.softfog.tbdm.ui.tree
 
+import app.softfog.tbdm.ui.names.NameDisplay
+import app.softfog.tbdm.ui.names.ReleaseName
+import app.softfog.tbdm.ui.names.ShownName
+import androidx.compose.ui.text.withStyle
+
 import androidx.compose.material3.IconButton
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.size
@@ -101,6 +106,9 @@ fun LibraryScreen(
     // Details sheet on or off (D-129): the user's choice, this device's own, kept until ⓘ changes it.
     val viewPrefs = (androidx.compose.ui.platform.LocalContext.current.applicationContext as app.softfog.tbdm.TbdmApp).graph.viewPrefs
     val detailsOn by viewPrefs.details.collectAsStateWithLifecycle()
+    // Names (D-133): Clean shows each release name through the templates, its other facts as badges.
+    val cleanNames by viewPrefs.cleanNames.collectAsStateWithLifecycle()
+    val nameTemplates by viewPrefs.templates.collectAsStateWithLifecycle()
     var detailsExpanded by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     val sheetScope = androidx.compose.runtime.rememberCoroutineScope()
     val query by vm.query.collectAsStateWithLifecycle()
@@ -292,6 +300,7 @@ fun LibraryScreen(
                                 // Sort (D-130): the button shows the current order's glyph; six entries, one tap each.
                                 app.softfog.tbdm.ui.common.SortMenuButton(
                                     app.softfog.tbdm.ui.common.librarySortOptions(sort.field, sort.descending, vm::setSort),
+                                    extra = { close -> app.softfog.tbdm.ui.names.NamesMenuRows(cleanNames, onPick = { viewPrefs.setCleanNames(it); close() }) },
                                 )
                                 // On a phone, Expand all goes into the funnel menu to make room for ⓘ (D-130).
                                 val compact = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 600
@@ -299,7 +308,11 @@ fun LibraryScreen(
                                 app.softfog.tbdm.ui.common.FilterMenuButton(
                                     listOfNotNull(
                                         // Each facet Any · Only · Hide (D-131), from one registry.
-                                        app.softfog.tbdm.ui.common.MenuSection("Show", LibraryFacet.entries.map<LibraryFacet, app.softfog.tbdm.ui.common.MenuEntry> { f ->
+                                        app.softfog.tbdm.ui.common.MenuSection("Show", LibraryFacet.entries.filter { !it.quality }.map<LibraryFacet, app.softfog.tbdm.ui.common.MenuEntry> { f ->
+                                            app.softfog.tbdm.ui.common.MenuFacet(f.label, f.note, facets.mode(f)) { m -> vm.setFacet(f, m) }
+                                        }),
+                                        // Quality from the release name (D-133).
+                                        app.softfog.tbdm.ui.common.MenuSection("Quality", LibraryFacet.entries.filter { it.quality }.map<LibraryFacet, app.softfog.tbdm.ui.common.MenuEntry> { f ->
                                             app.softfog.tbdm.ui.common.MenuFacet(f.label, f.note, facets.mode(f)) { m -> vm.setFacet(f, m) }
                                         } + listOfNotNull(
                                             if (facets.active) app.softfog.tbdm.ui.common.MenuAction("Show all") { vm.clearFacets() } else null,
@@ -398,10 +411,19 @@ fun LibraryScreen(
                         ?: list.map { it.node.key }
                 }
                 app.softfog.tbdm.ui.common.KeepScrollAnchor(listState, lazyKeys)
+                // A file's torrent, when its row is on screen above it: the file badges only what differs (D-133).
+                val torrentInfo = remember(list, cleanNames) {
+                    if (!cleanNames) emptyMap() else list.mapNotNull { r -> (r.node as? Node.Torrent)?.let { t -> ReleaseName.parse(t.name)?.let { t.id to it } } }.toMap()
+                }
                 LazyColumn(Modifier.fillMaxSize(), state = listState) {
                     val line: @Composable (TreeRow) -> Unit = { row ->
+                        val shown = if (!cleanNames) null else remember(row.node.name, nameTemplates, torrentInfo) {
+                            val n = row.node
+                            NameDisplay.show(n.name, nameTemplates, isFile = n is Node.File, parent = if (n is Node.Torrent) null else torrentInfo[n.owningTorrentId])
+                        }
                         TreeLine(
                             row,
+                            shown = shown,
                             focused = row.node.key == focused?.key,
                             // Selecting (D-055): long press starts it; while it lasts, a tap toggles a row.
                             onTap = { if (selecting) vm.toggleMark(row) else vm.tap(row.node) },
@@ -492,7 +514,7 @@ private fun scrubLabels(rows: List<TreeRow>, sections: List<Pair<SectionInfo, Li
  */
 @OptIn(ExperimentalFoundationApi::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun TreeLine(row: TreeRow, focused: Boolean, onTap: () -> Unit, onLongPress: () -> Unit, onQuick: () -> Unit, onChip: () -> Unit, onRelink: () -> Unit, onWhere: () -> Unit) {
+private fun TreeLine(row: TreeRow, shown: ShownName?, focused: Boolean, onTap: () -> Unit, onLongPress: () -> Unit, onQuick: () -> Unit, onChip: () -> Unit, onRelink: () -> Unit, onWhere: () -> Unit) {
     val node = row.node
     val fill = row.fill
     val fillColor = MaterialTheme.colorScheme.primary.copy(alpha = if (node is Node.File) 0.20f else 0.10f)
@@ -536,13 +558,22 @@ private fun TreeLine(row: TreeRow, focused: Boolean, onTap: () -> Unit, onLongPr
         Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    node.name,
+                    shown?.name ?: node.name,
                     style = if (node is Node.Torrent) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyMedium,
                     color = if (row.allWatched) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f, fill = false),
                 )
             }
-            Text(statsLine(node), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = dim))
+            // Line 1: the facts a clean name left out (D-133), then TorBox's. It wraps, so nothing is cut.
+            val badges = shown?.badges.orEmpty()
+            Text(
+                if (badges.isEmpty()) androidx.compose.ui.text.AnnotatedString(statsLine(node)) else androidx.compose.ui.text.buildAnnotatedString {
+                    withStyle(androidx.compose.ui.text.SpanStyle(color = MaterialTheme.colorScheme.onSurface, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium)) { append(badges.joinToString(" · ")) }
+                    append(" · ")
+                    append(statsLine(node))
+                },
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = dim),
+            )
             // Line 2, the status line (D-087, D-123): what TBxDM did with it, in words, one glyph each.
             // Each piece wraps whole, never cut; a missing copy's words open Relink.
             val parts = RowStatus.parts(row)
