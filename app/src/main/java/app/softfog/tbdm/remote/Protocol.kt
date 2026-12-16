@@ -250,6 +250,8 @@ sealed interface Act {
     /** A destination rule ([destination], null = inherit) or a sorting folder ([category]) for [rel] of [torrent]; [move] answers "move started files?". */
     @Serializable @SerialName("setDestination") data class SetDestination(
         val torrent: Long, val rel: String, val label: String, val destination: String?, val category: app.softfog.tbdm.data.Category?, val move: Boolean,
+        /** Also drop the rules of folders and files inside [rel], so they follow it (D-132); older peers send none. */
+        val bringInside: Boolean = false,
     ) : Act
     /** A new default folder ([newDefault]) or Move to… [target] for [keys] (null = every job), with the dialog's choices. */
     @Serializable @SerialName("relocate") data class Relocate(

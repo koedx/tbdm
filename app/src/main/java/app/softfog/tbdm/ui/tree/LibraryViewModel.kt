@@ -106,6 +106,8 @@ data class DestAsk(
     val moves: List<PlannedMove>,
     /** Set when this is a change of the torrent's sorting folder (D-066), not of a destination rule. */
     val category: app.softfog.tbdm.data.Category? = null,
+    /** The rules inside [relPath] that go too, so everything below follows the new destination (D-132). */
+    val inside: List<String> = emptyList(),
 ) {
     /** Where the files go, in words, for the messages. */
     val target: String get() = when {
@@ -986,9 +988,12 @@ class LibraryViewModel(
      * file, to [newDestination]; null removes the rule so it inherits again (D-034). If files below
      * are already started or finished somewhere else, asks first whether to move them.
      */
-    fun chooseDestination(node: Node, newDestination: String?) {
-        viewModelScope.launch { ask(destAsk(node.owningTorrentId, node.ruleKey, node.name, newDestination, null)) }
+    fun chooseDestination(node: Node, newDestination: String?, bringInside: Boolean = false) {
+        viewModelScope.launch { ask(destAsk(node.owningTorrentId, node.ruleKey, node.name, newDestination, null, bringInside)) }
     }
+
+    /** Folders and files inside [node] with a destination of their own (D-132), for the dialog's "bring them along". */
+    suspend fun rulesInside(node: Node): Int = repo.rulesNow().count { it.torrentId == node.owningTorrentId && it.relPath != node.ruleKey && inside(node.ruleKey, it.relPath) }
 
     /**
      * Sets a torrent's sorting folder (D-066). The user's choice is kept for good. If files of the
@@ -1005,7 +1010,7 @@ class LibraryViewModel(
      * torrent's sorting folder ([category]), with the files already started or finished at the old
      * place. On an attached session this reads the mirror; the host works it out again before acting.
      */
-    private suspend fun destAsk(torrentId: Long, rel: String, label: String, newDestination: String?, category: app.softfog.tbdm.data.Category?): DestAsk {
+    private suspend fun destAsk(torrentId: Long, rel: String, label: String, newDestination: String?, category: app.softfog.tbdm.data.Category?, bringInside: Boolean = false): DestAsk {
         val current = repo.rulesNow()
         val before = repo.resolver(destination.value, current)
         val next = if (category != null) {
@@ -1013,7 +1018,8 @@ class LibraryViewModel(
             val stored = repo.categoriesNow().mapNotNull { r -> app.softfog.tbdm.data.Category.of(r.category)?.let { r.torrentKey to it } }.toMap()
             repo.resolver(destination.value, categories = stored + (key to category))
         } else {
-            val after = current.filterNot { it.torrentId == torrentId && it.relPath == rel } +
+            val dropped = if (bringInside) current.filter { it.torrentId == torrentId && it.relPath != rel && inside(rel, it.relPath) }.map { it.relPath } else emptyList()
+            val after = current.filterNot { it.torrentId == torrentId && (it.relPath == rel || it.relPath in dropped) } +
                 (newDestination?.let { listOf(DestinationRuleEntity(torrentId, rel, it)) } ?: emptyList())
             repo.resolver(destination.value, after)
         }
@@ -1027,12 +1033,13 @@ class LibraryViewModel(
                 else PlannedMove(item, File(from, item.path), File(to, item.path))
             }
         }
-        return DestAsk(torrentId, rel, label, newDestination, moves, category)
+        val insideRules = if (category == null && bringInside) current.filter { it.torrentId == torrentId && it.relPath != rel && inside(rel, it.relPath) }.map { it.relPath } else emptyList()
+        return DestAsk(torrentId, rel, label, newDestination, moves, category, insideRules)
     }
 
     /** The host's session controller (D-114): an attached device's destination change, answered there. */
     fun applyFromSession(a: app.softfog.tbdm.remote.Act.SetDestination) {
-        viewModelScope.launch { applyDestination(destAsk(a.torrent, a.rel, a.label, a.destination, a.category), a.move) }
+        viewModelScope.launch { applyDestination(destAsk(a.torrent, a.rel, a.label, a.destination, a.category, a.bringInside), a.move) }
     }
 
     /**
@@ -1264,7 +1271,7 @@ class LibraryViewModel(
     fun cancelMove() { if (!act(app.softfog.tbdm.remote.Act.CancelMove)) moveJob?.cancel() }
 
     private fun applyDestination(ask: DestAsk, move: Boolean) {
-        if (act(app.softfog.tbdm.remote.Act.SetDestination(ask.torrentId, ask.relPath, ask.label, ask.newDestination, ask.category, move))) return
+        if (act(app.softfog.tbdm.remote.Act.SetDestination(ask.torrentId, ask.relPath, ask.label, ask.newDestination, ask.category, move, bringInside = ask.inside.isNotEmpty()))) return
         moveJob = viewModelScope.launch {
             if (move) _moveState.value = MoveState(0, ask.moves.size, "", 0, 0)
             try {
@@ -1283,6 +1290,8 @@ class LibraryViewModel(
                     ask.newDestination == null -> repo.clearRule(ask.torrentId, ask.relPath)
                     else -> repo.setRule(ask.torrentId, ask.relPath, ask.newDestination)
                 }
+                // Everything below follows (D-132): the rules inside it go.
+                ask.inside.forEach { repo.clearRule(ask.torrentId, it) }
                 // A destination on a volume TBxDM hasn't seen yet: it becomes an endpoint, and its name is asked once (D-063).
                 ask.newDestination?.let { d -> app.softfog.tbdm.data.SavedPaths.locate(d, app.softfog.tbdm.storage.SafBackend.primaryRoot.path)?.let { repo.ensureVolumeEndpoint(it.volumeId) } }
                 val (moved, failures) = if (move) moveFiles(ask.moves) else 0 to emptyList<String>()

@@ -8,6 +8,9 @@ starts with its highlights; changes land in Unreleased with the commit that make
 ## [Unreleased]
 
 ### Highlights
+- The small details sheet is now useful on its own: where the item saves (tap to change), its sorting folder, and Watched, instead of repeating the row. Expanded, its actions are a row of icons
+- Changing where a folder or torrent saves can bring along the folders inside that had their own destination (ticked by default)
+- Storage names in the breadcrumb are short, like "32G"
 - Saved works as a catalog: a card that's out is simply "not attached", and a copy that isn't where it was recorded shows a calm "not found" (?) with Relink, not a red error. Red now means a download needs you
 - The filter menu offers Any · Only · Hide for Saved, Attached, Watched, Queued and Not found, so you can show only what's on attached storage, hide what you've watched, and so on
 - Move to… from a Library selection moves the files TBxDM can move and says how many of the selection that is

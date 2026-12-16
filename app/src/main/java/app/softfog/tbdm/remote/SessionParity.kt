@@ -128,6 +128,7 @@ object SessionParity {
         "cancelRemove" to view(),
         "moveInQueue" to same(Op.MOVE),
         "chooseDestination" to asks("setDestination"),
+        "rulesInside" to read(),
         "chooseCategory" to asks("setDestination"),
         "applyFromSession" to controller(),
         "previewRelocation" to read(),

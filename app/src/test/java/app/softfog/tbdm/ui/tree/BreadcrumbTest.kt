@@ -14,7 +14,7 @@ class BreadcrumbTest {
         assertEquals(
             listOf(
                 // The card's torbox folder is a default location: ⌂, not "torbox" (D-130).
-                Breadcrumb.Group(Breadcrumb.Kind.Destination, listOf("32 GB SD card"), "default", home = true),
+                Breadcrumb.Group(Breadcrumb.Kind.Destination, listOf("32G"), "default", home = true),
                 Breadcrumb.Group(Breadcrumb.Kind.Sorting, listOf("Shows"), "auto", locked = true),
                 Breadcrumb.Group(Breadcrumb.Kind.TorBox, listOf("The Show S01", "Season 1"), "from TorBox"),
             ),
@@ -35,7 +35,7 @@ class BreadcrumbTest {
 
     @Test fun `a folder outside torbox names its storage and path`() {
         val c = Breadcrumb.of("/storage/1A2B-3C4D/Movies", null, "A Movie", names::get, "set here", "")
-        assertEquals(listOf("32 GB SD card", "Movies"), c.groups[0].pieces)
+        assertEquals(listOf("32G", "Movies"), c.groups[0].pieces)
         assertFalse(c.groups[0].home)
     }
 
@@ -43,5 +43,13 @@ class BreadcrumbTest {
         val c = Breadcrumb.of("/storage/emulated/0/Download/torbox", null, "X", names::get, "default", "off", sortable = true, sortLocked = true)
         assertEquals(Breadcrumb.Group(Breadcrumb.Kind.Sorting, emptyList(), "off"), c.groups[1])
         assertEquals("/storage/emulated/0/Download/torbox/X", c.fullPath)
+    }
+
+    @Test fun `short storage names`() {
+        assertEquals("32G", Breadcrumb.shortName("32 GB SD card"))
+        assertEquals("1T", Breadcrumb.shortName("1TB drive"))
+        assertEquals("Internal", Breadcrumb.shortName("Internal (Score 7T)"))
+        assertEquals("Alice's", Breadcrumb.shortName("Alice's tablet"))
+        assertEquals("Verylon…", Breadcrumb.shortName("Verylongname card"))
     }
 }

@@ -250,7 +250,8 @@ fun LibraryScreen(
                                 sheetScope.launch { snackbar.showSnackbar("Details hidden. ⓘ shows them again.") }
                             },
                             onBack = vm::closeDetails,
-                            peek = { DetailsPeek(node) },
+                            // Peek holds controls, not the row again (D-132): where it goes and Watched.
+                            peek = { InfoPane(node, vm, destination, rules, watchedKeys, compact = true) },
                         ) { InfoPane(node, vm, destination, rules, watchedKeys) }
                     }
                     // The reach bar (D-126): the filter with Sort, Expand all and the funnel at the bottom,
@@ -619,15 +620,6 @@ private fun QuickAdd(action: RowStatus.Action, onClick: () -> Unit) {
     }
 }
 
-/** The details sheet's peek line (D-129): where the item is, then TorBox's facts. */
-@Composable
-private fun DetailsPeek(node: Node) {
-    Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) {
-        Text(node.path.replace("/", " › "), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-        Text(statsLine(node), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-    }
-}
-
 /** TorBox's facts: "12 files · added: Dec 3 · cached: Nov 30 · 4.2 GiB" (year only when not this year). */
 private fun statsLine(node: Node): String = when (node) {
     is Node.Torrent -> listOfNotNull(
@@ -642,7 +634,7 @@ private fun statsLine(node: Node): String = when (node) {
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun InfoPane(node: Node, vm: LibraryViewModel, defaultDestination: String, rules: List<DestinationRuleEntity>, watchedKeys: Set<String>) {
+private fun InfoPane(node: Node, vm: LibraryViewModel, defaultDestination: String, rules: List<DestinationRuleEntity>, watchedKeys: Set<String>, compact: Boolean = false) {
     var picking by remember(node.key) { mutableStateOf(false) }
     val index = remember(rules) { RuleIndex(rules) }
     val resolved = index.resolve(node.owningTorrentId, node.path, defaultDestination)
@@ -666,9 +658,18 @@ private fun InfoPane(node: Node, vm: LibraryViewModel, defaultDestination: Strin
             vm.say("Sort diagnostics copied: paste them into the chat about auto-sorting")
         }
     }
-    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    // Watched acts on the selection (D-121): while files under this item are selected, only
+    // those are marked or cleared, and the toggle says how many.
+    val files = remember(node) { TreeBuilder.filesUnder(node) }
+    val selectedKeys by vm.selected.collectAsStateWithLifecycle()
+    val chosen = remember(files, selectedKeys) { files.filter { it.key in selectedKeys } }
+    val target = chosen.ifEmpty { files }
+    val allWatched = target.isNotEmpty() && target.all { it.key in watchedKeys }
+    val which = if (chosen.isEmpty()) "" else " (${chosen.size} selected)"
+    val toggleWatched = { if (allWatched) vm.saved.clearWatched(target) else vm.saved.markWatched(target) }
+    Column(Modifier.padding(horizontal = 16.dp, vertical = if (compact) 0.dp else 8.dp).let { if (compact) it.padding(bottom = 8.dp) else it }, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         val torboxAdded by vm.manage.torboxAddedAt.collectAsStateWithLifecycle()
-        Text(infoLine(node, torboxAdded[node.owningTorrentId]), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (!compact) Text(infoLine(node, torboxAdded[node.owningTorrentId]), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         // Where it goes, as one breadcrumb (D-123): storage and base folder (tap: destination),
         // sorting folder (tap: Sort into), then TorBox's own names. A long press on any group shows
         // the full path with Copy; a tap on TorBox's names does too, as there is nothing to change.
@@ -687,13 +688,23 @@ private fun InfoPane(node: Node, vm: LibraryViewModel, defaultDestination: Strin
         )
         val storageAway = app.softfog.tbdm.data.SavedPaths.locate(resolved.base, app.softfog.tbdm.storage.SafBackend.primaryRoot.path)
             ?.volumeId?.let { it != app.softfog.tbdm.data.SavedPaths.PRIMARY && it !in mounted } ?: false
-        BreadcrumbLine(crumbs, storageAway, onCopySortDiagnostics = copySortDiagnostics.takeIf { info != null }, onOpen = { kind ->
+        val open: (Breadcrumb.Kind) -> Unit = { kind ->
             when (kind) {
                 Breadcrumb.Kind.Destination -> picking = true
                 Breadcrumb.Kind.Sorting -> pickingCategory = true
                 Breadcrumb.Kind.TorBox -> Unit
             }
-        })
+        }
+        if (compact) Row(verticalAlignment = Alignment.CenterVertically) {
+            // Peek (D-132): the destination and sorting pills, without captions or TorBox's names, then Watched.
+            Box(Modifier.weight(1f)) {
+                BreadcrumbLine(crumbs.copy(groups = crumbs.groups.filter { it.kind != Breadcrumb.Kind.TorBox }), storageAway, onCopySortDiagnostics = copySortDiagnostics.takeIf { info != null }, onOpen = open, captions = false)
+            }
+            app.softfog.tbdm.ui.common.TooltipToggle(
+                if (allWatched) R.drawable.ic_visibility else R.drawable.ic_visibility_outline,
+                (if (allWatched) "Clear watched" else "Mark watched") + which, checked = allWatched, onCheckedChange = { toggleWatched() },
+            )
+        } else BreadcrumbLine(crumbs, storageAway, onCopySortDiagnostics = copySortDiagnostics.takeIf { info != null }, onOpen = open)
         if (picking) DestinationDialog(node, resolved.base, hasOwnRule = own != null, vm = vm, onDismiss = { picking = false })
         if (pickingCategory) CategoryDialog(
             torrentName = node.path.substringBefore('/'),
@@ -703,32 +714,20 @@ private fun InfoPane(node: Node, vm: LibraryViewModel, defaultDestination: Strin
             onCopyDiagnostics = copySortDiagnostics,
             onDismiss = { pickingCategory = false },
         )
-        // Each action is one chip, so a label never wraps away from its action.
-        val files = remember(node) { TreeBuilder.filesUnder(node) }
-        // Watched acts on the selection (D-121): while files under this item are selected, only
-        // those are marked or cleared, and the chip says how many.
-        val selectedKeys by vm.selected.collectAsStateWithLifecycle()
-        val chosen = remember(files, selectedKeys) { files.filter { it.key in selectedKeys } }
-        val target = chosen.ifEmpty { files }
-        val allWatched = target.isNotEmpty() && target.all { it.key in watchedKeys }
-        val which = if (chosen.isEmpty()) "" else " (${chosen.size} selected)"
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Expanded (D-132): one toolbar of icon actions with tooltips, instead of wrapping chips.
+        if (!compact) Row(verticalAlignment = Alignment.CenterVertically) {
             // Watched (D-063): set or cleared here and from the selection bar; never asked on completion.
-            AssistChip(
-                onClick = { if (allWatched) vm.saved.clearWatched(target) else vm.saved.markWatched(target) },
-                label = { Text((if (allWatched) "Clear watched" else "Mark watched") + which) },
-                leadingIcon = { Icon(painterResource(if (allWatched) R.drawable.ic_visibility_outline else R.drawable.ic_visibility), contentDescription = null, modifier = Modifier.size(18.dp)) },
+            app.softfog.tbdm.ui.common.TooltipToggle(
+                if (allWatched) R.drawable.ic_visibility else R.drawable.ic_visibility_outline,
+                (if (allWatched) "Clear watched" else "Mark watched") + which, checked = allWatched, onCheckedChange = { toggleWatched() },
             )
             if (node !is Node.File) {
-                AssistChip(onClick = { vm.expandAllBelow(node) }, label = { Text("Expand all below") })
-                AssistChip(onClick = { vm.collapseAllBelow(node) }, label = { Text("Collapse all below") })
+                IconAction(R.drawable.ic_unfold_more, "Expand all below", onClick = { vm.expandAllBelow(node) })
+                IconAction(R.drawable.ic_unfold_less, "Collapse all below", onClick = { vm.collapseAllBelow(node) })
             }
             // Remove from TorBox (D-097): asks first, with Keep a copy in Archive ticked.
-            if (node is Node.Torrent) AssistChip(
-                onClick = { vm.askRemoveTorrents(listOf(node.id)) },
-                label = { Text("Remove from TorBox…") },
-                leadingIcon = { Icon(painterResource(R.drawable.ic_delete), contentDescription = null, modifier = Modifier.size(18.dp)) },
-            )
+            if (node is Node.Torrent) IconAction(R.drawable.ic_delete, "Remove from TorBox…", onClick = { vm.askRemoveTorrents(listOf(node.id)) })
+            if (which.isNotEmpty()) Text("Watched acts on$which", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp))
         }
     }
 }
@@ -752,7 +751,7 @@ private fun categoryCaption(stored: TorrentCategoryEntity?, autoSort: Boolean): 
  */
 @OptIn(ExperimentalFoundationApi::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun BreadcrumbLine(crumbs: Breadcrumb.Crumbs, storageAway: Boolean, onCopySortDiagnostics: (() -> Unit)?, onOpen: (Breadcrumb.Kind) -> Unit) {
+private fun BreadcrumbLine(crumbs: Breadcrumb.Crumbs, storageAway: Boolean, onCopySortDiagnostics: (() -> Unit)?, onOpen: (Breadcrumb.Kind) -> Unit, captions: Boolean = true) {
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     var popup by remember(crumbs.fullPath) { mutableStateOf<Breadcrumb.Kind?>(null) }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -785,7 +784,7 @@ private fun BreadcrumbLine(crumbs: Breadcrumb.Crumbs, storageAway: Boolean, onCo
                             )
                         }
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (captions) Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(g.caption, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         if (g.locked) Icon(painterResource(R.drawable.ic_lock), contentDescription = "fixed at the first download", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 2.dp).size(11.dp))
                     }
