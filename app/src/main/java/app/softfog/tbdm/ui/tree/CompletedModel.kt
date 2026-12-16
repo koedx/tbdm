@@ -34,7 +34,11 @@ data class CompletedView(val sort: CompletedSort = CompletedSort(), val folders:
 }
 
 /** Counts for a section header: "Movies · 3 torrents · 7 files · 41 GiB" (D-090, D-091). */
-data class SectionInfo(val category: Category, val torrents: Int, val files: Int, val size: Long)
+data class SectionInfo(
+    val category: Category, val torrents: Int, val files: Int, val size: Long,
+    /** Library sections only (D-130): saved and queued files below, with their bytes; 0 hides them. */
+    val savedFiles: Int = 0, val savedBytes: Long = 0, val queuedFiles: Int = 0, val queuedBytes: Long = 0,
+)
 
 /** Category sections, in a fixed order; a torrent set to no sorting folder goes under Other. */
 object Sections {
@@ -59,7 +63,11 @@ object Sections {
         return (if (ranked) buckets.keys.toList() else ORDER).mapNotNull { c ->
             buckets[c]?.let { list ->
                 val roots = list.filter { it.depth == 0 }
-                SectionInfo(c, roots.size, roots.sumOf { it.node.fileCount }, roots.sumOf { it.node.size }) to list
+                SectionInfo(
+                    c, roots.size, roots.sumOf { it.node.fileCount }, roots.sumOf { it.node.size },
+                    savedFiles = roots.sumOf { it.savedFiles }, savedBytes = roots.sumOf { it.savedBytes },
+                    queuedFiles = roots.sumOf { it.queuedFiles }, queuedBytes = roots.sumOf { it.queuedSize },
+                ) to list
             }
         }
     }

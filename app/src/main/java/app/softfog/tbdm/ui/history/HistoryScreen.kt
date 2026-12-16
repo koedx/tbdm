@@ -101,7 +101,7 @@ fun HistoryScreen(vm: LibraryViewModel, onNavigate: (Dest) -> Unit, onOpenLog: (
     val totals = remember(shown) { Totals.of(shown) }
     val groups = remember(shown, scale, slice) { HistoryModel.groups(shown, HistoryModel.grain(scale, slice != null), zone) }
     val first = remember(all) { HistoryModel.firstDay(all, zone) }
-    val open = remember { mutableStateMapOf<String, Boolean>() }
+    val open = app.softfog.tbdm.ui.common.rememberSavedFolds()
 
     Scaffold(
         topBar = {
@@ -123,7 +123,7 @@ fun HistoryScreen(vm: LibraryViewModel, onNavigate: (Dest) -> Unit, onOpenLog: (
                 }
             }
         },
-        snackbarHost = { SnackbarHost(snackbar) },
+        snackbarHost = { app.softfog.tbdm.ui.common.TbSnackbarHost(snackbar) },
     ) { padding ->
       androidx.compose.runtime.CompositionLocalProvider(app.softfog.tbdm.ui.tree.LocalAccountMarkers provides markers) {
         LazyColumn(Modifier.fillMaxSize().padding(padding)) {

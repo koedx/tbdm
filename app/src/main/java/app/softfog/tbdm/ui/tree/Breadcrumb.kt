@@ -18,7 +18,13 @@ object Breadcrumb {
         TorBox,
     }
 
-    data class Group(val kind: Kind, val pieces: List<String>, val caption: String)
+    /**
+     * One pill. For the destination, [home] means its first pieces stop at a storage's TBxDM root
+     * (`Download/torbox`), drawn as ⌂ (Material `home`) instead of "torbox" (D-130); [pieces] then
+     * hold the storage's name (left out for internal storage, whose glyph says it) and what is below.
+     * [locked] draws a lock beside the caption: the sorting folder was fixed at the first download.
+     */
+    data class Group(val kind: Kind, val pieces: List<String>, val caption: String, val home: Boolean = false, val locked: Boolean = false)
 
     data class Crumbs(
         val groups: List<Group>,
@@ -44,27 +50,26 @@ object Breadcrumb {
         sortCaption: String,
         sortable: Boolean = sortFolder != null,
         primaryRoot: String = "/storage/emulated/0",
+        sortLocked: Boolean = false,
     ): Crumbs {
         val at = SavedPaths.locate(base, primaryRoot)
         val storage = when (at?.volumeId) { null -> StorageKind.Device; SavedPaths.PRIMARY -> StorageKind.Internal; else -> StorageKind.Card }
+        var home = false
         val head = when {
             at == null -> base.trim('/').split('/').filter { it.isNotEmpty() }
             else -> {
                 val name = storageName(at.volumeId) ?: if (at.volumeId == SavedPaths.PRIMARY) "Internal" else "SD card ${at.volumeId}"
-                // Every storage's TBxDM root is Download/torbox (D-067): it shows as "torbox".
-                val rel = at.relPath.let { r ->
-                    when {
-                        r == TBXDM_ROOT -> "torbox"
-                        r.startsWith("$TBXDM_ROOT/") -> "torbox/" + r.removePrefix("$TBXDM_ROOT/")
-                        else -> r
-                    }
-                }
-                listOf(name) + rel.split('/').filter { it.isNotEmpty() }
+                // Every storage's TBxDM root is Download/torbox (D-067), a default location: it shows
+                // as ⌂ (D-130), and internal storage's name is left out there (its glyph says it).
+                val r = at.relPath.trim('/')
+                home = r == TBXDM_ROOT || r.startsWith("$TBXDM_ROOT/")
+                if (home) listOfNotNull(name.takeUnless { at.volumeId == SavedPaths.PRIMARY }) + r.removePrefix(TBXDM_ROOT).split('/').filter { it.isNotEmpty() }
+                else listOf(name) + r.split('/').filter { it.isNotEmpty() }
             }
         }
         val groups = listOfNotNull(
-            Group(Kind.Destination, head, destinationCaption),
-            if (sortFolder != null || sortable) Group(Kind.Sorting, listOfNotNull(sortFolder), sortCaption) else null,
+            Group(Kind.Destination, head, destinationCaption, home = home),
+            if (sortFolder != null || sortable) Group(Kind.Sorting, listOfNotNull(sortFolder), sortCaption, locked = sortLocked && sortFolder != null) else null,
             Group(Kind.TorBox, itemPath.split('/').filter { it.isNotEmpty() }, "from TorBox"),
         )
         val full = listOfNotNull(base.trimEnd('/'), sortFolder, itemPath.trim('/')).joinToString("/")

@@ -10,9 +10,10 @@ The Saved view (navigation bar, D-055) answers "where are my offline copies?". A
 - Endpoints can be renamed, and removed with their records (asked first; files are never touched).
 
 ## Saved records
+- Saved, Watched and History are their own records (D-130): Transfers tracks jobs, History what was downloaded, Saved where copies live. Clearing Transfers, removing jobs or a torrent, runs and refreshes never delete a saved record, a Watched mark or a History entry; only the user's Forget, Remove (a place) and Clear watched do. `CatalogIndependenceTest` keeps any other code from deleting those rows.
 - Table `saved_file` (schema 5): endpoint, path below its root, the torrent key and TorBox path of the file, last known torrent and file ids, size, finished-at time (UTC), and source: `download`, `found` or `marked`.
 - The torrent key is the info hash (lowercase), else `id:<torrent id>`. Records match library files by torrent key and TorBox path, so a re-added torrent still matches.
-- A finished download records its copy at once (the download run, after Completed). A file found complete by a run is recorded as `found`.
+- A finished download records its copy at once (the download run, after Completed). When another record of the same file points at a storage that is attached but no longer holds the copy (Relink's Download again), that record becomes the new one instead of staying behind (D-130, the self-repair rule below). A file found complete by a run is recorded as `found`.
 - **Inference:** a library file with no record counts as saved, here, when a file with the same name and size and no `.tbdm` sidecar is at its resolved destination. The check runs in the background after each library refresh and after the reconcile scan (start, destination or rule change, end of a run), never while scrolling, and creates the record (`found`), so a later card swap keeps it saved.
 - **Saved on…** (Library selection ⋮): marks copies made outside TBxDM. On a volume this device can see, each file is looked up by name and size (its destination first, then the whole volume) and only found ones are recorded; on another device or a card that is out, files are recorded at their TorBox path and show as away. Undo offered.
 
@@ -32,7 +33,7 @@ The Saved view (navigation bar, D-055) answers "where are my offline copies?". A
 - Self-repair: the inference scan (after a refresh, the reconcile scan, a move or a run) also checks files that already have records. When a file sits complete, with no sidecar, at the place TBxDM resolves for it, no record points there, and one of its records is missing, that record moves there. This heals records left behind by moves before 0.6.4 or by a move cut short. It never touches files and never creates a second record.
 
 ## Relink
-- The `!` opens a bottom sheet: **Moved to…** lists the endpoints mounted here; **Find it…** opens Android's folder picker; **Download again** queues the file and drops the stale record; **Forget** drops the record (never a file).
+- The `!` opens a bottom sheet: **Moved to…** lists the endpoints mounted here; **Find it…** opens Android's folder picker; **Download again** queues the file; the stale record stays until the new copy finishes and then becomes its record (D-130); **Forget** drops the record (never a file).
 - Moved to… looks in the recorded folder on that volume, then the whole volume; Find it… looks in the chosen folder and below. Both match by name and size, skip hidden folders and the volume's `Android` folder, go at most 8 levels deep and stop after 50,000 entries.
 - **Saved somewhere this device can't see** (D-064): lists other devices and cards that are out, plus "Another device…" to name a new one; the record moves there and shows as away. Nothing is checked or downloaded.
 - A completed job whose file is missing stays completed and opens the same sheet from its `!` in Transfers → Completed (`08-downloads.md`).

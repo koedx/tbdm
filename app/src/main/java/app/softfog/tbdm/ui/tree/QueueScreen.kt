@@ -52,6 +52,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import app.softfog.tbdm.ui.common.offerUndo
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -110,7 +111,8 @@ fun QueueScreen(vm: LibraryViewModel, onBack: () -> Unit, onNavigate: (Dest) -> 
     // Newest finished first: by the journal's finish time, else the job's last change.
     val completed = queue.filter { it.job == JobState.Completed }
         .sortedByDescending { journal[it.torrentId to it.fileId]?.finishedAt ?: it.changedAt ?: "" }
-    val fold = remember { CompletedFold() }
+    // Saved with the view (D-130), so Completed's closed sections and folders survive a view switch.
+    val fold = androidx.compose.runtime.saveable.rememberSaveable(saver = CompletedFold.Saver) { CompletedFold() }
     // Active and Completed tabs (D-059). Selection belongs to one tab: switching clears it.
     var tab by rememberSaveable { mutableIntStateOf(0) }
     val tabJobs = if (tab == 0) pending + skipped else completed
@@ -121,7 +123,7 @@ fun QueueScreen(vm: LibraryViewModel, onBack: () -> Unit, onNavigate: (Dest) -> 
     fun tap(item: QueueItemEntity) { if (selecting) vm.toggleJob(item) else if (tab == 0) selected = item }
     LaunchedEffect(vm) {
         vm.undoable.collect { u ->
-            if (snackbar.showSnackbar(u.text, actionLabel = "Undo", duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) u.undo()
+            snackbar.offerUndo(u.text, u.undo)
         }
     }
     LaunchedEffect(vm) { vm.messages.collect { snackbar.showSnackbar(it) } }
@@ -173,16 +175,14 @@ fun QueueScreen(vm: LibraryViewModel, onBack: () -> Unit, onNavigate: (Dest) -> 
                             color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
                         )
-                        Text(
-                            " · ${AppInfo.HUD}", style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false,
-                        )
+                        // The version opens About (D-130).
+                        app.softfog.tbdm.ui.common.VersionLabel(prefix = " · ")
                     }
                     AppNavBar(Dest.Transfers, pending.size, onNavigate)
                 }
             }
         },
-        snackbarHost = { SnackbarHost(snackbar) },
+        snackbarHost = { app.softfog.tbdm.ui.common.TbSnackbarHost(snackbar) },
     ) { padding ->
       androidx.compose.runtime.CompositionLocalProvider(LocalAccountMarkers provides markers) {
         if (tab == 1) {
@@ -740,4 +740,17 @@ class CompletedFold {
     val folders = mutableStateOf(setOf<String>())
     val allSections = mutableStateOf(setOf<app.softfog.tbdm.data.Category>())
     val allFolders = mutableStateOf(setOf<String>())
+
+    companion object {
+        /** Keeps the closed sections and folders (D-130); the "all" sets are worked out again. */
+        val Saver = androidx.compose.runtime.saveable.Saver<CompletedFold, ArrayList<String>>(
+            save = { f -> ArrayList(f.sections.value.map { "s" + it.name } + f.folders.value.map { "f$it" }) },
+            restore = { l ->
+                CompletedFold().apply {
+                    sections.value = l.filter { it.startsWith("s") }.mapNotNullTo(HashSet()) { n -> app.softfog.tbdm.data.Category.entries.firstOrNull { it.name == n.drop(1) } }
+                    folders.value = l.filter { it.startsWith("f") }.mapTo(HashSet()) { it.drop(1) }
+                }
+            },
+        )
+    }
 }

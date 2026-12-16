@@ -8,6 +8,14 @@ starts with its highlights; changes land in Unreleased with the commit that make
 ## [Unreleased]
 
 ### Highlights
+- Messages at the bottom can be swiped away and go after 4 seconds. Undo shows only when something leaves the screen (a job swiped away, Clear completed, Forget); ⊕ and ⊖, skip and Watched undo themselves in place, so they no longer cover the list with a message
+- Sort shows the current order as its icon (AZ, ZA, newest, oldest, largest, smallest), and the menu lists all six, one tap each
+- Library section headers also say what's saved and queued, with sizes
+- ⓘ (details) moved to the bar at the bottom, beside the sheet it opens; on phones Expand all is in the filter menu
+- The version in the footer opens About
+- The breadcrumb is shorter: each storage's torbox folder is a ⌂, and a folder that is the default says "default" even if you picked it by hand. The sorting caption says auto, set, kept or off; a lock means it was fixed at the first download. The destination dialog has "Default folder (follows changes)"
+- Saved keeps a file's record when you choose Download again, until the new copy has finished. Clearing Transfers or removing torrents never touches Saved, Watched or History
+- Views keep their place more reliably when you switch between them: closed sections and opened groups stay as you left them
 - History works like Android's Data usage: pick Day, Week, Month or Year, step back with ‹ › or a swipe, tap a bar to see that hour, day or month in the list below, and long press it to open it (a month opens as Month, a day as Day)
 - The Library's details sheet is now your choice: ⓘ in the top bar turns it on or off, and it stays that way. When on, it opens small (one line) and you drag it up for everything; drag it down or tap × to turn it off. Tapping a row no longer opens it by itself. Saved's filter help is now a ? icon
 - In the Library, the ⊕ of something partly queued or saved is now a filled disc, so it no longer looks like a plain ⊕

@@ -148,7 +148,7 @@ class MainActivity : ComponentActivity() {
                                 ),
                             ) {
                             app.softfog.tbdm.ui.remote.ProvideDrawer(open = { drawerScope.launch { drawer.open() } }, attached = attached.size) {
-                            app.softfog.tbdm.ui.settings.ProvideSettings(open = { showSettings = true }) {
+                            app.softfog.tbdm.ui.settings.ProvideSettings(open = { showSettings = true }) { app.softfog.tbdm.ui.common.ProvideAbout(open = { about = AboutPage.About }) {
                                 // The same screens for this device and for an attached host (D-110); only the
                                 // view model's session differs.
                                 val screens: @androidx.compose.runtime.Composable (LibraryViewModel, Profile) -> Unit = { v, prof ->
@@ -208,7 +208,7 @@ class MainActivity : ComponentActivity() {
                                     remote != null -> app.softfog.tbdm.ui.remote.AttachedSession(graph, remote!!, dest, onDisconnect = { graph.sessions.openLocal() }, onNavigate = nav, screens = screens)
                                     else -> screens(vm, p)
                                 }
-                            }
+                            } }
 
                             }
                             }

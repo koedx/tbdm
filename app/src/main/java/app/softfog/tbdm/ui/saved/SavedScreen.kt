@@ -31,6 +31,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import app.softfog.tbdm.ui.common.offerUndo
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -83,14 +84,14 @@ fun SavedScreen(vm: LibraryViewModel, destination: String, onNavigate: (Dest) ->
     LaunchedEffect(vm) { vm.messages.collect { snackbar.showSnackbar(it) } }
     LaunchedEffect(vm) {
         vm.undoable.collect { u ->
-            if (snackbar.showSnackbar(u.text, actionLabel = "Undo", duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) u.undo()
+            snackbar.offerUndo(u.text, u.undo)
         }
     }
     // Opening the view checks again: a card may have gone in or out since.
     LaunchedEffect(Unit) { ctl.recheck() }
 
     val selected = remember { mutableStateMapOf<String, SavedFileEntity>() }
-    val open = remember { mutableStateMapOf<String, Boolean>() }
+    val open = app.softfog.tbdm.ui.common.rememberSavedFolds()
     var addDevice by remember { mutableStateOf(false) }
     var placeMenu by remember { mutableStateOf<EndpointEntity?>(null) }
     var renaming by remember { mutableStateOf<EndpointEntity?>(null) }
@@ -188,7 +189,7 @@ fun SavedScreen(vm: LibraryViewModel, destination: String, onNavigate: (Dest) ->
                 }
             }
         },
-        snackbarHost = { SnackbarHost(snackbar) },
+        snackbarHost = { app.softfog.tbdm.ui.common.TbSnackbarHost(snackbar) },
     ) { padding ->
         // The scrub handle (D-125), as in the Library, for long lists of places and torrents.
         val listState = androidx.compose.foundation.lazy.rememberLazyListState()
