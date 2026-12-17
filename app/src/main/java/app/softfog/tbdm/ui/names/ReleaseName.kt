@@ -125,7 +125,7 @@ object ReleaseName {
     }
 
     private fun clean(t: String): String =
-        t.replace(Regex("""(?<=\D)\.|\.(?=\D)|_"""), " ").replace(Regex("""[\[\](){}]"""), " ")
+        t.replace(Regex("""(?<=\D)\.|\.(?=\D)|_"""), " ").replace(Regex("""[\[\]()\{\}]"""), " ")
             .replace(Regex("""\s+"""), " ").trim().trim('-', '.', ' ', ',')
 
     private fun normSource(v: String): String {
