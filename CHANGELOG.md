@@ -8,6 +8,7 @@ starts with its highlights; changes land in Unreleased with the commit that make
 ## [Unreleased]
 
 ### Highlights
+- Fixed: the app crashed a moment after it opened (0.7.20), as soon as the Library showed clean names. Settings → Name display crashed the same way
 - Clean names: `Severance.S02E01.Hello.Ms.Cobel.1080p.ATVP.WEB-DL.DDP5.1.HEVC-FLUX.mkv` shows as "S02E01 · Hello Ms Cobel" under "Severance S02", with 1080p, WEB-DL, H.265, DD+ 5.1 and FLUX on the line below. Nothing in the name is dropped: whatever the name leaves out is on that line. Sort menu → Names: Clean · Raw
 - Settings → Name display: build your own torrent and file name templates from chips ({title}, {year}, {SxxEyy}, {res}, …) and see your library's names change as you type
 - The filter menu has a Quality section: 2160p, 1080p, 720p and HDR, each Any · Only · Hide

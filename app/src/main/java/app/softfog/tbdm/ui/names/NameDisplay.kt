@@ -57,15 +57,16 @@ data class NameTemplates(val torrent: String = DEFAULT_TORRENT, val file: String
 data class ShownName(val name: String, val badges: List<String>, val cleaned: Boolean)
 
 object NameDisplay {
-    private val TOKEN = Regex("""\{([A-Za-z]+)}""")
+    // Braces are escaped on both sides: Android's ICU regex rejects a bare `}` that the JVM accepts (D-134).
+    private val TOKEN = Regex("""\{([A-Za-z]+)\}""")
 
     fun varsIn(template: String): Set<NameVar> = TOKEN.findAll(template).mapNotNull { NameVar.byToken(it.groupValues[1]) }.toSet()
 
     /** [template] with [r]'s values; empty tokens take their brackets and dangling separators with them. */
     fun render(template: String, r: ReleaseInfo): String {
-        var s = TOKEN.replace(template) { m -> NameVar.byToken(m.groupValues[1])?.of(r).orEmpty().replace("$", "\\$") }
+        var s = TOKEN.replace(template) { m -> NameVar.byToken(m.groupValues[1])?.of(r).orEmpty() }
         repeat(2) {
-            s = s.replace(Regex("""\(\s*\)|\[\s*]|\{\s*}"""), "")
+            s = s.replace(Regex("""\(\s*\)|\[\s*\]|\{\s*\}"""), "")
                 .replace(Regex("""\s*([·|/,-])\s*(?=[·|/,-]|$)"""), "")
                 .replace(Regex("""^\s*[·|/,-]\s*"""), "")
                 .replace(Regex("""\s+"""), " ").trim()
