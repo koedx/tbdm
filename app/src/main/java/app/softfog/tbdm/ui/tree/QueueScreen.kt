@@ -484,11 +484,12 @@ private fun CompletedJobLine(
                 )
             }
             // The file isn't where it was saved: never downloaded again on its own (D-064).
-            item.reason?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+            // A finished file not found is the catalog's status, not an error (D-131).
+            item.reason?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary) }
         }
-        // The right edge holds an action only (D-125): relink when missing; saved is on the stats line.
+        // The right edge holds an action only (D-125): relink when not found; saved is on the stats line.
         if (onRelink != null) IconButton(onClick = onRelink) {
-            Icon(painterResource(R.drawable.ic_error), contentDescription = "Missing: relink, mark where it is, or download again", tint = MaterialTheme.colorScheme.error)
+            Icon(painterResource(R.drawable.ic_help_outline), contentDescription = "Not found: relink, mark where it is, or download again", tint = MaterialTheme.colorScheme.tertiary)
         }
     }
     HorizontalDivider()
@@ -573,7 +574,7 @@ private fun QueueSelectionBar(vm: LibraryViewModel, count: Int, completedTab: Bo
     if (count == 0) return
     var more by remember { mutableStateOf(false) }
     var moveTo by remember { mutableStateOf(false) }
-    if (moveTo) MoveToDialog(vm, count, onDismiss = { moveTo = false })
+    if (moveTo) MoveToDialog(vm, vm.movableSelection(), onDismiss = { moveTo = false }, selected = count)
     Surface(color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(horizontal = 4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -673,17 +674,27 @@ private fun AwayBadge(base: String) {
     }
 }
 
-/** Transfers → Move to… (D-070): the default folder, each storage's Download/torbox, or any folder. */
+/**
+ * Move to… (D-070): the default folder, each storage's Download/torbox, or any folder. From
+ * Transfers for the selected jobs; from the Library (D-131) for the selected files TBxDM can move,
+ * [count] of [selected], with a line on why the rest stay.
+ */
 @Composable
-private fun MoveToDialog(vm: LibraryViewModel, count: Int, onDismiss: () -> Unit) {
+internal fun MoveToDialog(vm: LibraryViewModel, count: Int, onDismiss: () -> Unit, selected: Int = count) {
     val default by vm.destination.collectAsStateWithLifecycle()
     var error by remember { mutableStateOf<String?>(null) }
     val chooser = app.softfog.tbdm.ui.common.rememberFolderChooser(onPath = { p -> onDismiss(); vm.moveSelectedJobsTo(p) }, onError = { error = it })
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Move $count job(s) to…") },
+        title = { Text(if (selected == count) "Move $count job(s) to…" else "Move $count of $selected selected to…") },
         text = {
             Column {
+                // Only files TBxDM downloaded or is downloading, on attached storage, can move (D-131).
+                if (selected > count) Text(
+                    "The other ${selected - count} stay: they aren't on attached storage, or TBxDM has no download of them to move.",
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(bottom = 8.dp),
+                )
                 TextButton(onClick = { onDismiss(); vm.moveSelectedJobsTo(app.softfog.tbdm.data.FOLLOW_DEFAULT) }) {
                     Text("Default folder ($default)", maxLines = 2)
                 }

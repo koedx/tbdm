@@ -89,6 +89,11 @@ fun RemoteSettingsScreen(
     val gestures by graph.gestures.value.collectAsStateWithLifecycle()
     var swipeDialog by remember { mutableStateOf(false) }
     if (swipeDialog) app.softfog.tbdm.ui.settings.SwipeActionsDialog(gestures, onChange = graph.gestures::set, onDismiss = { swipeDialog = false })
+    // Name display is the viewing device's own (D-133); the preview uses the sample names.
+    var namesDialog by remember { mutableStateOf(false) }
+    val cleanNames by graph.viewPrefs.cleanNames.collectAsStateWithLifecycle()
+    val nameTemplates by graph.viewPrefs.templates.collectAsStateWithLifecycle()
+    if (namesDialog) app.softfog.tbdm.ui.names.NameDisplayDialog(nameTemplates, emptyList(), onSave = graph.viewPrefs::setTemplates, onDismiss = { namesDialog = false })
 
     val send: (String, String) -> Unit = { id, value ->
         saving += id
@@ -183,6 +188,7 @@ fun RemoteSettingsScreen(
                         "drawerSwipe" -> (if (gestures.drawerSwipe) "On: swipe from the left edge opens ☰" else "Off: open it with ☰") to
                             { graph.gestures.set(gestures.copy(drawerSwipe = !gestures.drawerSwipe)) }
                         "swipeActions" -> gestures.summary to { swipeDialog = true }
+                        "nameDisplay" -> app.softfog.tbdm.ui.names.nameDisplaySummary(cleanNames, nameTemplates) to { namesDialog = true }
                         "about" -> AppInfo.HUD to onOpenAbout
                         else -> "Open it from Settings outside the session" to {}
                     }

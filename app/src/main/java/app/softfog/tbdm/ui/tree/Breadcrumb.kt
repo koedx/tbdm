@@ -41,6 +41,17 @@ object Breadcrumb {
      * and there is no sorting folder, the sorting group has no pieces (shown as "no sorting folder",
      * still a tap target for Sort into) and adds nothing to the path.
      */
+    /**
+     * A storage's name made short for a pill (D-132): its size when the name has one ("32 GB SD
+     * card" → "32G"), else its first word, at most 8 characters. The full name stays in Saved and
+     * in the long-press popup.
+     */
+    fun shortName(name: String): String {
+        Regex("""(\d+(?:[.,]\d+)?)\s*([GT])B\b""", RegexOption.IGNORE_CASE).find(name)?.let { m -> return m.groupValues[1] + m.groupValues[2].uppercase() }
+        val first = name.trim().split(Regex("""[\s(]+""")).firstOrNull { it.isNotEmpty() } ?: name
+        return if (first.length <= 8) first else first.take(7) + "…"
+    }
+
     fun of(
         base: String,
         sortFolder: String?,
@@ -58,7 +69,7 @@ object Breadcrumb {
         val head = when {
             at == null -> base.trim('/').split('/').filter { it.isNotEmpty() }
             else -> {
-                val name = storageName(at.volumeId) ?: if (at.volumeId == SavedPaths.PRIMARY) "Internal" else "SD card ${at.volumeId}"
+                val name = shortName(storageName(at.volumeId) ?: if (at.volumeId == SavedPaths.PRIMARY) "Internal" else "SD ${at.volumeId.take(4)}")
                 // Every storage's TBxDM root is Download/torbox (D-067), a default location: it shows
                 // as ⌂ (D-130), and internal storage's name is left out there (its glyph says it).
                 val r = at.relPath.trim('/')

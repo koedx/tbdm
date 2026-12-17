@@ -1,5 +1,6 @@
 package app.softfog.tbdm.ui.tree
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
@@ -29,7 +30,10 @@ fun DestinationDialog(node: Node, current: String, hasOwnRule: Boolean, vm: Libr
     val mounted by vm.saved.mounted.collectAsStateWithLifecycle()
     val volumes = mounted.values.sortedBy { it.removable }
     var error by remember { mutableStateOf<String?>(null) }
-    val chooser = rememberFolderChooser(onPath = { p -> vm.chooseDestination(node, p); onDismiss() }, onError = { error = it })
+    // Folders and files inside with a destination of their own (D-132): brought along by default.
+    val insideRules by androidx.compose.runtime.produceState(0, node) { value = if (node is Node.File) 0 else vm.rulesInside(node) }
+    var bring by remember { mutableStateOf(true) }
+    val chooser = rememberFolderChooser(onPath = { p -> vm.chooseDestination(node, p, bring); onDismiss() }, onError = { error = it })
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Where should this be saved?") },
@@ -38,13 +42,24 @@ fun DestinationDialog(node: Node, current: String, hasOwnRule: Boolean, vm: Libr
                 Text(node.path, style = MaterialTheme.typography.bodySmall)
                 Text("Now: $current", modifier = Modifier.padding(top = 8.dp))
                 // Follows the default download folder wherever it moves (D-130); picking a folder below pins that folder.
-                TextButton(onClick = { vm.chooseDestination(node, app.softfog.tbdm.data.FOLLOW_DEFAULT); onDismiss() }) { Text("Default folder (follows changes)") }
+                TextButton(onClick = { vm.chooseDestination(node, app.softfog.tbdm.data.FOLLOW_DEFAULT, bring); onDismiss() }) { Text("Default folder (follows changes)") }
                 VolumeChoices(volumes, chooser, withFree = false)
                 Text(
-                    if (node is Node.File) "Applies to this file." else "Applies to everything below it; a rule on a folder or file inside it wins.",
+                    when {
+                        node is Node.File -> "Applies to this file."
+                        insideRules > 0 && bring -> "Applies to everything below it."
+                        else -> "Applies to everything below it; a folder or file inside with its own destination keeps it."
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(top = 8.dp),
                 )
+                if (insideRules > 0) Row(
+                    Modifier.padding(top = 4.dp).clickable { bring = !bring },
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                ) {
+                    androidx.compose.material3.Checkbox(checked = bring, onCheckedChange = { bring = it })
+                    Text("Also bring the $insideRules folder${if (insideRules == 1) "" else "s"} or file${if (insideRules == 1) "" else "s"} inside that have their own", style = MaterialTheme.typography.bodyMedium)
+                }
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp)) }
             }
         },

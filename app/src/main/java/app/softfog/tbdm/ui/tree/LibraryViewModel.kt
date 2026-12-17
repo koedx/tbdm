@@ -106,6 +106,8 @@ data class DestAsk(
     val moves: List<PlannedMove>,
     /** Set when this is a change of the torrent's sorting folder (D-066), not of a destination rule. */
     val category: app.softfog.tbdm.data.Category? = null,
+    /** The rules inside [relPath] that go too, so everything below follows the new destination (D-132). */
+    val inside: List<String> = emptyList(),
 ) {
     /** Where the files go, in words, for the messages. */
     val target: String get() = when {
@@ -369,24 +371,24 @@ class LibraryViewModel(
     fun setCompletedView(v: CompletedView) { viewModelScope.launch { repo.setViewPref(LibraryDao.META_COMPLETED_VIEW, v.encode()) } }
 
     /** The Library's filter chips (D-063): Hide saved, Hide watched. */
-    private val _hideSaved = MutableStateFlow(false)
-    val hideSaved: StateFlow<Boolean> = _hideSaved.asStateFlow()
-    private val _hideWatched = MutableStateFlow(false)
-    val hideWatched: StateFlow<Boolean> = _hideWatched.asStateFlow()
-    fun setHideSaved(on: Boolean) { _hideSaved.value = on }
-    fun setHideWatched(on: Boolean) { _hideWatched.value = on }
+    // The filter facets (D-131): each Any, Only or Hide; kept while the app runs, not stored.
+    private val _facets = MutableStateFlow(Facets())
+    val facets: StateFlow<Facets> = _facets.asStateFlow()
+    fun setFacet(facet: LibraryFacet, mode: FacetMode) { _facets.update { it.with(facet, mode) } }
+    /** "Show all": every facet back to Any. */
+    fun clearFacets() { _facets.value = Facets() }
 
-    /** What the rows add from saved and watched, and what the chips hide. */
-    private data class Decor(val saved: Map<String, app.softfog.tbdm.data.SavedMark>, val watched: Set<String>, val hideSaved: Boolean, val hideWatched: Boolean) {
-        val hiding get() = hideSaved || hideWatched
+    /** What the rows add from saved and watched, and what the facets hide. */
+    private data class Decor(val saved: Map<String, app.softfog.tbdm.data.SavedMark>, val watched: Set<String>, val facets: Facets) {
+        val hiding get() = facets.active
     }
     private val decor: StateFlow<Decor> =
-        combine(saved.marks, saved.watchedKeys, _hideSaved, _hideWatched) { m, w, hs, hw -> Decor(m, w, hs, hw) }
-            .stateIn(viewModelScope, SharingStarted.Eagerly, Decor(emptyMap(), emptySet(), false, false))
+        combine(saved.marks, saved.watchedKeys, _facets) { m, w, f -> Decor(m, w, f) }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, Decor(emptyMap(), emptySet(), Facets()))
 
-    /** True when the chips hide [f]: saved (here or away) or watched. */
+    /** True when the facets hide [f] (D-131). */
     private fun hidden(d: Decor, f: Node.File, job: JobProgress?): Boolean =
-        (d.hideWatched && f.key in d.watched) || (d.hideSaved && TreeBuilder.isSaved(d.saved[f.key]?.state, job))
+        !d.facets.keeps(LibraryFacet.of(d.saved[f.key]?.state, job, f.key in d.watched, if (d.facets.quality) f.path else null))
 
     /**
      * Free-space preflight: bytes still to write for the whole queue (partials count only
@@ -612,6 +614,15 @@ class LibraryViewModel(
 
     fun clearSelection() { _selected.value = emptySet() }
 
+    /** Selects exactly [node]'s files (D-131: "Where it is" → Move to…). */
+    fun selectOnly(node: Node) { _selected.value = TreeBuilder.filesUnder(node).mapTo(HashSet()) { it.key } }
+
+    /** A filter for Saved to open with, once (D-131: "Where it is" → Open in Saved). */
+    private val _savedQuery = MutableStateFlow<String?>(null)
+    val savedQuery: StateFlow<String?> = _savedQuery.asStateFlow()
+    fun openInSaved(query: String) { _savedQuery.value = query }
+    fun takeSavedQuery(): String? = _savedQuery.value.also { _savedQuery.value = null }
+
     /** Undo for the last batch action, offered with its message. */
     data class Undoable(val text: String, val undo: () -> Unit)
     private val _undoable = Channel<Undoable>(Channel.BUFFERED)
@@ -801,10 +812,10 @@ class LibraryViewModel(
         val freshSize: Long get() = fresh.sumOf { it.size }
         val againSize: Long get() = again.sumOf { it.size }
 
-        /** "10 files: 5 saved here, 2 saved elsewhere or missing, 1 queued, 2 new." */
+        /** "10 files: 5 saved on attached storage, 2 saved elsewhere or not found, 1 queued, 2 new." */
         val summary: String get() = "$total files: " + listOfNotNull(
-            savedHere.takeIf { it > 0 }?.let { "$it saved here" },
-            again.size.takeIf { it > 0 }?.let { "$it saved elsewhere or missing" },
+            savedHere.takeIf { it > 0 }?.let { "$it saved on attached storage" },
+            again.size.takeIf { it > 0 }?.let { "$it saved elsewhere or not found" },
             alreadyQueued.takeIf { it > 0 }?.let { "$it queued" },
             fresh.size.takeIf { it > 0 }?.let { "$it new" },
         ).joinToString(", ") + "."
@@ -833,8 +844,8 @@ class LibraryViewModel(
         val ask = QueueAsk(node.name, fresh, again, inQueue.size - finished, here.size + finished, files.size)
         when {
             fresh.isEmpty() && again.isEmpty() -> say(
-                if (node is Node.File) "${node.name} is saved here already (${marks[node.key]?.endpoint})"
-                else "Every file of ${node.name} not in the queue is saved here already",
+                if (node is Node.File) "${node.name} is already saved on ${marks[node.key]?.endpoint}, which is attached"
+                else "Every file of ${node.name} not in the queue is already saved on attached storage",
             )
             again.isEmpty() && fresh.size == files.size -> addNow(fresh, node.name)
             else -> _queueAsk.value = ask
@@ -977,9 +988,12 @@ class LibraryViewModel(
      * file, to [newDestination]; null removes the rule so it inherits again (D-034). If files below
      * are already started or finished somewhere else, asks first whether to move them.
      */
-    fun chooseDestination(node: Node, newDestination: String?) {
-        viewModelScope.launch { ask(destAsk(node.owningTorrentId, node.ruleKey, node.name, newDestination, null)) }
+    fun chooseDestination(node: Node, newDestination: String?, bringInside: Boolean = false) {
+        viewModelScope.launch { ask(destAsk(node.owningTorrentId, node.ruleKey, node.name, newDestination, null, bringInside)) }
     }
+
+    /** Folders and files inside [node] with a destination of their own (D-132), for the dialog's "bring them along". */
+    suspend fun rulesInside(node: Node): Int = repo.rulesNow().count { it.torrentId == node.owningTorrentId && it.relPath != node.ruleKey && inside(node.ruleKey, it.relPath) }
 
     /**
      * Sets a torrent's sorting folder (D-066). The user's choice is kept for good. If files of the
@@ -996,7 +1010,7 @@ class LibraryViewModel(
      * torrent's sorting folder ([category]), with the files already started or finished at the old
      * place. On an attached session this reads the mirror; the host works it out again before acting.
      */
-    private suspend fun destAsk(torrentId: Long, rel: String, label: String, newDestination: String?, category: app.softfog.tbdm.data.Category?): DestAsk {
+    private suspend fun destAsk(torrentId: Long, rel: String, label: String, newDestination: String?, category: app.softfog.tbdm.data.Category?, bringInside: Boolean = false): DestAsk {
         val current = repo.rulesNow()
         val before = repo.resolver(destination.value, current)
         val next = if (category != null) {
@@ -1004,7 +1018,8 @@ class LibraryViewModel(
             val stored = repo.categoriesNow().mapNotNull { r -> app.softfog.tbdm.data.Category.of(r.category)?.let { r.torrentKey to it } }.toMap()
             repo.resolver(destination.value, categories = stored + (key to category))
         } else {
-            val after = current.filterNot { it.torrentId == torrentId && it.relPath == rel } +
+            val dropped = if (bringInside) current.filter { it.torrentId == torrentId && it.relPath != rel && inside(rel, it.relPath) }.map { it.relPath } else emptyList()
+            val after = current.filterNot { it.torrentId == torrentId && (it.relPath == rel || it.relPath in dropped) } +
                 (newDestination?.let { listOf(DestinationRuleEntity(torrentId, rel, it)) } ?: emptyList())
             repo.resolver(destination.value, after)
         }
@@ -1018,12 +1033,13 @@ class LibraryViewModel(
                 else PlannedMove(item, File(from, item.path), File(to, item.path))
             }
         }
-        return DestAsk(torrentId, rel, label, newDestination, moves, category)
+        val insideRules = if (category == null && bringInside) current.filter { it.torrentId == torrentId && it.relPath != rel && inside(rel, it.relPath) }.map { it.relPath } else emptyList()
+        return DestAsk(torrentId, rel, label, newDestination, moves, category, insideRules)
     }
 
     /** The host's session controller (D-114): an attached device's destination change, answered there. */
     fun applyFromSession(a: app.softfog.tbdm.remote.Act.SetDestination) {
-        viewModelScope.launch { applyDestination(destAsk(a.torrent, a.rel, a.label, a.destination, a.category), a.move) }
+        viewModelScope.launch { applyDestination(destAsk(a.torrent, a.rel, a.label, a.destination, a.category, a.bringInside), a.move) }
     }
 
     /**
@@ -1068,9 +1084,30 @@ class LibraryViewModel(
         }
     }
 
+    /**
+     * How many selected files Move to… can take (D-131): those with a job, unfinished, or finished
+     * with its copy found on attached storage. The rest (saved only elsewhere, not attached, not
+     * found, or never downloaded) stay.
+     */
+    fun movableSelection(): Int = movableJobs().size
+
+    /** The same count for [node]'s files, selected or not ("Where it is", D-131). */
+    fun movableIn(node: Node): Int {
+        val keys = TreeBuilder.filesUnder(node).mapTo(HashSet()) { it.key }
+        return movable(queue.value.filter { "f${it.torrentId}:${it.fileId}" in keys }).size
+    }
+
+    private fun movableJobs(): List<QueueItemEntity> = movable(selectedJobs())
+
+    private fun movable(jobs: List<QueueItemEntity>): List<QueueItemEntity> {
+        val marks = saved.marks.value
+        return jobs.filter { j -> j.job != JobState.Completed || marks["f${j.torrentId}:${j.fileId}"]?.state.let { it == null || it == app.softfog.tbdm.data.SavedState.Here } }
+    }
+
     /** Transfers → Move to… (D-070): the selected jobs go to [target], or back to the default folder with [FOLLOW_DEFAULT]. */
     fun moveSelectedJobsTo(target: String) {
-        val keys = selectedJobs().mapTo(HashSet()) { it.torrentId to it.fileId }
+        // Finished files that aren't on attached storage can't move (D-131); they keep their place.
+        val keys = movableJobs().mapTo(HashSet()) { it.torrentId to it.fileId }
         if (keys.isEmpty()) return
         viewModelScope.launch {
             _relocate.value = RelocateAsk(target, null, relocationJobs(keys), moveActive = true, moveCompleted = true)
@@ -1234,7 +1271,7 @@ class LibraryViewModel(
     fun cancelMove() { if (!act(app.softfog.tbdm.remote.Act.CancelMove)) moveJob?.cancel() }
 
     private fun applyDestination(ask: DestAsk, move: Boolean) {
-        if (act(app.softfog.tbdm.remote.Act.SetDestination(ask.torrentId, ask.relPath, ask.label, ask.newDestination, ask.category, move))) return
+        if (act(app.softfog.tbdm.remote.Act.SetDestination(ask.torrentId, ask.relPath, ask.label, ask.newDestination, ask.category, move, bringInside = ask.inside.isNotEmpty()))) return
         moveJob = viewModelScope.launch {
             if (move) _moveState.value = MoveState(0, ask.moves.size, "", 0, 0)
             try {
@@ -1253,6 +1290,8 @@ class LibraryViewModel(
                     ask.newDestination == null -> repo.clearRule(ask.torrentId, ask.relPath)
                     else -> repo.setRule(ask.torrentId, ask.relPath, ask.newDestination)
                 }
+                // Everything below follows (D-132): the rules inside it go.
+                ask.inside.forEach { repo.clearRule(ask.torrentId, it) }
                 // A destination on a volume TBxDM hasn't seen yet: it becomes an endpoint, and its name is asked once (D-063).
                 ask.newDestination?.let { d -> app.softfog.tbdm.data.SavedPaths.locate(d, app.softfog.tbdm.storage.SafBackend.primaryRoot.path)?.let { repo.ensureVolumeEndpoint(it.volumeId) } }
                 val (moved, failures) = if (move) moveFiles(ask.moves) else 0 to emptyList<String>()

@@ -18,6 +18,7 @@ enum class SettingSection(val title: String) {
     Account("TorBox account"),
     Downloads("Downloads"),
     Storage("Storage"),
+    Display("Display"),
     Gestures("Gestures"),
     Notifications("Notifications"),
     Remote("Remote access"),
@@ -54,6 +55,7 @@ object SettingsRegistry {
         SettingDef("downloadLocation", SettingSection.Storage, SettingScope.Session, "Download location", listOf("datastore:destination"), remote = true),
         SettingDef("storageAccess", SettingSection.Storage, SettingScope.Session, "Storage access"),
         SettingDef("storageVolumes", SettingSection.Storage, SettingScope.Session, "Storage volumes"),
+        SettingDef("nameDisplay", SettingSection.Display, SettingScope.Device, "Name display", listOf("prefs:view/nameTorrent", "prefs:view/nameFile")),
         SettingDef("drawerSwipe", SettingSection.Gestures, SettingScope.Device, "Open the menu by swiping from the edge", listOf("prefs:gestures/drawerSwipe")),
         SettingDef("swipeActions", SettingSection.Gestures, SettingScope.Device, "Swipe actions on jobs", listOf("prefs:gestures/swipeRight", "prefs:gestures/swipeLeft", "prefs:gestures/swipeCompleted")),
         SettingDef("notifications", SettingSection.Notifications, SettingScope.Device, "Notifications"),
@@ -72,7 +74,8 @@ object SettingsRegistry {
         "meta:active_account" to "a session mirror's record of the host's browsing account (D-118)",
         "meta:completed_view" to "view preference, chosen on the view itself",
         "meta:library_categories" to "view preference, chosen on the view itself",
-        "prefs:view/detailsSheet" to "view preference, chosen on the view itself (ⓘ in the Library's top bar, D-129)",
+        "prefs:view/detailsSheet" to "view preference, chosen on the view itself (ⓘ in the Library's reach bar, D-129, D-130)",
+        "prefs:view/cleanNames" to "view preference, chosen on the view itself (Names: Clean · Raw in the Library's sort menu, D-133)",
     )
 
     fun byId(id: String): SettingDef = all.first { it.id == id }

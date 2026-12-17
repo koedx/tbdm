@@ -115,11 +115,11 @@ fun QueueAddDialog(vm: LibraryViewModel) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(a.summary)
                 when {
-                    onlyAgain -> Text("The ${files(a.again.size)} saved elsewhere or missing download again here, ${formatBytes(a.againSize)}. Their records elsewhere are kept; the new copies are recorded here.")
+                    onlyAgain -> Text("The ${files(a.again.size)} saved elsewhere or not found download again here, ${formatBytes(a.againSize)}. Their records elsewhere are kept; the new copies are recorded here.")
                     a.again.isEmpty() -> Text("Adds the ${files(a.fresh.size)} new, ${formatBytes(a.freshSize)}. Queued files keep their places.")
                     else -> {
                         ChoiceRow(!alsoAgain, "Only the ${files(a.fresh.size)} new", formatBytes(a.freshSize)) { alsoAgain = false }
-                        ChoiceRow(alsoAgain, "Also download the ${a.again.size} saved elsewhere or missing again here", "+" + formatBytes(a.againSize)) { alsoAgain = true }
+                        ChoiceRow(alsoAgain, "Also download the ${a.again.size} saved elsewhere or not found again here", "+" + formatBytes(a.againSize)) { alsoAgain = true }
                     }
                 }
                 if (a.savedHere > 0) Text("Files saved here stay as they are.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

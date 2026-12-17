@@ -14,8 +14,11 @@ object RowStatus {
     sealed interface Lead {
         /** Where the saved copies are: [kinds] is a mask of storage kinds; [away] when none is visible now. */
         data class Storage(val kinds: Int, val away: Boolean) : Lead
-        /** `error` (!): a saved copy is gone from a place this device can see. */
-        data object Missing : Lead
+        /**
+         * `help_outline` (?), tertiary: a saved copy isn't where it was recorded on a storage that is
+         * attached (D-131). The catalog's status, not an error: Relink is offered, never required.
+         */
+        data object NotFound : Lead
         /** The `visibility` eye: [all] filled, else outlined. */
         data class Watched(val all: Boolean) : Lead
         /** `cloud_upload`: a change made while a session's host was away, not sent yet (D-124). */
@@ -23,10 +26,10 @@ object RowStatus {
     }
 
     /**
-     * One piece of the status line. [problem] pieces show in the error colour; [relink] pieces
-     * open Relink when tapped.
+     * One piece of the status line. [problem] pieces (a download that needs you) show in the error
+     * colour, [notFound] ones in the tertiary colour (D-131); [relink] pieces open Relink when tapped.
      */
-    data class Part(val text: String, val lead: Lead? = null, val problem: Boolean = false, val relink: Boolean = false)
+    data class Part(val text: String, val lead: Lead? = null, val problem: Boolean = false, val relink: Boolean = false, val notFound: Boolean = false)
 
     fun parts(row: TreeRow): List<Part> = base(row) + listOfNotNull(
         when {
@@ -61,7 +64,7 @@ object RowStatus {
                     if (s != null) "saved · ${s.endpoint}" else "saved",
                     Lead.Storage(row.savedKinds, away = row.awayFiles > 0),
                 )
-                s?.state == SavedState.Missing -> Part("missing on ${s.endpoint}", Lead.Missing, problem = true, relink = true)
+                s?.state == SavedState.Missing -> Part("not found · ${s.endpoint}", Lead.NotFound, relink = true, notFound = true)
                 else -> null
             }
             return listOfNotNull(saved, watched)
@@ -74,10 +77,10 @@ object RowStatus {
         } else null
         val saved = if (row.savedFiles > 0) Part(
             "saved: ${if (row.savedFiles == n) "all $n" else "${row.savedFiles} of $n"} · ${formatBytes(row.savedBytes)}" +
-                (if (row.awayFiles in 1 until row.savedFiles) " (${row.awayFiles} away)" else ""),
+                (if (row.awayFiles in 1 until row.savedFiles) " (${row.awayFiles} not attached)" else ""),
             Lead.Storage(row.savedKinds, away = row.awayFiles == row.savedFiles),
         ) else null
-        val missing = if (row.missingFiles > 0) Part("missing: ${row.missingFiles}", Lead.Missing, problem = true) else null
+        val missing = if (row.missingFiles > 0) Part("not found: ${row.missingFiles}", Lead.NotFound, notFound = true) else null
         return listOfNotNull(queued, saved, missing, watched)
     }
 

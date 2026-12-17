@@ -18,11 +18,12 @@ The Saved view (navigation bar, D-055) answers "where are my offline copies?". A
 - **Saved on…** (Library selection ⋮): marks copies made outside TBxDM. On a volume this device can see, each file is looked up by name and size (its destination first, then the whole volume) and only found ones are recorded; on another device or a card that is out, files are recorded at their TorBox path and show as away. Undo offered.
 
 ## States
+Saved is a catalog (D-131): it answers "where does this file live now?", and a copy that can't be reached is a status, not an error. **Attached** is the one word for reachability everywhere (not "here", "online" or "available"): a place is attached, not attached (a card that is out) or another device, and a file inherits its place's state. Only a copy missing from an attached place is news, shown as "not found" in the tertiary colour with `help_outline`; red stays for downloads that need the user (Transfers, `08-downloads.md`).
 | State | Meaning | Shown as |
 |---|---|---|
-| Saved, here | On a mounted endpoint, file found with the right size | Library line 2: solid storage glyph, "saved · Internal" (D-123) |
-| Saved, away | Endpoint not mounted (card out) or another device | Library line 2: hollow `sd_card` or `devices`, "saved · 32 GB SD card" (D-123) |
-| Missing | Endpoint mounted, file gone or a different size | `!` (error icon); tap opens Relink |
+| Saved, attached | On a mounted endpoint, file found with the right size | Library line 2: solid storage glyph, "saved · Internal" (D-123) |
+| Saved, not attached | Endpoint not mounted (card out) or another device | Library line 2: hollow `sd_card` or `devices`, "saved · 32 GB SD card"; a folder's count says "(2 not attached)" (D-123, D-131) |
+| Not found | Endpoint attached, file gone or a different size | `help_outline` (?), tertiary, "not found · 32 GB SD card"; tap opens Relink (D-131, was a red `!`) |
 
 - A file's best copy counts: here before away before missing. A completed job whose record isn't written yet counts as saved.
 - Visibility is checked on IO for every record: when records or endpoints change, when the Saved view opens, and from its refresh icon. Mounted volumes come from `StorageManager.storageVolumes`.
@@ -36,15 +37,15 @@ The Saved view (navigation bar, D-055) answers "where are my offline copies?". A
 - The `!` opens a bottom sheet: **Moved to…** lists the endpoints mounted here; **Find it…** opens Android's folder picker; **Download again** queues the file; the stale record stays until the new copy finishes and then becomes its record (D-130); **Forget** drops the record (never a file).
 - Moved to… looks in the recorded folder on that volume, then the whole volume; Find it… looks in the chosen folder and below. Both match by name and size, skip hidden folders and the volume's `Android` folder, go at most 8 levels deep and stop after 50,000 entries.
 - **Saved somewhere this device can't see** (D-064): lists other devices and cards that are out, plus "Another device…" to name a new one; the record moves there and shows as away. Nothing is checked or downloaded.
-- A completed job whose file is missing stays completed and opens the same sheet from its `!` in Transfers → Completed (`08-downloads.md`).
+- A completed job whose file is not found stays completed and opens the same sheet from its `help_outline` in Transfers → Completed (`08-downloads.md`), in the tertiary colour (D-131).
 - After a relink, if other files of the same torrent are missing, TBxDM offers to look for them in the same folder ("rebase"): "Relink 5 more?".
 - Relink is the usual term (Lightroom, Premiere, iTunes).
 
 ## Saved view
 - Top bar: "Saved", subtitle "N files · size · M place(s)"; refresh icon (check again, spinner while checking); ⋮ → Add another device.
 - Header text: "Where your offline copies are. Mark where files live so you know what's available without downloading again."
-- Endpoints as sections: those mounted here first, then cards that are out, then other devices; within each tier A to Z, or, while filtering, the place with the best match first, as the Library ranks its sections (D-125). An attached place stays above an away one with a better match, since only it opens here (`SavedFilter.orderPlaces`, unit-tested). Each header shows the name, "here / not inserted / another device", files, bytes and missing count; a tap opens Rename / Remove….
-- Under each, torrents (collapsed at first, natural order; the top bar's Expand all / Collapse all toggle opens or closes every one, D-119) with file count, bytes and missing count; expanded, each saved file with size, state and source ("found on disk", "marked by you").
+- Endpoints as sections: those mounted here first, then cards that are out, then other devices; within each tier A to Z, or, while filtering, the place with the best match first, as the Library ranks its sections (D-125). An attached place stays above an away one with a better match, since only it opens here (`SavedFilter.orderPlaces`, unit-tested). Each header shows the name, "attached / not attached / another device" (D-131), files, bytes and "N not found"; a tap opens Rename / Remove….
+- Under each, torrents (collapsed at first, natural order; the top bar's Expand all / Collapse all toggle opens or closes every one, D-119) with file count, bytes and "not found: N"; expanded, each saved file with size, state ("found", "on <place>", "not found") and source ("found on disk", "marked by you").
 - A filter field under the top bar (D-121), the Library's fzf syntax and ⓘ help (`06-filter.md`), matches each file's TorBox path. While it is set, only matching files show, their torrents open, torrents within a place follow their best match and files their rank, places without a match are left out, and the field says "N matching files · selecting affects only these". The query is kept while the view is open (not stored).
 - Long press selects (torrent rows select all their files); the command bar offers **Forget** with Undo.
 - The download strip and navigation bar sit at the bottom, as in every view.
@@ -56,7 +57,9 @@ The Saved view (navigation bar, D-055) answers "where are my offline copies?". A
 - Table `watched` (schema 5), keyed by torrent key and TorBox path, so it survives a re-add.
 
 ## Library filters
-- In the filter menu (the funnel at the end of the filter field, D-123), section Show: **Hide saved** and **Hide watched**. While either hides something, the funnel has a dot and the field says "N hidden by filters · Show all"; Show all turns both off. Hide saved hides files saved here or away (missing ones stay, to be relinked or downloaded again); Hide watched hides watched files; folders and torrents left empty go too. Together they leave exactly the next things to fetch. Select all and Invert act only on what is shown.
+- In the filter menu (the funnel at the end of the filter field, D-123), section Show: one row per facet with **Any · Only · Hide** (D-131, replacing Hide saved and Hide watched): **Saved** (attached or not, or finished with its record not yet written), **Attached** (saved on storage that is attached and holds it, so it can be opened or moved now), **Watched**, **Queued** (a job still to download) and **Not found**. The facets come from one registry (`LibraryFacet`, `FacetsTest`) that the menu, the hidden count and Show all share. While any is not Any, the funnel has a dot and the field says "N hidden by filters · Show all"; Show all (in the field and the menu) sets every facet back to Any. Folders and torrents left empty go too. Saved: Hide plus Watched: Hide leaves the next things to fetch; Attached: Only leaves what can move. Select all and Invert act only on what is shown. Facets are kept while the app runs, not stored. Section **Quality** (D-133) has the same rows for **2160p**, **1080p**, **720p** and **HDR** (HDR10, HDR10+ or Dolby Vision), read from the release name: the file's own, else the nearest folder or torrent name that says it; Show all sits at its end.
+- **Move to…** in the Library's selection ⋮ (D-131): moves the selected files TBxDM has a download of (unfinished, or finished with its copy found on attached storage) through Transfers' Move to… (D-070); the dialog says "Move 4 of 10 selected to…" and why the rest stay.
+- **Where it is** (D-131): a tap on a row's saved label opens a sheet listing each place holding copies of the item's files, attached or not, with counts and, for a file, each copy's path and state. Relink… on a copy not found; Move to… when something can move; Open in Saved opens Saved filtered to the item's name. It changes nothing by itself.
 - Later, with metadata: genre and length filters join the same menu.
 
 ## Backup

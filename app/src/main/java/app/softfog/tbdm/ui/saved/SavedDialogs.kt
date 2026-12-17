@@ -107,12 +107,14 @@ private fun MarkSavedOnDialog(ctl: SavedController, ask: MarkSavedAsk, defaultDe
     )
 }
 
-/** "here", "not inserted" or "another device", for a place's line. */
+/** "attached", "not attached" or "another device", for a place's line (D-131: one term for reachability). */
 fun placeKind(e: EndpointEntity, mounted: Set<String>): String = when {
     e.volumeId == null -> "another device"
-    e.volumeId in mounted -> "here"
-    else -> "not inserted"
+    e.volumeId in mounted -> PLACE_ATTACHED
+    else -> "not attached"
 }
+
+const val PLACE_ATTACHED = "attached"
 
 /**
  * Relink (D-063): a saved copy is gone from where it was recorded. "Moved to…" looks on a mounted
