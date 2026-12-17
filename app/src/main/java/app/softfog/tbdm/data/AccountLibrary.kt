@@ -167,9 +167,16 @@ class AccountLibrary(
         dao.addCategoriesIfAbsent(listOf(TorrentCategoryEntity(key, c.name, SOURCE_AUTO, nowUtc())))
     }
 
+    /**
+     * The user's pick in Sort into. Picking the folder auto-sorting detects fixes it as detected
+     * (shown "auto" with a lock), not as the user's own ("set"), so the caption says where it came
+     * from (D-130).
+     */
     suspend fun setCategory(torrentId: Long, category: Category) {
         val key = torrentKeys()[torrentId] ?: "id:$torrentId"
-        dao.putCategories(listOf(TorrentCategoryEntity(key, category.name, SOURCE_USER, nowUtc())))
+        val detected = if (autoSortNow()) detect(torrentId) else null
+        val source = if (category == detected) SOURCE_AUTO else SOURCE_USER
+        dao.putCategories(listOf(TorrentCategoryEntity(key, category.name, source, nowUtc())))
     }
 
     suspend fun putCategories(rows: List<TorrentCategoryEntity>) = dao.putCategories(rows)
@@ -290,8 +297,24 @@ class AccountLibrary(
         val loc = SavedPaths.locate(absolute.path, app.softfog.tbdm.storage.SafBackend.primaryRoot.path) ?: return null
         val (endpoint, created) = ensureVolumeEndpoint(loc.volumeId)
         val key = torrentKey ?: torrentKeys()[torrentId] ?: "id:$torrentId"
-        dao.putSaved(listOf(SavedFileEntity(endpoint.id, loc.relPath, key, path, torrentId, fileId, size, nowUtc(), source)))
+        val fresh = SavedFileEntity(endpoint.id, loc.relPath, key, path, torrentId, fileId, size, nowUtc(), source)
+        // A download replaces a copy of the same file that can't be found on an attached storage
+        // (Relink's Download again, D-130): that record is kept until now, then becomes this one.
+        if (source == "download") replacedStale(key, path, size, loc)?.let { stale -> dao.moveSaved(stale, fresh); return endpoint to created }
+        dao.putSaved(listOf(fresh))
         return endpoint to created
+    }
+
+    /** A record of this file whose storage is attached but whose copy isn't there (D-130); [SavedPaths.stale] decides. */
+    private suspend fun replacedStale(key: String, path: String, size: Long, at: VolumePath): SavedFileEntity? {
+        val copies = dao.savedNow().filter { it.torrentKey == key && it.path == path }
+        if (copies.isEmpty()) return null
+        val eps = dao.endpointsNow().associateBy { it.id }
+        val primary = app.softfog.tbdm.storage.SafBackend.primaryRoot
+        val roots = eps.values.mapNotNull { it.volumeId }.distinct()
+            .associateWith { v -> if (v == SavedPaths.PRIMARY) primary else java.io.File("/storage/$v") }
+            .filterValues { it.isDirectory }
+        return SavedPaths.stale(copies, { r -> SavedPaths.state(r, eps[r.endpointId], roots) { f -> if (f.isFile) f.length() else null } }, at, size)
     }
 
     suspend fun putSaved(rows: List<SavedFileEntity>) = dao.putSaved(rows)

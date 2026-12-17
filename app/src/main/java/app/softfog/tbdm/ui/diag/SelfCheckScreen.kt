@@ -118,7 +118,7 @@ fun SelfCheckScreen(graph: AppGraph, onBackupNow: () -> Unit, onBack: () -> Unit
                 },
             )
         },
-        snackbarHost = { SnackbarHost(snack) },
+        snackbarHost = { app.softfog.tbdm.ui.common.TbSnackbarHost(snack) },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
             Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -166,7 +166,7 @@ fun HostSelfCheckScreen(remote: app.softfog.tbdm.remote.RemoteClient, onBack: ()
                 },
             )
         },
-        snackbarHost = { SnackbarHost(snack) },
+        snackbarHost = { app.softfog.tbdm.ui.common.TbSnackbarHost(snack) },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
             Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {

@@ -382,10 +382,7 @@ class SavedController(
             val changed = rows.filter { (watchedKey(it) in have) != watched }
             if (changed.isEmpty()) { say(if (watched) "Already watched" else "None of them are marked watched"); return@launch }
             if (watched) repo.addWatched(changed) else repo.clearWatched(changed.map { it.torrentKey to it.path })
-            val text = if (watched) "Marked ${changed.size} watched" else "Cleared watched on ${changed.size}"
-            offerUndo(LibraryViewModel.Undoable(text) {
-                scope.launch { if (watched) repo.clearWatched(changed.map { it.torrentKey to it.path }) else repo.addWatched(changed) }
-            })
+            // No Undo (D-130): the eye on each row shows it, and the same Watched toggle reverses it.
         }
     }
 }

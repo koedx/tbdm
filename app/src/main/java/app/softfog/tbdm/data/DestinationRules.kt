@@ -13,6 +13,12 @@ data class Resolved(
     val followsDefault: Boolean = from == null,
 ) {
     val destination: String get() = category.folder?.let { base.trimEnd('/') + "/" + it } ?: base
+
+    /**
+     * At the default folder now: following it, or a folder the user picked that is the same path
+     * (D-130). A pinned folder shows as its own only once the default moves elsewhere.
+     */
+    fun isDefault(default: String): Boolean = followsDefault || base.trimEnd('/') == default.trimEnd('/')
 }
 
 /**

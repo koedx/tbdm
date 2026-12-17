@@ -91,6 +91,7 @@ object SessionParity {
         "restartFromZero" to act("restartFromZero"),
         "clearProblems" to Entry(Parity.Adapted, Kind.View, why = "the host's problem list stays on the host; its count shows in the strip"),
         "tapSort" to view(),
+        "setSort" to view(),
         "setQuery" to view(),
         "clearCompleted" to same(Op.CLEAR_COMPLETED),
         "toggleMark" to view(),

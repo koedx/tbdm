@@ -37,6 +37,8 @@ fun DestinationDialog(node: Node, current: String, hasOwnRule: Boolean, vm: Libr
             Column {
                 Text(node.path, style = MaterialTheme.typography.bodySmall)
                 Text("Now: $current", modifier = Modifier.padding(top = 8.dp))
+                // Follows the default download folder wherever it moves (D-130); picking a folder below pins that folder.
+                TextButton(onClick = { vm.chooseDestination(node, app.softfog.tbdm.data.FOLLOW_DEFAULT); onDismiss() }) { Text("Default folder (follows changes)") }
                 VolumeChoices(volumes, chooser, withFree = false)
                 Text(
                     if (node is Node.File) "Applies to this file." else "Applies to everything below it; a rule on a folder or file inside it wins.",

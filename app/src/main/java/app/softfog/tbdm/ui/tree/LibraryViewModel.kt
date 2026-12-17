@@ -443,6 +443,9 @@ class LibraryViewModel(
     /** The sort menu: the active field reverses, another starts in its natural direction (D-055). */
     fun tapSort(f: SortField) { _sort.update { it.tapped(f) } }
 
+    /** The six-entry Sort menu (D-130): any order in one tap. */
+    fun setSort(f: SortField, descending: Boolean) { _sort.value = Sort(f, descending) }
+
     private val expanded = MutableStateFlow<Set<String>>(emptySet())
 
     private val _focused = MutableStateFlow<Node?>(null)
@@ -639,10 +642,8 @@ class LibraryViewModel(
             val already = files.size - add.size
             _selected.value = emptySet()
             if (add.isEmpty()) { _messages.send("All ${files.size} selected file(s) are already queued"); return@launch }
-            val keys = add.mapTo(HashSet()) { it.torrentId to it.fileId }
-            _undoable.send(Undoable("Queued ${add.size} file(s)" + if (already > 0) "; $already already queued" else "") {
-                viewModelScope.launch { repo.dequeue(keys) }
-            })
+            // No Undo (D-130): the rows show their queue numbers, and ⊖ takes them out again.
+            if (already > 0) _messages.send("Queued ${add.size} file(s); $already already queued")
         }
     }
 
@@ -662,13 +663,7 @@ class LibraryViewModel(
             if (jobs.isEmpty()) { _messages.send("None of the selected files are queued and unfinished"); return@launch }
             jobs.forEach { repo.setJob(it.torrentId, it.fileId, JobState.Skipped, "Skipped by you", it.bytesOnDisk) }
             _selected.value = emptySet()
-            _undoable.send(Undoable("Skipped ${jobs.size} job(s)") {
-                viewModelScope.launch {
-                    jobs.forEach { repo.setJob(it.torrentId, it.fileId, it.job, it.reason, it.bytesOnDisk) }
-                    // Back to their numbers, from the top down, so each lands where it was (D-089).
-                    jobs.filter { it.job.pending }.sortedBy { it.position }.forEach { repo.moveTo(it.torrentId, it.fileId, it.position) }
-                }
-            })
+            // No Undo (D-130): skipped jobs stay listed, and Download again (or a swipe) reverses it.
         }
     }
 
@@ -736,7 +731,7 @@ class LibraryViewModel(
      * Swipe left on a job, or ⊖ on a file: removed at once with Undo (D-054), unless the file is
      * partly downloaded (or downloading now), which asks first (D-057).
      */
-    fun removeJobNow(item: QueueItemEntity) {
+    fun removeJobNow(item: QueueItemEntity, undo: Boolean = true) {
         if (item.job != JobState.Completed && (item.bytesOnDisk > 0 || isDownloading(item))) {
             askRemove(setOf(item.torrentId to item.fileId), item.path.substringAfterLast('/'))
             return
@@ -745,7 +740,8 @@ class LibraryViewModel(
         viewModelScope.launch {
             repo.dequeue(setOf(item.torrentId to item.fileId))
             AppLog.i("Queue") { "Swiped away ${item.path}" }
-            _undoable.send(Undoable("Removed ${item.path.substringAfterLast('/')}" + if (item.bytesOnDisk > 0) "; its file stays on disk" else "") {
+            // Undo only where the job leaves the screen (D-130): a Library row's ⊕ puts it back in place.
+            if (undo) _undoable.send(Undoable("Removed ${item.path.substringAfterLast('/')}" + if (item.bytesOnDisk > 0) "; its file stays on disk" else "") {
                 viewModelScope.launch {
                     repo.enqueue(listOf(item))
                     repo.moveTo(item.torrentId, item.fileId, item.position)
@@ -771,12 +767,7 @@ class LibraryViewModel(
                 _messages.send("${item.path.substringAfterLast('/')} will download again")
             } else if (item.job != JobState.Completed) {
                 repo.setJob(item.torrentId, item.fileId, JobState.Skipped, "Skipped by you", item.bytesOnDisk)
-                _undoable.send(Undoable("Skipped ${item.path.substringAfterLast('/')}") {
-                    viewModelScope.launch {
-                        repo.setJob(item.torrentId, item.fileId, item.job, item.reason, item.bytesOnDisk)
-                        repo.moveTo(item.torrentId, item.fileId, item.position)
-                    }
-                })
+                // No Undo (D-130): the job stays in place, and swiping right again reverses it.
             } else _messages.send("Completed jobs can't be skipped")
         }
     }
@@ -823,7 +814,7 @@ class LibraryViewModel(
 
     /**
      * The ⊕/⊖ on a row (D-055, D-123). ⊖ removes (a folder asks first, naming partly downloaded
-     * files). ⊕ adds at once, with Undo, when nothing of the item is queued or saved; otherwise it
+     * files). ⊕ adds at once, without Undo (D-130), when nothing of the item is queued or saved; otherwise it
      * asks, offering only the new files by default: a saved file is never downloaded again without
      * the user choosing it, and one saved here never at all. Files already queued keep their places.
      */
@@ -831,7 +822,7 @@ class LibraryViewModel(
         val node = row.node
         val byKey = queue.value.associateBy { "f${it.torrentId}:${it.fileId}" }
         val marks = saved.marks.value
-        if (node is Node.File) byKey[node.key]?.let { removeJobNow(it); return }
+        if (node is Node.File) byKey[node.key]?.let { removeJobNow(it, undo = false); return }
         val files = TreeBuilder.filesUnder(node)
         val notQueued = files.filter { it.key !in byKey }
         if (notQueued.isEmpty()) { askRemove(files.mapTo(HashSet()) { it.torrentId to it.fileId }, node.name); return }
@@ -858,7 +849,7 @@ class LibraryViewModel(
             if (!run.value.running) reconcileJobs(File(destination.value))
             val keys = files.mapTo(HashSet()) { it.torrentId to it.fileId }
             AppLog.i("Queue") { "Added ${keys.size} file(s) from $label" }
-            _undoable.send(Undoable("Queued ${if (keys.size == 1) files.first().name else "${keys.size} files from $label"}") { viewModelScope.launch { repo.dequeue(keys) } })
+            // No Undo (D-130): the row shows its queue number at once, and ⊖ takes it out again.
         }
     }
 
@@ -873,8 +864,9 @@ class LibraryViewModel(
     fun cancelQueueAdd() { _queueAsk.value = null }
 
     /**
-     * Relink's "Download again" (D-063): queues the library file of a missing saved copy and forgets
-     * the stale record; the finished download records the new copy.
+     * Relink's "Download again" (D-063): queues the library file of a missing saved copy. The old
+     * record stays until the new copy finishes, which then replaces it (D-130): Saved never loses a
+     * record without the user's Forget.
      */
     fun downloadAgain(r: app.softfog.tbdm.data.SavedFileEntity) {
         if (act(app.softfog.tbdm.remote.Act.DownloadAgain(r))) return
@@ -884,7 +876,6 @@ class LibraryViewModel(
             // A completed job (its file went missing, D-064) is set to download again in its place.
             if (repo.queueNow().any { it.torrentId == f.torrentId && it.fileId == f.fileId }) repo.setJob(f.torrentId, f.fileId, JobState.Queued, null, 0)
             else repo.enqueue(listOf(QueueItemEntity(f.torrentId, f.fileId, 0, f.path, f.size)))
-            repo.forgetSaved(listOf(r))
             if (!run.value.running) reconcileJobs(File(destination.value))
             _messages.send("Queued ${f.shortName} to download again")
         }
@@ -1044,7 +1035,7 @@ class LibraryViewModel(
         combine(repo.queue, destination, repo.rules) { q, d, _ -> q to d }
             .mapLatest { (q, d) ->
                 val resolve = repo.resolver(d)
-                q.mapNotNull { item -> resolve(item).takeIf { !it.followsDefault }?.let { (item.torrentId to item.fileId) to it.base } }.toMap()
+                q.mapNotNull { item -> resolve(item).takeIf { !it.isDefault(d) }?.let { (item.torrentId to item.fileId) to it.base } }.toMap()
             }
             .flowOn(Dispatchers.IO)
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())

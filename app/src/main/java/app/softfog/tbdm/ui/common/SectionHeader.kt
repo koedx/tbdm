@@ -38,14 +38,28 @@ fun SectionHeaderRow(info: SectionInfo, collapsed: Boolean, onToggle: () -> Unit
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(end = 8.dp),
             )
-            Text(info.category.label, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-            Text(
-                " · ${count(info.torrents, "torrent")} · ${count(info.files, "file")} · ${formatBytes(info.size)}",
-                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
-            )
+            androidx.compose.foundation.layout.Column {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(info.category.label, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                    Text(
+                        " · ${count(info.torrents, "torrent")} · ${count(info.files, "file")} · ${formatBytes(info.size)}",
+                        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
+                    )
+                }
+                // Library sections (D-130): what of it is saved and queued, on a line of its own so nothing is cut on a phone.
+                sectionTotals(info)?.let {
+                    Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                }
+            }
         }
     }
     HorizontalDivider()
 }
+
+/** "saved: 21 · 30 GiB   queued: 5 · 7.4 GiB", each only when not zero; null when both are. */
+fun sectionTotals(info: SectionInfo): String? = listOfNotNull(
+    info.savedFiles.takeIf { it > 0 }?.let { "saved: $it · ${formatBytes(info.savedBytes)}" },
+    info.queuedFiles.takeIf { it > 0 }?.let { "queued: $it · ${formatBytes(info.queuedBytes)}" },
+).takeIf { it.isNotEmpty() }?.joinToString("   ")
 
 private fun count(n: Int, what: String) = if (n == 1) "1 $what" else "$n ${what}s"

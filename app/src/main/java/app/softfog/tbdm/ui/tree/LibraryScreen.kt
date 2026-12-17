@@ -37,6 +37,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import app.softfog.tbdm.ui.common.offerUndo
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -115,7 +116,8 @@ fun LibraryScreen(
     val hideWatched by vm.hideWatched.collectAsStateWithLifecycle()
     val byCategory by vm.libraryCategories.collectAsStateWithLifecycle()
     val categoriesById by vm.torrentCategories.collectAsStateWithLifecycle()
-    var closedSections by remember { mutableStateOf(setOf<Category>()) }
+    // Saved with the view (D-130): sections closed before switching views stay closed, so the list keeps its place.
+    var closedSections by androidx.compose.runtime.saveable.rememberSaveable(stateSaver = CategorySetSaver) { mutableStateOf(setOf<Category>()) }
     val watchedKeys by vm.saved.watchedKeys.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     // Library tabs (D-100): TorBox (the account's library) and Archive (removed, kept to add back).
@@ -138,7 +140,7 @@ fun LibraryScreen(
     // Batch actions offer Undo in their message (D-052).
     LaunchedEffect(vm) {
         vm.undoable.collect { u ->
-            if (snackbar.showSnackbar(u.text, actionLabel = "Undo", duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) u.undo()
+            snackbar.offerUndo(u.text, u.undo)
         }
     }
 
@@ -156,11 +158,6 @@ fun LibraryScreen(
                     actions = {
                         // Battery saver (D-096): first, so its state is always in view.
                         app.softfog.tbdm.ui.power.SaverAction(vm::say)
-                        // Details on or off (D-129): filled while on; the sheet follows the tapped row.
-                        app.softfog.tbdm.ui.common.TooltipToggle(
-                            R.drawable.ic_info, if (detailsOn) "Hide details" else "Show details", checked = detailsOn,
-                            onCheckedChange = { on -> viewPrefs.setDetails(on); if (on) detailsExpanded = false },
-                        )
                         // Add torrent (D-126): rare, so in the top bar (and the drawer), not a floating button over the list.
                         if (tab == 0) IconAction(R.drawable.ic_add, "Add torrent", onClick = { vm.manage.openAdd() })
                         if (refresh is RefreshState.Running) {
@@ -248,10 +245,8 @@ fun LibraryScreen(
                             onExpand = { detailsExpanded = it },
                             onTurnOff = {
                                 viewPrefs.setDetails(false)
-                                sheetScope.launch {
-                                    val r = snackbar.showSnackbar("Details hidden. ⓘ shows them again.", actionLabel = "Undo", duration = SnackbarDuration.Short)
-                                    if (r == SnackbarResult.ActionPerformed) viewPrefs.setDetails(true)
-                                }
+                                // No Undo (D-130): ⓘ in the reach bar turns them back on.
+                                sheetScope.launch { snackbar.showSnackbar("Details hidden. ⓘ shows them again.") }
                             },
                             onBack = vm::closeDetails,
                             peek = { DetailsPeek(node) },
@@ -292,26 +287,13 @@ fun LibraryScreen(
                                 if (query.isNotEmpty()) IconAction(R.drawable.ic_close, "Clear filter", onClick = { vm.setQuery("") })
                                 // The filter menu (D-123): Hide saved and Hide watched, and grouping by category;
                                 // the syntax help last. Sort and Expand all sit beside it, in thumb reach (D-126).
-                                var sortMenu by remember { mutableStateOf(false) }
-                                Box {
-                                    IconAction(R.drawable.ic_sort, "Sort", onClick = { sortMenu = true })
-                                    DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
-                                        // Google Drive's pattern (D-055): the active field shows its direction; tapping it again reverses.
-                                        SortField.entries.forEach { f ->
-                                            DropdownMenuItem(
-                                                text = { Text(f.label) },
-                                                trailingIcon = {
-                                                    if (sort.field == f) Icon(
-                                                        painterResource(if (sort.descending) R.drawable.ic_arrow_down else R.drawable.ic_arrow_up),
-                                                        contentDescription = if (sort.descending) "Descending" else "Ascending",
-                                                    )
-                                                },
-                                                onClick = { vm.tapSort(f) },
-                                            )
-                                        }
-                                    }
-                                }
-                                if (tab == 0) app.softfog.tbdm.ui.common.ExpandAllAction(anyOpen, onExpandAll = vm::expandAll, onCollapseAll = vm::collapseAll)
+                                // Sort (D-130): the button shows the current order's glyph; six entries, one tap each.
+                                app.softfog.tbdm.ui.common.SortMenuButton(
+                                    app.softfog.tbdm.ui.common.librarySortOptions(sort.field, sort.descending, vm::setSort),
+                                )
+                                // On a phone, Expand all goes into the funnel menu to make room for ⓘ (D-130).
+                                val compact = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 600
+                                if (tab == 0 && !compact) app.softfog.tbdm.ui.common.ExpandAllAction(anyOpen, onExpandAll = vm::expandAll, onCollapseAll = vm::collapseAll)
                                 app.softfog.tbdm.ui.common.FilterMenuButton(
                                     listOfNotNull(
                                         app.softfog.tbdm.ui.common.MenuSection("Show", listOf(
@@ -322,9 +304,15 @@ fun LibraryScreen(
                                             app.softfog.tbdm.ui.common.MenuToggle("By category", byCategory, filter = false, onChange = vm::setLibraryCategories),
                                         )),
                                         app.softfog.tbdm.ui.common.MenuSection("View", listOfNotNull(
+                                            if (tab == 0 && compact) app.softfog.tbdm.ui.common.MenuAction(if (anyOpen) "Collapse all" else "Expand all") { if (anyOpen) vm.collapseAll() else vm.expandAll() } else null,
                                             app.softfog.tbdm.ui.common.MenuAction("Filter syntax help") { help = true },
                                         )),
                                     ),
+                                )
+                                // Details on or off (D-129), in the reach bar beside the sheet it opens (D-130).
+                                app.softfog.tbdm.ui.common.TooltipToggle(
+                                    R.drawable.ic_info, if (detailsOn) "Hide details" else "Show details", checked = detailsOn,
+                                    onCheckedChange = { on -> viewPrefs.setDetails(on); if (on) detailsExpanded = false },
                                 )
                             }
                         },
@@ -367,19 +355,14 @@ fun LibraryScreen(
                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false),
                         )
-                        Text(
-                            "  │  ${AppInfo.HUD}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
+                        // The version opens About (D-130).
+                        app.softfog.tbdm.ui.common.VersionLabel(prefix = "  │  ")
                     }
                     AppNavBar(Dest.Library, queue.count { it.job.pending }, onNavigate)
                 }
             }
         },
-        snackbarHost = { SnackbarHost(snackbar) },
+        snackbarHost = { app.softfog.tbdm.ui.common.TbSnackbarHost(snackbar) },
     ) { padding ->
         if (tab == 1) {
             app.softfog.tbdm.ui.addtorrent.ArchiveTab(vm.manage, query, Modifier.fillMaxSize().padding(padding))
@@ -405,6 +388,12 @@ fun LibraryScreen(
                 // The lazy list's items, sections included, and what the scrub handle's bubble says for each (D-123).
                 val sections = remember(list, byCategory, matchCount != null, categoriesById) { if (byCategory) Sections.library(list, ranked = matchCount != null) { categoriesById[it] } else null }
                 val scrubLabels = remember(list, sections, closedSections) { scrubLabels(list, sections, closedSections) }
+                // The lazy items' keys, in order, so the view comes back to the same row (D-130).
+                val lazyKeys = remember(list, sections, closedSections) {
+                    sections?.flatMap { (info, rows) -> listOf("h" + info.category.name) + if (info.category in closedSections) emptyList() else rows.map { it.node.key } }
+                        ?: list.map { it.node.key }
+                }
+                app.softfog.tbdm.ui.common.KeepScrollAnchor(listState, lazyKeys)
                 LazyColumn(Modifier.fillMaxSize(), state = listState) {
                     val line: @Composable (TreeRow) -> Unit = { row ->
                         TreeLine(
@@ -454,6 +443,12 @@ fun LibraryScreen(
         }
     }
 }
+
+/** Closed sections, saved with the view by name (D-130). */
+private val CategorySetSaver = androidx.compose.runtime.saveable.Saver<Set<Category>, ArrayList<String>>(
+    save = { set -> ArrayList(set.map { it.name }) },
+    restore = { l -> l.mapNotNullTo(HashSet()) { n -> Category.entries.firstOrNull { it.name == n } } },
+)
 
 /**
  * The scrub bubble's text per lazy-list item (D-123): a section header gives its category; a row
@@ -664,8 +659,9 @@ private fun InfoPane(node: Node, vm: LibraryViewModel, defaultDestination: Strin
             sortFolder = category.folder,
             itemPath = node.path,
             storageName = { id -> endpoints.firstOrNull { it.volumeId == id }?.name },
-            destinationCaption = destinationSource(resolved.from.takeUnless { resolved.followsDefault }, own != null),
+            destinationCaption = destinationSource(resolved.from.takeUnless { resolved.isDefault(defaultDestination) }, own != null),
             sortCaption = categoryCaption(info?.first, autoSort),
+            sortLocked = info?.first?.source == app.softfog.tbdm.data.LibraryRepository.SOURCE_AUTO,
             sortable = info != null,
             primaryRoot = app.softfog.tbdm.storage.SafBackend.primaryRoot.path,
         )
@@ -717,12 +713,16 @@ private fun InfoPane(node: Node, vm: LibraryViewModel, defaultDestination: Strin
     }
 }
 
-/** The sorting group's caption under the breadcrumb (D-123): [categorySource], shortened. */
+/**
+ * The sorting group's caption under the breadcrumb (D-130): "auto" (detected; with a lock once the
+ * first download fixed it), "set" (you picked another folder), "kept" (downloaded before
+ * auto-sorting) or "off".
+ */
 private fun categoryCaption(stored: TorrentCategoryEntity?, autoSort: Boolean): String = when (stored?.source) {
-    null -> if (autoSort) "detected" else "auto-sorting off"
-    app.softfog.tbdm.data.LibraryRepository.SOURCE_USER -> "your choice"
+    null -> if (autoSort) "auto" else "off"
+    app.softfog.tbdm.data.LibraryRepository.SOURCE_USER -> "set"
     app.softfog.tbdm.data.LibraryRepository.SOURCE_KEPT -> "kept"
-    else -> "fixed since first download"
+    else -> "auto"
 }
 
 /**
@@ -750,15 +750,25 @@ private fun BreadcrumbLine(crumbs: Breadcrumb.Crumbs, storageAway: Boolean, onCo
                         ),
                     ) {
                         Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            val ink = if (g.kind == Breadcrumb.Kind.TorBox) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSecondaryContainer
                             if (g.kind == Breadcrumb.Kind.Destination) app.softfog.tbdm.ui.common.StorageGlyph(crumbs.storage.bit, storageAway, Modifier.padding(end = 4.dp), size = 14.dp)
-                            Text(
+                            if (g.home) {
+                                // A storage's torbox folder (D-130): its name (cards only), ⌂, then what is below it.
+                                val (storageName, below) = if (crumbs.storage == app.softfog.tbdm.data.StorageKind.Internal) null to g.pieces else g.pieces.firstOrNull() to g.pieces.drop(1)
+                                storageName?.let { Text("$it ", style = MaterialTheme.typography.labelLarge, color = ink) }
+                                Icon(painterResource(R.drawable.ic_home), contentDescription = "torbox folder", tint = ink, modifier = Modifier.size(16.dp))
+                                if (below.isNotEmpty()) Text(" › " + below.joinToString(" › "), style = MaterialTheme.typography.labelLarge, color = ink)
+                            } else Text(
                                 if (g.pieces.isEmpty()) "no sorting folder" else g.pieces.joinToString(" › "),
                                 style = MaterialTheme.typography.labelLarge,
-                                color = if (g.kind == Breadcrumb.Kind.TorBox) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSecondaryContainer,
+                                color = ink,
                             )
                         }
                     }
-                    Text(g.caption, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(g.caption, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (g.locked) Icon(painterResource(R.drawable.ic_lock), contentDescription = "fixed at the first download", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 2.dp).size(11.dp))
+                    }
                 }
                 DropdownMenu(expanded = popup == g.kind, onDismissRequest = { popup = null }) {
                     Text(crumbs.fullPath, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).then(Modifier.widthIn(max = 320.dp)))
@@ -804,9 +814,9 @@ private fun CategoryDialog(torrentName: String, current: Category, detected: Cat
     )
 }
 
-/** "default", "set here" or "set on Season 1" for the info panel. */
+/** "default", "set here" or "set on Season 1" for the info panel; at the default's path it is "default" (D-130). */
 private fun destinationSource(from: String?, here: Boolean): String = when {
-    from == null -> "default folder"
+    from == null -> "default"
     here -> "set here"
     from == "" -> "set on the torrent"
     else -> "set on ${from.substringAfterLast('/')}"

@@ -54,5 +54,5 @@ When a torrent lands in the wrong sorting folder, the user copies what the rules
 
 ## Info pane
 - The breadcrumb (D-123, `05-tree-ui.md`) shows the full folder, its sorting folder as its own group.
-- The sorting group's caption names the reason: "detected" (decided when the first file starts), "fixed since first download", "your choice", "kept" (downloaded before auto-sorting) or "auto-sorting off". A tap opens **Sort into** with Shows, Movies, Audiobooks, Other and No sorting folder; the detected one is marked "(detected)".
+- The sorting group's caption names the reason (D-130): "auto" (detected, decided when the first file starts), "auto" with a lock (fixed at the first download), "set" (the user picked another folder), "kept" (downloaded before auto-sorting) or "off". Picking the detected folder in Sort into stores it as detected and fixed, not as the user's own. A tap opens **Sort into** with Shows, Movies, Audiobooks, Other and No sorting folder; the detected one is marked "(detected)".
 - Choosing a destination folder in the info pane picks the folder above the sorting folder; the sorting folder stays.
