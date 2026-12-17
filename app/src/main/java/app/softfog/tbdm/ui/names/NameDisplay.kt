@@ -57,7 +57,7 @@ data class NameTemplates(val torrent: String = DEFAULT_TORRENT, val file: String
 data class ShownName(val name: String, val badges: List<String>, val cleaned: Boolean)
 
 object NameDisplay {
-    private val TOKEN = Regex("""\{([A-Za-z]+)}""")
+    private val TOKEN = Regex("""\{([A-Za-z]+)\}""")
 
     fun varsIn(template: String): Set<NameVar> = TOKEN.findAll(template).mapNotNull { NameVar.byToken(it.groupValues[1]) }.toSet()
 
@@ -65,7 +65,7 @@ object NameDisplay {
     fun render(template: String, r: ReleaseInfo): String {
         var s = TOKEN.replace(template) { m -> NameVar.byToken(m.groupValues[1])?.of(r).orEmpty().replace("$", "\\$") }
         repeat(2) {
-            s = s.replace(Regex("""\(\s*\)|\[\s*]|\{\s*}"""), "")
+            s = s.replace(Regex("""\(\s*\)|\[\s*\]|\{\s*\}"""), "")
                 .replace(Regex("""\s*([·|/,-])\s*(?=[·|/,-]|$)"""), "")
                 .replace(Regex("""^\s*[·|/,-]\s*"""), "")
                 .replace(Regex("""\s+"""), " ").trim()

@@ -8,6 +8,7 @@ starts with its highlights; changes land in Unreleased with the commit that make
 ## [Unreleased]
 
 ### Highlights
+- 0.7.20 crashed as soon as the Library appeared; 0.7.21 fixes it (D-134)
 - Clean names: `Severance.S02E01.Hello.Ms.Cobel.1080p.ATVP.WEB-DL.DDP5.1.HEVC-FLUX.mkv` shows as "S02E01 · Hello Ms Cobel" under "Severance S02", with 1080p, WEB-DL, H.265, DD+ 5.1 and FLUX on the line below. Nothing in the name is dropped: whatever the name leaves out is on that line. Sort menu → Names: Clean · Raw
 - Settings → Name display: build your own torrent and file name templates from chips ({title}, {year}, {SxxEyy}, {res}, …) and see your library's names change as you type
 - The filter menu has a Quality section: 2160p, 1080p, 720p and HDR, each Any · Only · Hide
@@ -171,6 +172,7 @@ starts with its highlights; changes land in Unreleased with the commit that make
 - tbdm's own updater code; its saved state and notification channels are cleaned up on the first start.
 
 ### Fixed
+- 0.7.20 crashed on launch: the clean-names template pattern had a brace that Android's regex engine rejects, though the desktop engine the tests run on accepts it. Its braces, and two others in the name parser, are escaped, and a test now fails the build on any pattern Android would reject (D-134)
 - Files moved by TBxDM keep their saved record: the record follows the file, so the Library, Transfers and Saved never show a `!` for a move the app made itself. Records left behind by earlier moves are repaired by the background scan (D-086)
 
 ## [0.5.0] - 2026-12-07
