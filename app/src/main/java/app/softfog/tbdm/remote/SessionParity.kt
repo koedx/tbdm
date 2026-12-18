@@ -90,6 +90,8 @@ object SessionParity {
         "chooseShow" to asks("setShows"),
         "forgetShowRule" to asks("setShows"),
         "applyShowsFromSession" to controller(),
+        "organizeScan" to read(),
+        "organize" to asks("setShows"),
         "categoryInfo" to read(),
         "sortDiagnostics" to read(),
         "askRemoveTorrents" to asks("removeTorrents"),

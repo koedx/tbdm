@@ -97,7 +97,11 @@ data class Interrupted(val items: List<QueueItemEntity> = emptyList(), val unkno
 data class MoveState(val index: Int, val count: Int, val name: String, val done: Long, val total: Long)
 
 /** One file to move when a destination changes. */
-data class PlannedMove(val item: QueueItemEntity, val from: File, val to: File)
+data class PlannedMove(
+    val item: QueueItemEntity, val from: File, val to: File,
+    /** Organize Shows (D-139): after the move, folders left empty from [from]'s folder up to (not including) this one go. */
+    val tidyUpTo: File? = null,
+)
 
 /**
  * A destination change waiting for the user's choice because [moves] files are already started or
@@ -117,6 +121,8 @@ data class DestAsk(
     val shows: Map<Long, app.softfog.tbdm.data.ShowChoice>? = null,
     /** Smart show folders to store with [shows] (Collect into show…). */
     val showRules: List<app.softfog.tbdm.data.ShowRule>? = null,
+    /** Organize Shows (D-139): remove the folders the moves leave empty. */
+    val tidy: Boolean = false,
 ) {
     /** Where the files go, in words, for the messages. */
     val target: String get() = when {
@@ -405,12 +411,76 @@ class LibraryViewModel(
         viewModelScope.launch { ask(showAsk(emptyMap(), repo.showRulesNow().filterNot { it.id == id })) }
     }
 
-    /** The host's session controller (D-114): an attached device's show folder change, answered there. */
-    fun applyShowsFromSession(a: app.softfog.tbdm.remote.Act.SetShows) {
-        viewModelScope.launch { applyDestination(showAsk(a.shows, a.rules, a.label), a.move) }
+    // ---- Organize Shows (D-139) ----
+
+    /** A downloaded torrent that isn't in a show folder, with the folder it would go to now. */
+    data class OrganizeTorrent(val torrentId: Long, val name: String, val place: app.softfog.tbdm.data.ShowPlace?, val files: Int, val bytes: Long)
+
+    /** Organize Shows' review: [groups] by show folder, then [unknown] (no show found in the name). */
+    data class OrganizePlan(val groups: List<Pair<String, List<OrganizeTorrent>>>, val unknown: List<OrganizeTorrent>)
+
+    /**
+     * Organize Shows… (D-139): torrents TBxDM downloaded (finished or started files) that are
+     * shows but not in a show folder (kept from before show folders, Not part of a show, sorted
+     * before auto-sorting, or show folders off), each with where it would go now: smart folders,
+     * then the detected title, joining folders in use. Reads the library and the queue only;
+     * nothing moves until [organize].
+     */
+    suspend fun organizeScan(): OrganizePlan = withContext(Dispatchers.IO) {
+        val sf = app.softfog.tbdm.data.ShowFolders
+        val keys = repo.torrentKeys()
+        val rows = repo.categoriesNow().associateBy { it.torrentKey }
+        val names = repo.torrentNames()
+        val rules = repo.showRulesNow()
+        val existing = rows.values.mapNotNullTo(LinkedHashSet()) { r -> r.show?.takeIf { it.isNotEmpty() }?.substringBefore('/') }
+        val onDisk = repo.queueNow().filter { it.owner == null && (it.job == JobState.Completed || it.bytesOnDisk > 0) }.groupBy { it.torrentId }
+        val found = ArrayList<OrganizeTorrent>()
+        for ((id, jobs) in onDisk) {
+            val row = rows[keys[id] ?: "id:$id"]
+            if (row?.category == Category.Shows.name && !row.show.isNullOrEmpty()) continue
+            if (row != null && row.show == null && row.category == Category.Shows.name) continue
+            val files = repo.categoryFiles(id)
+            val isShow = row?.category == Category.Shows.name || Categorizer.classify(files) == Category.Shows
+            if (!isShow) continue
+            val place = sf.detect(names[id].orEmpty(), files, rules, existing)
+            place?.let { existing += it.show }
+            found += OrganizeTorrent(id, names[id].orEmpty(), place, jobs.size, jobs.sumOf { if (it.job == JobState.Completed) it.size else it.bytesOnDisk })
+        }
+        OrganizePlan(
+            found.filter { it.place != null }.groupBy { it.place!!.show }.toSortedMap(String.CASE_INSENSITIVE_ORDER).map { (k, v) -> k to v.sortedBy { it.name.lowercase() } },
+            found.filter { it.place == null }.sortedBy { it.name.lowercase() },
+        )
     }
 
-    private suspend fun showAsk(shows: Map<Long, app.softfog.tbdm.data.ShowChoice>, rules: List<app.softfog.tbdm.data.ShowRule>?, given: String? = null): DestAsk {
+    /** Organize Shows (D-139): moves the chosen torrents into their show folders, then removes the folders left empty. */
+    fun organize(torrents: List<OrganizeTorrent>) {
+        val choices = torrents.mapNotNull { t -> t.place?.let { t.torrentId to app.softfog.tbdm.data.ShowChoice.of(it) } }.toMap()
+        if (choices.isEmpty()) return
+        viewModelScope.launch { applyDestination(showAsk(choices, null, "${choices.size} torrent(s) organized into show folders", tidy = true), move = true) }
+    }
+
+    /** After Organize Shows' moves: each moved file's old folders, up to its old destination, go when empty (D-139). */
+    private suspend fun tidyEmptyFolders(moves: List<PlannedMove>) = withContext(Dispatchers.IO) {
+        var removed = 0
+        moves.mapNotNull { m -> m.tidyUpTo?.let { m.from.parentFile to it } }.distinct().forEach { (start, stop) ->
+            var dir = start
+            val limit = stop.absoluteFile.normalize()
+            while (dir != null && dir.absoluteFile.normalize() != limit && dir.absoluteFile.normalize().path.startsWith(limit.path + "/")) {
+                val left = dir.listFiles() ?: break
+                if (left.isNotEmpty() || !dir.delete()) break
+                removed++
+                dir = dir.parentFile
+            }
+        }
+        if (removed > 0) AppLog.i("Move") { "Removed $removed empty folder(s) after organizing" }
+    }
+
+    /** The host's session controller (D-114): an attached device's show folder change, answered there. */
+    fun applyShowsFromSession(a: app.softfog.tbdm.remote.Act.SetShows) {
+        viewModelScope.launch { applyDestination(showAsk(a.shows, a.rules, a.label, tidy = a.tidy), a.move) }
+    }
+
+    private suspend fun showAsk(shows: Map<Long, app.softfog.tbdm.data.ShowChoice>, rules: List<app.softfog.tbdm.data.ShowRule>?, given: String? = null, tidy: Boolean = false): DestAsk {
         val keys = repo.torrentKeys()
         val stored = repo.categoriesNow().associateBy { it.torrentKey }
         val now = java.time.Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS).toString()
@@ -419,9 +489,10 @@ class LibraryViewModel(
         val next = repo.resolver(destination.value, rows = rows)
         val moves = withContext(Dispatchers.IO) {
             repo.queueNow().filter { it.torrentId in shows.keys && (it.job == JobState.Completed || it.bytesOnDisk > 0) }.mapNotNull { item ->
-                val from = before(item).file(item.path)
+                val was = before(item)
+                val from = was.file(item.path)
                 val to = next(item).file(item.path)
-                if (from.path == to.path) null else PlannedMove(item, from, to)
+                if (from.path == to.path) null else PlannedMove(item, from, to, tidyUpTo = if (tidy) File(was.destination) else null)
             }
         }
         val label = given ?: when (shows.size) {
@@ -429,7 +500,7 @@ class LibraryViewModel(
             1 -> repo.torrentName(shows.keys.first()).orEmpty()
             else -> "${shows.size} torrents"
         }
-        return DestAsk(shows.keys.firstOrNull() ?: 0L, "", label, null, moves, shows = shows, showRules = rules)
+        return DestAsk(shows.keys.firstOrNull() ?: 0L, "", label, null, moves, shows = shows, showRules = rules, tidy = tidy)
     }
 
     /**
@@ -1451,7 +1522,7 @@ class LibraryViewModel(
     fun cancelMove() { if (!act(app.softfog.tbdm.remote.Act.CancelMove)) moveJob?.cancel() }
 
     private fun applyDestination(ask: DestAsk, move: Boolean) {
-        if (ask.shows != null) { if (act(app.softfog.tbdm.remote.Act.SetShows(ask.shows, ask.showRules, ask.label, move))) return }
+        if (ask.shows != null) { if (act(app.softfog.tbdm.remote.Act.SetShows(ask.shows, ask.showRules, ask.label, move, tidy = ask.tidy))) return }
         else if (act(app.softfog.tbdm.remote.Act.SetDestination(ask.torrentId, ask.relPath, ask.label, ask.newDestination, ask.category, move, bringInside = ask.inside.isNotEmpty()))) return
         moveJob = viewModelScope.launch {
             if (move) _moveState.value = MoveState(0, ask.moves.size, "", 0, 0)
@@ -1480,6 +1551,7 @@ class LibraryViewModel(
                 // A destination on a volume TBxDM hasn't seen yet: it becomes an endpoint, and its name is asked once (D-063).
                 ask.newDestination?.let { d -> app.softfog.tbdm.data.SavedPaths.locate(d, app.softfog.tbdm.storage.SafBackend.primaryRoot.path)?.let { repo.ensureVolumeEndpoint(it.volumeId) } }
                 val (moved, failures) = if (move) moveFiles(ask.moves) else 0 to emptyList<String>()
+                if (move && ask.tidy) tidyEmptyFolders(ask.moves)
                 _moveState.value = null
                 reconcileJobs(File(destination.value))
                 _messages.send(

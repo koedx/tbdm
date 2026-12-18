@@ -171,3 +171,81 @@ private fun MatchRow(m: ShowFolders.Match) {
         )
     }
 }
+
+/**
+ * Organize Shows… (D-139): the downloaded shows that aren't in a show folder, grouped by the show
+ * folder they would go to, each group ticked. A tap on a group opens Collect into show… for its
+ * torrents (to rename it or change its pattern). Nothing moves until Organize; the moves then run
+ * with the usual progress strip, and folders they leave empty are removed.
+ */
+@Composable
+fun OrganizeShowsDialog(vm: LibraryViewModel, onDismiss: () -> Unit) {
+    var rescan by remember { mutableStateOf(0) }
+    val plan by produceState<LibraryViewModel.OrganizePlan?>(null, rescan) { value = vm.organizeScan() }
+    var unticked by rememberSaveable { mutableStateOf(setOf<String>()) }
+    var collect by remember { mutableStateOf<List<Long>?>(null) }
+    collect?.let { ids -> CollectShowDialog(vm, ids, onDismiss = { collect = null }, onDone = { collect = null; rescan++ }) }
+    val p = plan
+    val chosen = p?.groups.orEmpty().filter { it.first !in unticked }.flatMap { it.second }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Organize Shows") },
+        text = {
+            when {
+                p == null -> Text("Looking for downloaded episodes outside show folders…")
+                p.groups.isEmpty() && p.unknown.isEmpty() -> Text("Every downloaded show is already in its show folder.")
+                else -> LazyColumn(Modifier.heightIn(max = 420.dp)) {
+                    item {
+                        Text(
+                            "${chosen.size} torrent(s), ${chosen.sumOf { it.files }} file(s), ${app.softfog.tbdm.download.formatBytes(chosen.sumOf { it.bytes })} move into show folders. " +
+                                "Each file is copied, checked, then removed from its old place; folders left empty go. Started downloads move with their partial files.",
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(bottom = 8.dp),
+                        )
+                    }
+                    p.groups.forEach { (show, torrents) ->
+                        item(key = "g:$show") {
+                            Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Checkbox(checked = show !in unticked, onCheckedChange = { on -> unticked = if (on) unticked - show else unticked + show })
+                                Column(Modifier.weight(1f).clickable { collect = torrents.map { it.torrentId } }) {
+                                    Text(show, style = MaterialTheme.typography.titleSmall)
+                                    Text(
+                                        "${torrents.size} torrent(s) · ${app.softfog.tbdm.download.formatBytes(torrents.sumOf { it.bytes })} · tap to rename or change",
+                                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                        items(torrents, key = { "t:${it.torrentId}" }) { t ->
+                            Column(Modifier.fillMaxWidth().padding(start = 48.dp, bottom = 2.dp)) {
+                                Text(t.name, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                                Text(
+                                    "→ " + (t.place?.folder?.replace("/", " › ") ?: "?") + if (t.place?.flat == true) " (its own folder left out)" else "",
+                                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                    if (p.unknown.isNotEmpty()) {
+                        item(key = "unknown") {
+                            Text(
+                                "No show found in the name: tap one to collect it by hand",
+                                style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp),
+                            )
+                        }
+                        items(p.unknown, key = { "u:${it.torrentId}" }) { t ->
+                            Text(
+                                t.name, style = MaterialTheme.typography.bodySmall, maxLines = 1,
+                                modifier = Modifier.fillMaxWidth().clickable { collect = listOf(t.torrentId) }.padding(vertical = 4.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = chosen.isNotEmpty(), onClick = { vm.organize(chosen); onDismiss() }) { Text("Organize ${chosen.size}") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}

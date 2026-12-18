@@ -250,6 +250,8 @@ sealed interface Act {
      */
     @Serializable @SerialName("setShows") data class SetShows(
         val shows: Map<Long, app.softfog.tbdm.data.ShowChoice>, val rules: List<app.softfog.tbdm.data.ShowRule>?, val label: String, val move: Boolean,
+        /** Organize Shows (D-139): remove the folders the moves leave empty; older peers send none. */
+        val tidy: Boolean = false,
     ) : Act
     @Serializable @SerialName("restartFromZero") data class RestartFromZero(val torrent: Long, val file: Long) : Act
     @Serializable @SerialName("retryNow") data object RetryNow : Act
