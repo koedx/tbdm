@@ -22,8 +22,20 @@ class Sessions(context: Context, private val store: PeerStore) {
         val now = _current.value
         if (now != null && now.peer.value.id == peer.id) { now.reconnect(); return }
         now?.close()
-        _current.value = RemoteClient(peer, store, discovery, appContext).also { it.start() }
+        _current.value = RemoteClient(peer, store, discovery, appContext, onOtherDevice = ::otherDevice).also { it.start() }
         _currentId.value = peer.id
+    }
+
+    /**
+     * Another device answered at [from]'s address (D-135): open the entry with its key (paired
+     * before, now at this address) or an unpaired entry there, which pairs it. [from] stays as it
+     * is (that device may come back), unless it was an unpaired entry that reached a known device.
+     */
+    private fun otherDevice(from: Peer, seen: String) {
+        val to = HostMatch.redirect(store.peers.value, from, seen)
+        store.upsert(to)
+        if (from.fp.isEmpty() && from.pairedAt == null) store.remove(from.id)
+        if (_currentId.value == from.id || _current.value?.peer?.value?.id == from.id) open(to)
     }
 
     /** Back to this device's own session. */
