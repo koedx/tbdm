@@ -60,13 +60,15 @@ object Relocation {
                 // Back to the default: only a job a rule sends elsewhere needs one, overriding it.
                 j.ownRule -> rules += Rule(j.item.torrentId, j.treePath, FOLLOW_DEFAULT)
             }
-            val after = j.now.copy(base = base).destination
+            val next = j.now.copy(base = base)
+            val after = next.destination
             val vol = volumeKey(after)
             sample.putIfAbsent(vol, after)
-            val from = j.now.destination
             // A copy within one volume still needs room for the copy until the original is removed.
-            val moved = j.onDisk > 0 && File(from).path != File(after).path
-            if (moved) moves += Move(j, File(from, j.item.path), File(after, j.item.path))
+            val from = j.now.file(j.item.path)
+            val to = next.file(j.item.path)
+            val moved = j.onDisk > 0 && from.path != to.path
+            if (moved) moves += Move(j, from, to)
             val left = if (j.completed) 0 else (j.item.size - j.onDisk).coerceAtLeast(0)
             val bytes = left + if (moved) j.onDisk else 0
             if (bytes > 0) need[vol] = (need[vol] ?: 0) + bytes

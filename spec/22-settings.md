@@ -19,6 +19,7 @@ Kept equal to `SettingsRegistry` (`ui/settings/SettingsRegistry.kt`) by `Setting
 | `speedLimit` | Downloads | Session | Speed limit | prefs `downloads/speedCap` | yes |
 | `retries` | Downloads | Session | Retries | prefs `downloads/retries`, `retryMaxWait`, `lazyRounds` | yes |
 | `autoSort` | Downloads | Session | Sort into Shows, Movies, Audiobooks | library meta `auto_sort` | yes |
+| `showFolders` | Downloads | Session | One folder per show | library meta `show_folders`, `show_rules` | yes |
 | `batterySaver` | Downloads | Session | Battery saver | prefs `power/saver` | yes |
 | `downloadLocation` | Storage | Session | Download location | DataStore `destination` | yes |
 | `storageAccess` | Storage | Session | Storage access | Android permission | no |

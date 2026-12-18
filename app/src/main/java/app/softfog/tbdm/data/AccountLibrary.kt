@@ -104,27 +104,37 @@ class AccountLibrary(
     suspend fun rulesNow(): List<DestinationRuleEntity> = dao.rulesNow()
     /**
      * The destination of each queue item under the current rules, for [defaultDestination] (D-034),
-     * with its torrent's sorting folder (D-066). [categories] replaces the stored ones, to see where
-     * files would go after a change.
+     * with its torrent's sorting folder (D-066) and show folder (D-137). [rows] replace stored
+     * `torrent_category` rows by key, to see where files would go after a change.
      */
     suspend fun resolver(
         defaultDestination: String,
         rules: List<DestinationRuleEntity>? = null,
-        categories: Map<String, Category>? = null,
+        rows: Map<String, TorrentCategoryEntity>? = null,
     ): suspend (QueueItemEntity) -> Resolved {
-        seedCategories(defaultDestination)
-        val index = RuleIndex(rules ?: dao.rulesNow())
-        val names = dao.torrentNames().associate { it.id to it.name }
-        val keys = torrentKeys()
-        val stored = categories ?: storedCategories()
-        val auto = autoSortNow()
-        val memo = HashMap<Long, Category>()
-        return { item ->
-            val category = memo.getOrPut(item.torrentId) {
-                stored[keys[item.torrentId] ?: "id:${item.torrentId}"] ?: if (auto) detect(item.torrentId) else Category.None
-            }
-            index.resolve(item.torrentId, TreePaths.of(names[item.torrentId] ?: "", item.path), defaultDestination).copy(category = category)
-        }
+        val p = placement(defaultDestination, rules, rows)
+        return { item -> p.resolve(item, defaultDestination) }
+    }
+
+    /** What [resolver] uses: this account's rules, categories, settings and smart show folders. */
+    suspend fun placement(
+        defaultDestination: String,
+        rules: List<DestinationRuleEntity>? = null,
+        rows: Map<String, TorrentCategoryEntity>? = null,
+    ): Placement {
+        if (defaultDestination.isNotEmpty()) seedCategories(defaultDestination)
+        return Placement(
+            RuleIndex(rules ?: dao.rulesNow()), dao.torrentNames().associate { it.id to it.name }, torrentKeys(),
+            dao.categoriesNow().associateBy { it.torrentKey } + rows.orEmpty(),
+            autoSortNow(), showFoldersNow(), showRulesNow(), ::detect, ::categoryFiles,
+        )
+    }
+
+    /** The row [setCategory] would store, for a change's preview (D-137). */
+    suspend fun categoryRow(torrentId: Long, category: Category): TorrentCategoryEntity {
+        val key = torrentKeys()[torrentId] ?: "id:$torrentId"
+        val detected = if (autoSortNow()) detect(torrentId) else null
+        return withCategory(dao.categoriesNow().firstOrNull { it.torrentKey == key }, key, category, if (category == detected) SOURCE_AUTO else SOURCE_USER)
     }
 
     // ---- auto-sorting (D-066, spec 17-auto-sorting.md) ----
@@ -138,6 +148,23 @@ class AccountLibrary(
 
     suspend fun autoSortNow(): Boolean = dao.metaNow(LibraryDao.META_AUTO_SORT) != "0"
     suspend fun setAutoSort(on: Boolean) = dao.putMeta(MetaEntity(LibraryDao.META_AUTO_SORT, if (on) "1" else "0"))
+
+    // ---- show folders (D-137) ----
+
+    val showFolders: Flow<Boolean> = dao.meta(LibraryDao.META_SHOW_FOLDERS).map { it != "0" }
+    suspend fun showFoldersNow(): Boolean = dao.metaNow(LibraryDao.META_SHOW_FOLDERS) != "0"
+    suspend fun setShowFolders(on: Boolean) = dao.putMeta(MetaEntity(LibraryDao.META_SHOW_FOLDERS, if (on) "1" else "0"))
+
+    val showRules: Flow<List<ShowRule>> = dao.meta(LibraryDao.META_SHOW_RULES).map { ShowFolders.decodeRules(it) }
+    suspend fun showRulesNow(): List<ShowRule> = ShowFolders.decodeRules(dao.metaNow(LibraryDao.META_SHOW_RULES))
+    suspend fun setShowRules(rules: List<ShowRule>) = dao.putMeta(MetaEntity(LibraryDao.META_SHOW_RULES, ShowFolders.encodeRules(rules)))
+
+    /** Stores show folders as the user chose them (Collect into show…, Not part of a show, Automatic), keeping each row's category or setting it to Shows. */
+    suspend fun putShows(changes: Map<String, ShowChoice>) {
+        if (changes.isEmpty()) return
+        val stored = dao.categoriesNow().associateBy { it.torrentKey }
+        dao.putCategories(changes.mapNotNull { (key, c) -> c.applyTo(stored[key], key, nowUtc()) })
+    }
 
     private suspend fun storedCategories(): Map<String, Category> =
         dao.categoriesNow().mapNotNull { r -> Category.of(r.category)?.let { r.torrentKey to it } }.toMap()
@@ -162,9 +189,14 @@ class AccountLibrary(
     suspend fun freezeCategory(torrentId: Long, defaultDestination: String) {
         seedCategories(defaultDestination)
         val key = torrentKeys()[torrentId] ?: "id:$torrentId"
-        if (dao.categoriesNow().any { it.torrentKey == key }) return
-        val c = if (autoSortNow()) detect(torrentId) else Category.None
-        dao.addCategoriesIfAbsent(listOf(TorrentCategoryEntity(key, c.name, SOURCE_AUTO, nowUtc())))
+        val row = dao.categoriesNow().firstOrNull { it.torrentKey == key }
+        if (row?.show != null) return
+        // The show folder is decided with the category (D-137); a row the user set earlier gets its show now.
+        val p = placement(defaultDestination)
+        val c = p.category(torrentId)
+        val show = p.show(torrentId)
+        val base = row ?: TorrentCategoryEntity(key, c.name, SOURCE_AUTO, nowUtc())
+        dao.putCategories(listOf(base.copy(show = show?.folder ?: "", showFlat = show?.flat == true, showSource = ShowFolders.SOURCE_AUTO, showRule = show?.rule)))
     }
 
     /**
@@ -176,7 +208,23 @@ class AccountLibrary(
         val key = torrentKeys()[torrentId] ?: "id:$torrentId"
         val detected = if (autoSortNow()) detect(torrentId) else null
         val source = if (category == detected) SOURCE_AUTO else SOURCE_USER
-        dao.putCategories(listOf(TorrentCategoryEntity(key, category.name, source, nowUtc())))
+        val old = dao.categoriesNow().firstOrNull { it.torrentKey == key }
+        dao.putCategories(listOf(withCategory(old, key, category, source)))
+    }
+
+    /**
+     * [old] (or a new row) with [category]. A show folder the user chose stays; otherwise it is
+     * detected now and fixed with the category (D-137), the same as a change's preview works it out.
+     */
+    internal suspend fun withCategory(old: TorrentCategoryEntity?, key: String, category: Category, source: String): TorrentCategoryEntity {
+        val now = nowUtc()
+        val kept = old?.takeIf { it.showSource == ShowFolders.SOURCE_USER && it.category == category.name }
+        val row = (old ?: TorrentCategoryEntity(key, category.name, source, now)).copy(category = category.name, source = source, setAt = now)
+        if (kept != null) return row
+        val undecided = row.copy(show = null, showFlat = false, showSource = null, showRule = null)
+        val id = torrentKeys().entries.firstOrNull { it.value == key }?.key ?: key.removePrefix("id:").toLongOrNull()
+        val show = if (id != null && category == Category.Shows) placement("", rows = mapOf(key to undecided)).show(id) else null
+        return undecided.copy(show = show?.folder ?: "", showFlat = show?.flat == true, showSource = ShowFolders.SOURCE_AUTO, showRule = show?.rule)
     }
 
     suspend fun putCategories(rows: List<TorrentCategoryEntity>) = dao.putCategories(rows)
@@ -186,7 +234,7 @@ class AccountLibrary(
     suspend fun keepUnsorted(torrentKeys: Collection<String>) {
         if (torrentKeys.isEmpty()) return
         val at = nowUtc()
-        dao.addCategoriesIfAbsent(torrentKeys.distinct().map { TorrentCategoryEntity(it, Category.None.name, SOURCE_KEPT, at) })
+        dao.addCategoriesIfAbsent(torrentKeys.distinct().map { TorrentCategoryEntity(it, Category.None.name, SOURCE_KEPT, at, show = "") })
     }
 
     private val seedLock = kotlinx.coroutines.sync.Mutex()

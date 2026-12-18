@@ -4,6 +4,8 @@ With auto-sorting on, each torrent's folder goes under a sorting folder, `Shows/
 
 `<destination>/<Shows|Movies|Audiobooks|Other>/<torrent folder>/<sub-folders>/<file>`
 
+Inside `Shows/`, a show's torrents share one show folder (D-137, below): `Shows/<show>/<season pack folder>/…`, and a single episode `Shows/<show>/Season NN/<file>`.
+
 The destination is normally a storage's TBxDM root, `<volume>/Download/torbox` (D-067), so a card gets `<card>/Download/torbox/Movies/…`.
 
 The destination is the default folder or the folder of a destination rule (`09-storage.md`); the sorting folder is added below either. Every place that works out a file's location (download run, preflight, reconcile scan, inference, Saved on…, moves) goes through the same resolver, so they always agree.
@@ -43,6 +45,22 @@ First match wins. They run on TorBox's file names and sizes, since media metadat
 - Tokens such as `(2024)`, `1080p` or `x265` don't decide the category; `1920x1080` is not an episode token.
 - A collection of three or more numbered films (`Film 1`, `Film 2`, `Film 3`) counts as a show by rule 2; the user can change it in the info pane.
 - `Categorizer` in `data/Category.kt` is pure and covered by `CategorizerTest`. The ids above are `Categorizer.Rule`'s; the test fails when this list and the enum differ.
+
+## Show folders (D-137)
+Episodes are often added one torrent at a time. Show folders collect a show's torrents into one folder inside `Shows/`, so single episodes and season packs of the same show sit together, as media servers (Jellyfin, Plex, Kodi) expect.
+
+- Setting: Settings → Downloads → **One folder per show**, a switch, on by default. Stored per library in meta `show_folders` (absent = on). Like auto-sorting, it only affects torrents whose show folder isn't decided yet; turning it off or on never moves a file.
+- Layout: a **single episode** (one main video, an episode in its name) goes to `Shows/<show>/Season NN/` without TorBox's torrent folder (its subtitles and other files go along, sub-folders kept); a **season pack** keeps its torrent folder: `Shows/<show>/<torrent folder>/…`. Samples and extras don't count as main videos.
+- Detection: from the torrent's name, else its main video's name, with TBxDM's release-name parser (D-133): a title of at least two letters and a season or episode. The folder name is `{title} ({year})`, the year left out when the name has none. A new show joins a show folder already in use with the same title (letters and digits, case ignored) when there is exactly one and their years don't differ, so `Severance.S02E04` joins `Severance (2022)`. Characters an SD card's file system refuses (`\ / : * ? " < > |`) are dropped. When nothing is found the torrent keeps its own folder in `Shows/`, as before.
+- When it is decided: with the category. Until a torrent's first file starts, its show folder is detected anew; right before, it is stored for good with the category (`torrent_category.show`, source `auto`). A category the user picks in Sort into fixes the show folder at once. Rows from before show folders (schema 9) read "none", so nothing already sorted moves.
+- **Collect into show…**: from the show group in the info pane, or the Library's selection (⋮, for the torrents of the selected files). The dialog has the show folder's name as a template of `{tokens}` (chips: the pattern's named groups, plus `{title}`, `{year}`, `{season}` from the parser), a live list of the picked torrents and every other torrent the pattern matches, each with the folder it gets (a match already started says it stays where it is), and under **Advanced** the pattern, a regular expression. The pattern starts from the detected title (`(?i)^(?<title>The[ ._-]+Office)(?:…(?<year>…))?(?:…S(?<season>…))`); a smart folder a picked torrent already uses, or one that matches it, is opened for editing instead. A pattern that doesn't compile, or a name with a token the pattern lacks, is shown as an error. **Collect** puts the picked torrents in (where the pattern doesn't match one, into the folder shown), stored as the user's (`set`).
+- **Smart folders**: with "Keep as a smart folder" ticked (default), the pattern and template are kept (meta `show_rules`, JSON) and checked before detection for every torrent whose show folder isn't decided yet, in the order they were made; the first match wins. A smart folder that doesn't compile on the device is skipped. **Forget this smart folder** under Advanced removes it; torrents it placed keep their folder.
+- **Not part of a show**: the torrent keeps its own folder in `Shows/` (stored as the user's). **Automatic**, offered once the user chose: detected again.
+- Files already started or finished get the usual **Move them / Leave them** question for every change (`09-storage.md`).
+- Info pane: the breadcrumb shows a show group after the sorting group, for torrents in Shows: its folder pieces (`Severance (2022) › Season 02`) or "no show folder", captioned "auto" (with a lock once fixed), "set", "kept" (sorted before show folders) or "off". A tap opens **Show folder** with the three choices. For a single episode, TorBox's names start below its torrent folder.
+- Copy sort diagnostics adds the show folders setting, the stored show folder and source, and the show folder now with why (smart folder or parsed title).
+- Carried in the queue backup (version 5: each torrent's show folder and the smart folders) and synced to attached sessions (meta `show_folders`, `show_rules`, the `torrent_category` columns). An attached device's changes go to the host as `setShows`.
+- `ShowFolders` and `Placement` in `data/` are the detector and resolver; `ShowFoldersTest` covers the layout, detection, joining, smart folders, templates and the stored choices. Self-check `show-folders` (`21-self-check.md`) compiles each smart folder's pattern on the device itself, where regular expressions run on ICU rather than the JVM the tests use (D-134).
 
 ## Copy sort diagnostics (D-127)
 When a torrent lands in the wrong sorting folder, the user copies what the rules saw and pastes it into a chat, so the rules are refined against real file lists rather than guesses.

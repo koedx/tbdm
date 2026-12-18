@@ -80,6 +80,15 @@ object SessionParity {
         "dismissHostAsk" to view(),
         "pauseOnHost" to same(Op.PAUSE),
         "setAutoSort" to act("setAutoSort"),
+        "setShowFolders" to act("setShowFolders"),
+        "showInfo" to read(),
+        "collectDraft" to read(),
+        "torrentNameOf" to read(),
+        "collectPreview" to read(),
+        "collectIntoShow" to asks("setShows"),
+        "chooseShow" to asks("setShows"),
+        "forgetShowRule" to asks("setShows"),
+        "applyShowsFromSession" to controller(),
         "categoryInfo" to read(),
         "sortDiagnostics" to read(),
         "askRemoveTorrents" to asks("removeTorrents"),
@@ -198,6 +207,6 @@ object SessionParity {
         "torrent" to read(), "file" to read(), "queue_item" to read(), "download_journal" to read(),
         "destination_rule" to read(), "endpoint" to read(), "saved_file" to read(), "watched" to read(),
         "torrent_category" to read(), "torrent_record" to Entry(Parity.Adapted, Kind.Read, why = "a .torrent file's bytes stay on the host, which restores from its own record"),
-        "meta" to Entry(Parity.Adapted, Kind.Read, why = "only the refresh time and auto-sorting come from the host; the rest are the viewer's own view preferences"),
+        "meta" to Entry(Parity.Adapted, Kind.Read, why = "only the refresh time, auto-sorting and show folders (setting and smart folders) come from the host; the rest are the viewer's own view preferences"),
     )
 }

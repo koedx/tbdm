@@ -11,8 +11,27 @@ data class Resolved(
     val category: Category = Category.None,
     /** It goes to the default folder: no rule, or a [FOLLOW_DEFAULT] rule (D-070). */
     val followsDefault: Boolean = from == null,
+    /** Its show folder inside `Shows/` (D-137), when [category] is Shows and the torrent has one. */
+    val show: ShowPlace? = null,
 ) {
-    val destination: String get() = category.folder?.let { base.trimEnd('/') + "/" + it } ?: base
+    /** The sorting folder (D-066) and the show folder (D-137) below [base]: the torrent's files go under it. */
+    val destination: String get() {
+        val sort = category.folder ?: return base
+        val showPath = show?.takeIf { category == Category.Shows }?.folder
+        return listOfNotNull(base.trimEnd('/'), sort, showPath).joinToString("/")
+    }
+
+    /** Whether TorBox's torrent folder is left out below [destination]: a single episode in its season folder (D-137). */
+    val flat: Boolean get() = category == Category.Shows && show?.flat == true
+
+    /**
+     * The path below [destination] for a file whose TorBox path is [rawPath]: the path itself, or
+     * without its torrent folder when [flat].
+     */
+    fun below(rawPath: String): String = if (flat && rawPath.contains('/')) rawPath.substringAfter('/') else rawPath
+
+    /** Where the file whose TorBox path is [rawPath] lives. Every place that works out a file's location uses this. */
+    fun file(rawPath: String): java.io.File = java.io.File(destination, below(rawPath))
 
     /**
      * At the default folder now: following it, or a folder the user picked that is the same path

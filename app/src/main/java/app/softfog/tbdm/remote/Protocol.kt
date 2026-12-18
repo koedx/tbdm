@@ -243,6 +243,14 @@ data class FileRef(val torrent: Long, val file: Long, val name: String, val path
 @Serializable
 sealed interface Act {
     @Serializable @SerialName("setAutoSort") data class SetAutoSort(val on: Boolean) : Act
+    @Serializable @SerialName("setShowFolders") data class SetShowFolders(val on: Boolean) : Act
+    /**
+     * Show folders chosen for torrents (D-137): [shows] by torrent id; [rules], when set, replace the
+     * smart show folders first (Collect into show…). [move] answers "move started files?".
+     */
+    @Serializable @SerialName("setShows") data class SetShows(
+        val shows: Map<Long, app.softfog.tbdm.data.ShowChoice>, val rules: List<app.softfog.tbdm.data.ShowRule>?, val label: String, val move: Boolean,
+    ) : Act
     @Serializable @SerialName("restartFromZero") data class RestartFromZero(val torrent: Long, val file: Long) : Act
     @Serializable @SerialName("retryNow") data object RetryNow : Act
     @Serializable @SerialName("rescanQueue") data object RescanQueue : Act

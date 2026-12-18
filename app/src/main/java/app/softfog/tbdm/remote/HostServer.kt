@@ -193,6 +193,7 @@ class HostServer(private val context: Context, private val graph: AppGraph, priv
     /** The remote session settings' values by registry id (D-109), sent in `info`. */
     private fun settingsFlow(): Flow<Map<String, String>> {
         val autoSort = repo.flatMapLatest { it?.autoSort ?: flowOf(true) }
+        val showFolders = repo.flatMapLatest { it?.showFolders ?: flowOf(true) }
         val local = combine(graph.speedCap.limit, graph.retrySettings.policy, autoSort, graph.power.saver, graph.profiles.destination) { cap, retry, sort, saver, dest ->
             mapOf(
                 "speedLimit" to SettingValues.speed(cap),
@@ -201,7 +202,7 @@ class HostServer(private val context: Context, private val graph: AppGraph, priv
                 "batterySaver" to SettingValues.onOff(saver),
                 "downloadLocation" to dest,
             )
-        }
+        }.combine(showFolders) { m, shows -> m + ("showFolders" to SettingValues.onOff(shows)) }
         return local.combine(infoTick) { m, _ -> m + ("diagnostics" to SettingValues.logLevel(AppLog.level)) }
             .map { m -> m.filterKeys { id -> SettingsRegistry.all.any { it.id == id && it.remote } } }
     }
@@ -225,6 +226,7 @@ class HostServer(private val context: Context, private val graph: AppGraph, priv
             "speedLimit" -> SettingValues.parseSpeed(r.text)?.let { graph.speedCap.set(it); if (it > 0) "${formatBytes(it)}/s" else "no limit" } ?: return bad
             "retries" -> SettingValues.parseRetries(r.text)?.let { graph.retrySettings.set(it); "${it.retries} retries, ${it.maxWaitSeconds} s, ${it.lazyRounds} rounds" } ?: return bad
             "autoSort" -> SettingValues.parseOnOff(r.text)?.let { repo.setAutoSort(it); SettingValues.onOff(it) } ?: return bad
+            "showFolders" -> SettingValues.parseOnOff(r.text)?.let { repo.setShowFolders(it); SettingValues.onOff(it) } ?: return bad
             "batterySaver" -> SettingValues.parseOnOff(r.text)?.let { graph.power.setSaver(it); SettingValues.onOff(it) } ?: return bad
             "diagnostics" -> SettingValues.parseLogLevel(r.text)?.let { AppLog.level = it; infoTick.update { n -> n + 1 }; "log detail ${it.label}" } ?: return bad
             "downloadLocation" -> {

@@ -51,6 +51,7 @@ object SettingsRegistry {
         SettingDef("speedLimit", SettingSection.Downloads, SettingScope.Session, "Speed limit", listOf("prefs:downloads/speedCap"), remote = true, quickAction = true),
         SettingDef("retries", SettingSection.Downloads, SettingScope.Session, "Retries", listOf("prefs:downloads/retries", "prefs:downloads/retryMaxWait", "prefs:downloads/lazyRounds"), remote = true),
         SettingDef("autoSort", SettingSection.Downloads, SettingScope.Session, "Sort into Shows, Movies, Audiobooks", listOf("meta:auto_sort"), remote = true),
+        SettingDef("showFolders", SettingSection.Downloads, SettingScope.Session, "One folder per show", listOf("meta:show_folders", "meta:show_rules"), remote = true),
         SettingDef("batterySaver", SettingSection.Downloads, SettingScope.Session, "Battery saver", listOf("prefs:power/saver"), remote = true),
         SettingDef("downloadLocation", SettingSection.Storage, SettingScope.Session, "Download location", listOf("datastore:destination"), remote = true),
         SettingDef("storageAccess", SettingSection.Storage, SettingScope.Session, "Storage access"),

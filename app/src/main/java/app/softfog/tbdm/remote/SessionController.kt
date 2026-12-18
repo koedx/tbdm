@@ -91,6 +91,8 @@ internal class SessionController(
         val saved = vm.saved
         when (a) {
             is Act.SetAutoSort -> { vm.setAutoSort(a.on); ok }
+            is Act.SetShowFolders -> { vm.setShowFolders(a.on); ok }
+            is Act.SetShows -> { vm.applyShowsFromSession(a); ok }
             is Act.RestartFromZero -> { graph.downloads.restartFromZero(a.torrent, a.file); Reply(id, true, "The file starts again from zero on its next turn") }
             Act.RetryNow -> { vm.retryNow(); ok }
             Act.RescanQueue -> { vm.rescanQueue(); ok }
