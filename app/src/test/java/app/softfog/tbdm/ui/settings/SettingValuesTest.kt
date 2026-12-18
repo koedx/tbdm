@@ -39,7 +39,7 @@ class SettingValuesTest {
     @Test fun everyRemoteSettingHasAValueCodec() {
         // The host sends and accepts exactly these (HostServer.settingsFlow / setSetting).
         assertEquals(
-            setOf("speedLimit", "retries", "autoSort", "batterySaver", "downloadLocation", "diagnostics"),
+            setOf("speedLimit", "retries", "autoSort", "showFolders", "batterySaver", "downloadLocation", "diagnostics"),
             SettingsRegistry.all.filter { it.remote }.map { it.id }.toSet(),
         )
     }

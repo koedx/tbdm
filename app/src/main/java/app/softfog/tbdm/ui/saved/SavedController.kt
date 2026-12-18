@@ -166,11 +166,11 @@ class SavedController(
             val tk = keys[f.torrentId] ?: continue
             val copies = records[SavedPaths.fileKey(tk, f.path)]
             if (copies != null) {
-                if (repair(copies, File(resolve(QueueItemEntity(f.torrentId, f.fileId, 0, f.path, f.size)).destination, f.path), f.size, eps, roots)) repaired++
+                if (repair(copies, resolve(QueueItemEntity(f.torrentId, f.fileId, 0, f.path, f.size)).file(f.path), f.size, eps, roots)) repaired++
                 continue
             }
             val r = resolve(QueueItemEntity(f.torrentId, f.fileId, 0, f.path, f.size))
-            var target = File(r.destination, f.path)
+            var target = r.file(f.path)
             // A torrent not sorted yet whose file is already in the unsorted place (D-066): it stays there.
             if (!target.isFile && tk !in decided && r.category.folder != null) {
                 val unsorted = File(r.base, f.path)
@@ -350,7 +350,7 @@ class SavedController(
                     val tk = keys[f.torrentId] ?: "id:${f.torrentId}"
                     val raw = repo.file(f.torrentId, f.fileId)?.path ?: f.path
                     if (root == null) return@mapNotNull SavedFileEntity(e.id, raw, tk, raw, f.torrentId, f.fileId, f.size, now, "marked")
-                    val dest = File(resolve(QueueItemEntity(f.torrentId, f.fileId, 0, raw, f.size)).destination, raw)
+                    val dest = resolve(QueueItemEntity(f.torrentId, f.fileId, 0, raw, f.size)).file(raw)
                     val hit = dest.takeIf { it.isFile && it.length() == f.size && it.path.startsWith(root.path) } ?: SavedPaths.find(root, f.name, f.size)
                     val loc = hit?.let { SavedPaths.locate(it.path, app.softfog.tbdm.storage.SafBackend.primaryRoot.path) } ?: return@mapNotNull null
                     SavedFileEntity(e.id, loc.relPath, tk, raw, f.torrentId, f.fileId, f.size, now, "marked")

@@ -40,6 +40,8 @@ fun SelectionBar(vm: LibraryViewModel, filtering: Boolean) {
     var onHost by remember { mutableStateOf(false) }
     var moveTo by remember { mutableStateOf(0) }
     if (moveTo > 0) MoveToDialog(vm, moveTo, onDismiss = { moveTo = 0 }, selected = files.size)
+    var collect by remember { mutableStateOf<List<Long>?>(null) }
+    collect?.let { ids -> CollectShowDialog(vm, ids, onDismiss = { collect = null }, onDone = { collect = null; vm.clearSelection() }) }
     val context = androidx.compose.ui.platform.LocalContext.current
     val graph = (context.applicationContext as app.softfog.tbdm.TbdmApp).graph
     if (onHost) {
@@ -74,6 +76,12 @@ fun SelectionBar(vm: LibraryViewModel, filtering: Boolean) {
                         // Move to… (D-131): the selected files with a download TBxDM can move; filter Attached: Only first to pick just those.
                         val movable = vm.movableSelection()
                         if (movable > 0) DropdownMenuItem(text = { Text("Move to…") }, onClick = { more = false; moveTo = movable })
+                        // Show folders (D-137): the torrents of the selected files, collected into one show.
+                        val touched = files.map { it.torrentId }.distinct()
+                        if (touched.isNotEmpty()) DropdownMenuItem(
+                            text = { Text("Collect into show…" + if (touched.size > 1) " (${touched.size} torrents)" else "") },
+                            onClick = { more = false; collect = touched },
+                        )
                         // Whole torrents only (D-097): every file of each one selected.
                         val whole = files.groupBy { it.torrentId }.filter { (id, f) -> torrents.orEmpty().firstOrNull { it.id == id }?.fileCount == f.size }.keys
                         if (whole.isNotEmpty()) DropdownMenuItem(

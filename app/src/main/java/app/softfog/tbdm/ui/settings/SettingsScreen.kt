@@ -79,6 +79,8 @@ fun SettingsScreen(
     val cap by graph.speedCap.limit.collectAsStateWithLifecycle()
     val retry by graph.retrySettings.policy.collectAsStateWithLifecycle()
     val autoSort by vm.autoSort.collectAsStateWithLifecycle()
+    val showFolders by vm.showFolders.collectAsStateWithLifecycle()
+    val showRules by vm.showRules.collectAsStateWithLifecycle()
     val saver by graph.power.saver.collectAsStateWithLifecycle()
     val hosting by graph.peers.hosting.collectAsStateWithLifecycle()
     val attached by graph.host.attached.collectAsStateWithLifecycle()
@@ -142,6 +144,12 @@ fun SettingsScreen(
                             "speedLimit" -> SettingRow(def, speedLabel(cap), onClick = { dialog = def.id })
                             "retries" -> SettingRow(def, retrySummary(retry.retries, retry.maxWaitSeconds, retry.lazyRounds), onClick = { dialog = def.id })
                             "autoSort" -> SwitchRow(def, "New torrents go into a Shows, Movies, Audiobooks or Other folder", autoSort) { vm.setAutoSort(it) }
+                            "showFolders" -> SwitchRow(
+                                def,
+                                "Episodes go into Shows › <show> › Season NN, season packs into Shows › <show>" +
+                                    if (showRules.isEmpty()) ". Collect into show… on a torrent makes smart folders" else " · ${showRules.size} smart folder(s)",
+                                showFolders,
+                            ) { vm.setShowFolders(it) }
                             "batterySaver" -> SwitchRow(
                                 def,
                                 if (saver) "On: progress updates every few seconds, the notification once a minute with the screen off" else "Off: live progress. Also the battery icon at the top of Library and Transfers",

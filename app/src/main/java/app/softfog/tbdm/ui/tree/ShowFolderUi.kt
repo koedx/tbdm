@@ -1,0 +1,173 @@
+package app.softfog.tbdm.ui.tree
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.dp
+import app.softfog.tbdm.data.ShowChoice
+import app.softfog.tbdm.data.ShowFolders
+import app.softfog.tbdm.data.ShowRule
+import kotlinx.coroutines.delay
+
+/**
+ * The show group's dialog in the info pane (D-137): where the torrent's episodes go inside Shows/,
+ * and the three ways to change it. One tap acts; Collect into show… opens [CollectShowDialog].
+ */
+@Composable
+fun ShowFolderDialog(torrentName: String, current: String?, userSet: Boolean, onCollect: () -> Unit, onChoose: (ShowChoice) -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Show folder") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(torrentName, style = MaterialTheme.typography.bodySmall, maxLines = 2)
+                Text(
+                    current?.takeIf { it.isNotEmpty() }?.let { "Shows › " + it.replace("/", " › ") } ?: "No show folder: it keeps its own folder in Shows",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                ShowOption("Collect into show…", "Pick or edit the show folder; a smart folder can collect new episodes too") { onCollect() }
+                if (!current.isNullOrEmpty() || !userSet) ShowOption("Not part of a show", "It keeps its own folder in Shows") { onChoose(ShowChoice.NoShow) }
+                if (userSet) ShowOption("Automatic", "Detect the show from the name again") { onChoose(ShowChoice.Automatic) }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun ShowOption(label: String, detail: String, onClick: () -> Unit) {
+    Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 8.dp)) {
+        Text(label, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+        Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/**
+ * Collect into show… (D-137): the show folder's name as a template of `{tokens}`, the pattern
+ * behind it under Advanced, and a live list of the torrents it collects. The picked torrents always
+ * go in; with "Keep as a smart folder" the pattern also collects torrents added later.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun CollectShowDialog(vm: LibraryViewModel, torrentIds: List<Long>, onDismiss: () -> Unit, onDone: () -> Unit = onDismiss) {
+    val draft by produceState<LibraryViewModel.CollectDraft?>(null, torrentIds) { value = vm.collectDraft(torrentIds) }
+    val d = draft ?: return
+    var template by rememberSaveable(d) { mutableStateOf(d.rule.template) }
+    var pattern by rememberSaveable(d) { mutableStateOf(d.rule.pattern) }
+    var advanced by rememberSaveable(d) { mutableStateOf(false) }
+    var keep by rememberSaveable(d) { mutableStateOf(true) }
+    val patternError = remember(pattern) { ShowFolders.patternError(pattern) }
+    val groups = remember(pattern) { ShowFolders.groupNames(pattern) }
+    val unknown = remember(template, groups) { ShowFolders.unknownTokens(template, groups) }
+    val rule = ShowRule(d.rule.id, pattern, template)
+    val firstName by produceState("", torrentIds) { value = vm.torrentNameOf(torrentIds.firstOrNull() ?: 0) }
+    // The folder the first picked torrent gets: by the pattern, else the template from what the parser reads.
+    val folder = remember(rule, firstName) {
+        val regex = ShowFolders.compile(pattern)
+        val t = ShowFolders.tokens(regex?.let { ShowFolders.match(it, pattern, firstName) }.orEmpty(), firstName)
+        ShowFolders.render(template, t) ?: d.folder
+    }
+    var matches by remember { mutableStateOf<List<ShowFolders.Match>?>(null) }
+    LaunchedEffect(rule, folder) {
+        delay(300)
+        matches = vm.collectPreview(rule, torrentIds.toSet(), folder)
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Collect into show") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedTextField(
+                    value = template, onValueChange = { template = it }, singleLine = true,
+                    label = { Text("Show folder name") },
+                    supportingText = { Text(if (unknown.isNotEmpty()) "No group named ${unknown.joinToString { "{$it}" }} in the pattern" else "Shows › $folder") },
+                    isError = unknown.isNotEmpty(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                // Tokens: the pattern's named groups, plus what the parser reads (title, year, season).
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    (groups + ShowFolders.STANDARD).distinct().forEach { g -> AssistChip(onClick = { template = template.trimEnd() + " {$g}" }, label = { Text("{$g}") }) }
+                }
+                Row(Modifier.fillMaxWidth().clickable { keep = !keep }, verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = keep, onCheckedChange = { keep = it })
+                    Text("Keep as a smart folder: new torrents that match join it", style = MaterialTheme.typography.bodyMedium)
+                }
+                TextButton(onClick = { advanced = !advanced }) { Text(if (advanced) "Hide advanced" else "Advanced: pattern") }
+                if (advanced) {
+                    OutlinedTextField(
+                        value = pattern, onValueChange = { pattern = it },
+                        label = { Text("Pattern (regular expression)") },
+                        textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                        supportingText = { Text(patternError ?: "Named groups such as (?<title>…) become {title} in the folder name") },
+                        isError = patternError != null,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (d.existing) TextButton(onClick = { vm.forgetShowRule(d.rule.id); onDismiss() }) { Text("Forget this smart folder") }
+                }
+                val list = matches
+                Text(
+                    when {
+                        list == null -> "Looking for matches…"
+                        else -> "${list.count { it.picked }} picked" + list.count { !it.picked }.let { n -> if (n == 1) " · 1 other matches" else if (n > 1) " · $n others match" else "" }
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                )
+                if (!list.isNullOrEmpty()) LazyColumn(Modifier.heightIn(max = 220.dp)) {
+                    items(list, key = { it.torrentId }) { m -> MatchRow(m) }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = unknown.isEmpty(), onClick = { vm.collectIntoShow(torrentIds, rule, folder, keep); onDone() }) { Text("Collect") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+/** One torrent in the live list: picked ones say so; a match already placed elsewhere says it stays. */
+@Composable
+private fun MatchRow(m: ShowFolders.Match) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+        Text(m.name, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+        val stays = !m.picked && m.decided != null && m.decided != m.folder
+        Text(
+            when {
+                stays && m.decided!!.isEmpty() -> "stays in its own folder (already started)"
+                stays -> "stays in ${m.decided!!.replace("/", " › ")} (already started)"
+                else -> (if (m.picked) "picked → " else "matches → ") + (m.folder?.replace("/", " › ") ?: "?")
+            },
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+        )
+    }
+}

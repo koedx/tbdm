@@ -23,6 +23,9 @@ object SortDiagnostics {
         val stored: TorrentCategoryEntity?,
         val autoSort: Boolean,
         val appVersion: String,
+        /** Show folders (D-137): the setting and where the torrent goes inside Shows/, with why. */
+        val showFolders: Boolean = true,
+        val show: ShowPlace? = null,
     )
 
     fun text(input: Input, at: Instant = Instant.now()): String = buildString {
@@ -34,6 +37,9 @@ object SortDiagnostics {
         val stored = input.stored?.let { "${Category.of(it.category)?.label ?: it.category} (${it.source}, ${it.setAt})" } ?: "none"
         appendLine("Stored: $stored")
         appendLine("Detected: ${v.category.label}" + (v.decidedBy?.let { " by ${it.id}" } ?: ""))
+        val showStored = input.stored?.show?.let { s -> if (s.isEmpty()) "none" else s } ?: "not decided"
+        appendLine("Show folders: ${if (input.showFolders) "on" else "off"} · stored: $showStored (${input.stored?.showSource ?: "-"})")
+        appendLine("Show folder now: " + (input.show?.let { it.folder + (if (it.flat) " (single episode, no torrent folder)" else "") + (it.why.takeIf { w -> w.isNotEmpty() }?.let { w -> " · $w" } ?: "") } ?: "none"))
         appendLine()
         appendLine("## Rules (first match wins)")
         var rule: Categorizer.Rule? = null

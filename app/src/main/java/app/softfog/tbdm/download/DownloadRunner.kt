@@ -169,8 +169,9 @@ class DownloadRunner(
                     // The torrent's sorting folder is decided for good before its first file (D-066).
                     if (!guest) runCatching { repo.freezeCategory(item.torrentId, destination.path) }.onFailure { e -> AppLog.e("Run", e) { "Couldn't store the torrent's category" } }
                     // Another device's job goes under the default folder, in Guests/ or Private/ (D-122).
-                    val where = if (guest) destination.path else repo.resolver(destination.path)(item).destination
-                    val target = if (guest) g!!.target(item, destination) else File(where, item.path)
+                    val placed = if (guest) null else repo.resolver(destination.path)(item)
+                    val where = placed?.destination ?: destination.path
+                    val target = if (guest) g!!.target(item, destination) else placed!!.file(item.path)
                     curTarget = target
                     val ahead = queue.takeWhile { it !== item }.map { it.torrentId to it.fileId }.toSet()
                     val entry = book[key]

@@ -108,9 +108,20 @@ data class DestAsk(
     val category: app.softfog.tbdm.data.Category? = null,
     /** The rules inside [relPath] that go too, so everything below follows the new destination (D-132). */
     val inside: List<String> = emptyList(),
+    /** Set when this is a change of show folders (D-137), by torrent id; [torrentId] is then the first of them. */
+    val shows: Map<Long, app.softfog.tbdm.data.ShowChoice>? = null,
+    /** Smart show folders to store with [shows] (Collect into show…). */
+    val showRules: List<app.softfog.tbdm.data.ShowRule>? = null,
 ) {
     /** Where the files go, in words, for the messages. */
     val target: String get() = when {
+        shows != null -> shows.values.firstOrNull()?.folder.let { f ->
+            when {
+                f == null -> "the detected show folder"
+                f.isEmpty() -> "no show folder"
+                else -> "the show folder ${f.substringBefore('/')}"
+            }
+        }
         category != null -> category.folder?.let { "the $it folder" } ?: "no sorting folder"
         else -> newDestination ?: "the inherited folder"
     }
@@ -296,6 +307,126 @@ class LibraryViewModel(
     /** A torrent's stored sorting folder, if any, and the one the rules detect (D-066). */
     suspend fun categoryInfo(torrentId: Long) = repo.categoryInfo(torrentId)
 
+    // ---- show folders (D-137, spec 17-auto-sorting.md, Show folders) ----
+
+    /** Show folders inside Shows/ (D-137); on unless turned off. */
+    val showFolders: StateFlow<Boolean> = repo.showFolders.stateIn(viewModelScope, SharingStarted.Eagerly, true)
+
+    /** The smart show folders (D-137). */
+    val showRules: StateFlow<List<app.softfog.tbdm.data.ShowRule>> =
+        repo.showRules.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun setShowFolders(on: Boolean) {
+        if (act(app.softfog.tbdm.remote.Act.SetShowFolders(on))) return
+        viewModelScope.launch {
+            repo.setShowFolders(on)
+            _messages.send(
+                if (on) "Show folders on: episodes not started yet go into one folder per show"
+                else "Show folders off: torrents not started yet keep their own folder in Shows. Started ones stay where they are.",
+            )
+        }
+    }
+
+    /** A torrent's stored row, its category and show folder now (stored, else detected), for the info pane. */
+    data class ShowInfo(val stored: app.softfog.tbdm.data.TorrentCategoryEntity?, val category: Category, val place: app.softfog.tbdm.data.ShowPlace?)
+
+    suspend fun showInfo(torrentId: Long): ShowInfo = withContext(Dispatchers.IO) {
+        val p = repo.placement(destination.value)
+        ShowInfo(repo.categoriesNow().firstOrNull { it.torrentKey == p.key(torrentId) }, p.category(torrentId), p.show(torrentId))
+    }
+
+    /**
+     * What the Collect into show… sheet starts from: the smart folder already used by one of the
+     * torrents, or one whose pattern matches the first; else a new one, its pattern built from the
+     * title the parser reads ([app.softfog.tbdm.data.ShowFolders.autoPattern]). [folder] is the show
+     * folder the first torrent gets, for the picked torrents the pattern doesn't match.
+     */
+    data class CollectDraft(val rule: app.softfog.tbdm.data.ShowRule, val existing: Boolean, val folder: String)
+
+    suspend fun collectDraft(torrentIds: List<Long>): CollectDraft = withContext(Dispatchers.IO) {
+        val sf = app.softfog.tbdm.data.ShowFolders
+        val rules = repo.showRulesNow()
+        val p = repo.placement(destination.value)
+        val first = torrentIds.firstOrNull() ?: 0L
+        val name = repo.torrentName(first).orEmpty()
+        val placed = torrentIds.firstNotNullOfOrNull { p.show(it) }
+        val used = placed?.rule?.let { r -> rules.firstOrNull { it.id == r } }
+            ?: rules.firstOrNull { r -> sf.compile(r.pattern)?.let { sf.match(it, r.pattern, name) } != null }
+        val rule = used ?: app.softfog.tbdm.data.ShowRule(
+            (rules.maxOfOrNull { it.id } ?: 0) + 1,
+            sf.autoPattern(placed?.show?.let { it.replace(Regex("""\s*\(\d{4}\)$"""), "") } ?: sf.guessTitle(name) ?: name),
+        )
+        val folder = placed?.show ?: sf.collect(rule, name, repo.categoryFiles(first), name).show
+        CollectDraft(rule, used != null, folder)
+    }
+
+    /** A torrent's name, for the Collect sheet. */
+    suspend fun torrentNameOf(torrentId: Long): String = repo.torrentName(torrentId).orEmpty()
+
+    /** The Collect sheet's live list for [rule] (D-137): the picked torrents, then the others it matches. */
+    suspend fun collectPreview(rule: app.softfog.tbdm.data.ShowRule, picked: Set<Long>, folder: String): List<app.softfog.tbdm.data.ShowFolders.Match> = withContext(Dispatchers.Default) {
+        val torrents = repo.torrentNames().entries.map { it.key to it.value }
+        val rows = repo.categoriesNow().associateBy { it.torrentKey }
+        val keys = repo.torrentKeys()
+        val files = repo.filesNow().groupBy { it.torrentId }
+        app.softfog.tbdm.data.ShowFolders.preview(
+            rule, torrents, { id -> files[id].orEmpty().map { Categorizer.Entry(it.path, it.size) } }, picked, folder,
+        ) { id -> rows[keys[id] ?: "id:$id"]?.show }
+    }
+
+    /**
+     * Collect into show… (D-137): the picked torrents go into [rule]'s show folder ([folder] where
+     * its pattern doesn't match them); with [keep] the smart folder is stored, so new torrents it
+     * matches join on their own. Started files get the usual Move them / Leave them question.
+     */
+    fun collectIntoShow(torrentIds: List<Long>, rule: app.softfog.tbdm.data.ShowRule, folder: String, keep: Boolean) {
+        viewModelScope.launch {
+            val sf = app.softfog.tbdm.data.ShowFolders
+            val choices = torrentIds.associateWith { id ->
+                app.softfog.tbdm.data.ShowChoice.of(sf.collect(rule, repo.torrentName(id).orEmpty(), repo.categoryFiles(id), folder))
+            }
+            val rules = repo.showRulesNow().filterNot { it.id == rule.id }.let { if (keep && sf.patternError(rule.pattern) == null) it + rule else it }
+            ask(showAsk(choices, rules))
+        }
+    }
+
+    /** Not part of a show ([app.softfog.tbdm.data.ShowChoice.NoShow]) or Automatic for the torrents (D-137). */
+    fun chooseShow(torrentIds: Collection<Long>, choice: app.softfog.tbdm.data.ShowChoice) {
+        viewModelScope.launch { ask(showAsk(torrentIds.associateWith { choice }, null)) }
+    }
+
+    /** Removes a smart show folder; torrents it placed keep their folder (D-137). */
+    fun forgetShowRule(id: Long) {
+        viewModelScope.launch { ask(showAsk(emptyMap(), repo.showRulesNow().filterNot { it.id == id })) }
+    }
+
+    /** The host's session controller (D-114): an attached device's show folder change, answered there. */
+    fun applyShowsFromSession(a: app.softfog.tbdm.remote.Act.SetShows) {
+        viewModelScope.launch { applyDestination(showAsk(a.shows, a.rules, a.label), a.move) }
+    }
+
+    private suspend fun showAsk(shows: Map<Long, app.softfog.tbdm.data.ShowChoice>, rules: List<app.softfog.tbdm.data.ShowRule>?, given: String? = null): DestAsk {
+        val keys = repo.torrentKeys()
+        val stored = repo.categoriesNow().associateBy { it.torrentKey }
+        val now = java.time.Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS).toString()
+        val rows = shows.mapNotNull { (id, c) -> val k = keys[id] ?: "id:$id"; c.applyTo(stored[k], k, now)?.let { k to it } }.toMap()
+        val before = repo.resolver(destination.value)
+        val next = repo.resolver(destination.value, rows = rows)
+        val moves = withContext(Dispatchers.IO) {
+            repo.queueNow().filter { it.torrentId in shows.keys && (it.job == JobState.Completed || it.bytesOnDisk > 0) }.mapNotNull { item ->
+                val from = before(item).file(item.path)
+                val to = next(item).file(item.path)
+                if (from.path == to.path) null else PlannedMove(item, from, to)
+            }
+        }
+        val label = given ?: when (shows.size) {
+            0 -> "Smart show folders"
+            1 -> repo.torrentName(shows.keys.first()).orEmpty()
+            else -> "${shows.size} torrents"
+        }
+        return DestAsk(shows.keys.firstOrNull() ?: 0L, "", label, null, moves, shows = shows, showRules = rules)
+    }
+
     /**
      * Copy sort diagnostics (D-127): the torrent's files, setting, stored and detected category and
      * every rule's measurements, as plain text for the clipboard.
@@ -311,6 +442,8 @@ class LibraryViewModel(
                 stored = stored,
                 autoSort = repo.autoSortNow(),
                 appVersion = AppInfo.HUD,
+                showFolders = repo.showFoldersNow(),
+                show = repo.placement(destination.value).show(torrentId),
             ),
         )
     }
@@ -1015,8 +1148,7 @@ class LibraryViewModel(
         val before = repo.resolver(destination.value, current)
         val next = if (category != null) {
             val key = repo.torrentKeys()[torrentId] ?: "id:$torrentId"
-            val stored = repo.categoriesNow().mapNotNull { r -> app.softfog.tbdm.data.Category.of(r.category)?.let { r.torrentKey to it } }.toMap()
-            repo.resolver(destination.value, categories = stored + (key to category))
+            repo.resolver(destination.value, rows = mapOf(key to repo.categoryRow(torrentId, category)))
         } else {
             val dropped = if (bringInside) current.filter { it.torrentId == torrentId && it.relPath != rel && inside(rel, it.relPath) }.map { it.relPath } else emptyList()
             val after = current.filterNot { it.torrentId == torrentId && (it.relPath == rel || it.relPath in dropped) } +
@@ -1027,10 +1159,10 @@ class LibraryViewModel(
         val below = repo.queueNow().filter { it.torrentId == torrentId && inside(rel, TreePaths.of(name, it.path)) }
         val moves = withContext(Dispatchers.IO) {
             below.mapNotNull { item ->
-                val from = before(item).destination
-                val to = next(item).destination
-                if (from == to || !(item.job == JobState.Completed || item.bytesOnDisk > 0)) null
-                else PlannedMove(item, File(from, item.path), File(to, item.path))
+                val from = before(item).file(item.path)
+                val to = next(item).file(item.path)
+                if (from.path == to.path || !(item.job == JobState.Completed || item.bytesOnDisk > 0)) null
+                else PlannedMove(item, from, to)
             }
         }
         val insideRules = if (category == null && bringInside) current.filter { it.torrentId == torrentId && it.relPath != rel && inside(rel, it.relPath) }.map { it.relPath } else emptyList()
@@ -1271,7 +1403,8 @@ class LibraryViewModel(
     fun cancelMove() { if (!act(app.softfog.tbdm.remote.Act.CancelMove)) moveJob?.cancel() }
 
     private fun applyDestination(ask: DestAsk, move: Boolean) {
-        if (act(app.softfog.tbdm.remote.Act.SetDestination(ask.torrentId, ask.relPath, ask.label, ask.newDestination, ask.category, move, bringInside = ask.inside.isNotEmpty()))) return
+        if (ask.shows != null) { if (act(app.softfog.tbdm.remote.Act.SetShows(ask.shows, ask.showRules, ask.label, move))) return }
+        else if (act(app.softfog.tbdm.remote.Act.SetDestination(ask.torrentId, ask.relPath, ask.label, ask.newDestination, ask.category, move, bringInside = ask.inside.isNotEmpty()))) return
         moveJob = viewModelScope.launch {
             if (move) _moveState.value = MoveState(0, ask.moves.size, "", 0, 0)
             try {
@@ -1286,6 +1419,10 @@ class LibraryViewModel(
                     }
                 }
                 when {
+                    ask.shows != null -> {
+                        ask.showRules?.let { repo.setShowRules(it) }
+                        repo.putShows(ask.shows)
+                    }
                     ask.category != null -> repo.setCategory(ask.torrentId, ask.category)
                     ask.newDestination == null -> repo.clearRule(ask.torrentId, ask.relPath)
                     else -> repo.setRule(ask.torrentId, ask.relPath, ask.newDestination)
@@ -1299,6 +1436,8 @@ class LibraryViewModel(
                 reconcileJobs(File(destination.value))
                 _messages.send(
                     when {
+                        ask.shows != null && ask.shows.isEmpty() -> "Smart show folders saved"
+                        ask.shows != null && ask.moves.isEmpty() -> "${ask.label}: ${ask.target}"
                         ask.category != null && ask.moves.isEmpty() -> "${ask.label}: sorted into ${ask.target}"
                         ask.moves.isEmpty() -> if (ask.newDestination == null) "${ask.label}: destination reset to inherited" else "${ask.label}: files go to ${ask.newDestination}"
                         !move -> "${ask.label}: new files go to ${ask.target}; ${ask.moves.size} started or finished file(s) stay where they are and download again there"
@@ -1476,7 +1615,7 @@ class LibraryViewModel(
     init {
         // Storage scans look at this device's files: an attached session's are on the host (D-110).
         if (ownSession) viewModelScope.launch {
-            val placement = combine(repo.rules, repo.categories, repo.autoSort) { r, c, a -> Triple(r, c, a) }
+            val placement = combine(repo.rules, repo.categories, repo.autoSort, repo.showFolders, repo.showRules) { r, c, a, _, _ -> Triple(r, c, a) }
             combine(destination, run.map { it.running }.distinctUntilChanged(), placement, _moveState) { d, r, _, m -> Triple(d, r, m) }
                 .collectLatest { (dest, running, moving) ->
                     if (!running && moving == null) {
@@ -1501,7 +1640,7 @@ class LibraryViewModel(
         val roots = saved.mounted.value.mapValues { it.value.root }
         // Other devices' jobs (D-122) live elsewhere and aren't this device's library: the run checks them.
         for (item in repo.queueNow().filter { it.owner == null }) {
-            val target = File(resolve(item).destination, item.path)
+            val target = resolve(item).file(item.path)
             val disk = DiskFacts(target.isFile, if (target.isFile) target.length() else 0, Sidecar.fileFor(target).exists() || Sidecar.tmpFor(target).exists())
             var next = reconcile(item.job, item.reason, item.bytesOnDisk, item.size, disk, target.path)
             // A completed file that isn't at its destination (D-064).
@@ -1615,7 +1754,8 @@ class LibraryViewModel(
             // Sorting folders (D-066). A backup from before auto-sorting keeps its torrents' files unsorted.
             val keys = repo.torrentKeys()
             if (backup.version >= 4) {
-                repo.putCategories(backup.categories.map { app.softfog.tbdm.data.TorrentCategoryEntity(it.torrentKey, it.category, it.source, it.setAt) })
+                repo.putCategories(backup.categories.map { app.softfog.tbdm.data.TorrentCategoryEntity(it.torrentKey, it.category, it.source, it.setAt, it.show, it.showFlat, it.showSource, it.showRule) })
+                if (backup.showRules.isNotEmpty() && repo.showRulesNow().isEmpty()) repo.setShowRules(backup.showRules)
             } else {
                 repo.keepUnsorted(backup.jobs.map { keys[it.torrentId] ?: "id:${it.torrentId}" } + backup.saved.map { it.torrentKey })
             }
@@ -1648,13 +1788,14 @@ class LibraryViewModel(
         var sawJobs = false
         // The files last written: when the default download folder changes, the backup moves with it (D-069).
         var written: Set<File> = backupFiles(destinationFlow.first(), account.accountId).toSet()
-        val records = combine(account.saved, account.watched, account.categories) { sv, w, c -> Triple(sv, w, c) }
+        val records = combine(account.saved, account.watched, account.categories, account.showRules) { sv, w, c, _ -> Triple(sv, w, c) }
         combine(account.queue, account.rules, account.endpoints, records, destination) { q, rules, eps, (sv, w, c), d -> Marks(q, rules, eps, sv, w, c, d) }
             .combine(backupKick) { m, _ -> m }
             .debounce(BACKUP_DEBOUNCE_MS).collectLatest { (q, rules, eps, sv, w, cats, d) ->
             if (q.isNotEmpty() || sv.isNotEmpty() || w.isNotEmpty()) sawJobs = true
             if (!sawJobs || _restore.value != null) return@collectLatest
             val files = backupFiles(d, account.accountId)
+            val showRules = account.showRulesNow()
             val backup = QueueBackup(
                 accountId = account.accountId,
                 writtenAt = Instant.now().truncatedTo(ChronoUnit.SECONDS).toString(),
@@ -1664,7 +1805,8 @@ class LibraryViewModel(
                 endpoints = eps.map { QueueBackup.Endpoint(it.id, it.name, it.volumeId, it.createdAt) },
                 saved = sv.map { QueueBackup.Saved(it.endpointId, it.relPath, it.torrentKey, it.path, it.torrentId, it.fileId, it.size, it.finishedAt, it.source) },
                 watched = w.map { QueueBackup.Watched(it.torrentKey, it.path, it.markedAt) },
-                categories = cats.map { QueueBackup.Category(it.torrentKey, it.category, it.source, it.setAt) },
+                categories = cats.map { QueueBackup.Category(it.torrentKey, it.category, it.source, it.setAt, it.show, it.showFlat, it.showSource, it.showRule) },
+                showRules = showRules,
                 defaultFolder = d,
             )
             withContext(Dispatchers.IO) {

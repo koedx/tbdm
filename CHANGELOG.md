@@ -8,6 +8,8 @@ starts with its highlights; changes land in Unreleased with the commit that make
 ## [Unreleased]
 
 ### Highlights
+- One folder per show: episodes added one at a time no longer each get their own folder. They go to Shows › Severance (2022) › Season 02, and season packs of the same show into Shows › Severance (2022). Torrents already started stay where they are
+- Collect into show… (from the show folder in the details, or a selection's ⋮ menu): choose the show folder's name from {title}, {year}, {season} chips, see which torrents it collects, and edit the pattern behind it under Advanced. Kept as a smart folder, it collects new episodes that match too. Settings → One folder per show turns it off
 - Attaching to a session no longer fails at once with "binding socket to network … EPERM" while a VPN such as SocksDroid is on: TBxDM then uses the default route. Whether the connection gets through is up to the VPN: if it doesn't, exclude TBxDM in the VPN's per-app list
 - Sessions recognise a device by its key, not its address: when another phone shares its internet (and so takes the same address), TBxDM offers to pair with it instead of refusing it, and a phone you paired before is found at whatever address it has. A device whose clock is off no longer makes the connection fail as "expired"
 - 0.7.20 crashed as soon as the Library appeared; 0.7.21 fixes it (D-134)

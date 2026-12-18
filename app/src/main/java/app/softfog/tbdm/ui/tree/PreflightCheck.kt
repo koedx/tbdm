@@ -18,8 +18,9 @@ suspend fun computePreflight(repo: LibraryRepository, destination: String): Pref
     val need = LinkedHashMap<String, Long>()
     val sample = HashMap<String, String>()
     for (item in repo.queueNow().filter { it.job.pending }) {
-        val dest = resolve(item).destination
-        val target = File(dest, item.path)
+        val r = resolve(item)
+        val dest = r.destination
+        val target = r.file(item.path)
         val bytes = when {
             !target.exists() -> item.size
             Sidecar.fileFor(target).exists() -> (item.size - target.length()).coerceAtLeast(0)

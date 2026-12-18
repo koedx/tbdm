@@ -125,6 +125,7 @@ class SelfChecks(private val context: Context, private val graph: AppGraph) {
             "sd-grants" to ::sdGrants,
             "backups" to ::backups,
             "leftovers" to ::leftoverCheck,
+            "show-folders" to ::showFolders,
             "api-key" to ::apiKey,
             "network" to ::network,
             "queue-health" to ::queueHealth,
@@ -297,6 +298,32 @@ class SelfChecks(private val context: Context, private val graph: AppGraph) {
             return Outcome(CheckStatus.Warn, text, FixKind.RemoveTemp)
         }
 
+        /**
+         * Show folders (D-137): the setting, the show folders in use, and each smart folder's pattern
+         * compiled by this device's own regex engine (Android's ICU, which the JVM tests don't run) with
+         * a folder name whose tokens the pattern provides.
+         */
+        private suspend fun showFolders(env: SelfCheckEnv): Outcome {
+            val repo = env.repo ?: return Outcome(CheckStatus.Skipped, "No TorBox account")
+            val on = repo.showFoldersNow()
+            val rows = repo.categoriesNow()
+            val shows = rows.mapNotNull { it.show?.takeIf { s -> s.isNotEmpty() }?.substringBefore('/') }.distinct()
+            val singles = rows.count { it.showFlat }
+            val rules = repo.showRulesNow()
+            val broken = rules.mapNotNull { r ->
+                val error = app.softfog.tbdm.data.ShowFolders.patternError(r.pattern)
+                val unknown = app.softfog.tbdm.data.ShowFolders.unknownTokens(r.template, app.softfog.tbdm.data.ShowFolders.groupNames(r.pattern))
+                when {
+                    error != null -> "\"${r.pattern}\": $error"
+                    unknown.isNotEmpty() -> "\"${r.template}\": no group named ${unknown.joinToString { "{$it}" }}"
+                    else -> null
+                }
+            }
+            val text = "Show folders ${if (on) "on" else "off"} · ${shows.size} show folder(s) in use, $singles single episode(s) in season folders · ${rules.size} smart folder(s)" +
+                if (broken.isEmpty()) "" else "\nNot usable (skipped when sorting; fix or forget them in Collect into show…):\n" + broken.joinToString("\n")
+            return Outcome(if (broken.isEmpty()) CheckStatus.Pass else CheckStatus.Warn, text)
+        }
+
         private suspend fun apiKey(env: SelfCheckEnv): Outcome {
             val p = env.profile ?: return Outcome(CheckStatus.Fail, "No TorBox account: add your API key.")
             // The key itself never leaves this function and is never logged.
@@ -342,7 +369,7 @@ class SelfChecks(private val context: Context, private val graph: AppGraph) {
             }
             q.count { it.job == JobState.Retrying }.takeIf { it > 0 }?.let { lines += "$it skipped for now, tried again later in the run (D-104)" }
             val resolve = repo.resolver(env.destination)
-            val missing = q.filter { it.job == JobState.Completed }.count { !File(resolve(it).destination, it.path).exists() }
+            val missing = q.filter { it.job == JobState.Completed }.count { !resolve(it).file(it.path).exists() }
             if (missing > 0) lines += "$missing finished file(s) aren't where they were saved (moved or deleted outside TBxDM); they won't download again unless you ask (D-064)"
             val names = repo.torrentNames()
             val gone = q.filter { it.job.pending && it.torrentId !in names }.map { it.torrentId }.distinct().size

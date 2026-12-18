@@ -216,25 +216,30 @@ class LibraryRepository(
 
     /**
      * The destination of each job under the current rules, for [defaultDestination] (D-034), with
-     * its torrent's sorting folder (D-066), for jobs of every account.
+     * its torrent's sorting folder (D-066) and show folder (D-137), for jobs of every account.
+     * [rows] replace stored `torrent_category` rows by key, to preview a change.
      */
     suspend fun resolver(
         defaultDestination: String,
         rules: List<DestinationRuleEntity>? = null,
-        categories: Map<String, Category>? = null,
+        rows: Map<String, TorrentCategoryEntity>? = null,
     ): suspend (QueueItemEntity) -> Resolved {
+        val p = placement(defaultDestination, rules, rows)
+        return { item -> p.resolve(item, defaultDestination) }
+    }
+
+    /** Every account's placement in one; the shown account's settings and smart show folders decide. */
+    suspend fun placement(
+        defaultDestination: String,
+        rules: List<DestinationRuleEntity>? = null,
+        rows: Map<String, TorrentCategoryEntity>? = null,
+    ): Placement {
         all().forEach { it.seed(defaultDestination) }
-        val index = RuleIndex(rules ?: rulesNow())
-        val names = torrentNames()
-        val keys = torrentKeys()
-        val stored = categories ?: categoriesNow().mapNotNull { r -> Category.of(r.category)?.let { r.torrentKey to it } }.toMap()
-        val auto = autoSortNow()
-        val memo = HashMap<Long, Category>()
-        return { item ->
-            val category = memo[item.torrentId] ?: (stored[keys[item.torrentId] ?: "id:${item.torrentId}"]
-                ?: if (auto) detect(item.torrentId) else Category.None).also { memo[item.torrentId] = it }
-            index.resolve(item.torrentId, TreePaths.of(names[item.torrentId] ?: "", item.path), defaultDestination).copy(category = category)
-        }
+        return Placement(
+            RuleIndex(rules ?: rulesNow()), torrentNames(), torrentKeys(),
+            categoriesNow().associateBy { it.torrentKey } + rows.orEmpty(),
+            autoSortNow(), showFoldersNow(), showRulesNow(), ::detect, ::categoryFiles,
+        )
     }
 
     val categories: Flow<List<TorrentCategoryEntity>> = merged { it.categories }
@@ -244,6 +249,22 @@ class LibraryRepository(
     suspend fun categoryInfo(torrentId: Long): Pair<TorrentCategoryEntity?, Category> = ownerOf(torrentId).categoryInfo(torrentId)
     suspend fun freezeCategory(torrentId: Long, defaultDestination: String) = ownerOf(torrentId).freezeCategory(torrentId, defaultDestination)
     suspend fun setCategory(torrentId: Long, category: Category) = ownerOf(torrentId).setCategory(torrentId, category)
+    suspend fun categoryRow(torrentId: Long, category: Category): TorrentCategoryEntity = ownerOf(torrentId).categoryRow(torrentId, category)
+
+    // ---- show folders (D-137): the setting and smart folders are the shown account's, like auto-sorting ----
+
+    val showFolders: Flow<Boolean> = active.showFolders
+    suspend fun showFoldersNow(): Boolean = active.showFoldersNow()
+    suspend fun setShowFolders(on: Boolean) = all().forEach { it.setShowFolders(on) }
+    val showRules: Flow<List<ShowRule>> = active.showRules
+    suspend fun showRulesNow(): List<ShowRule> = active.showRulesNow()
+    suspend fun setShowRules(rules: List<ShowRule>) = all().forEach { it.setShowRules(rules) }
+
+    /** Stores the user's show folder choices (D-137), by torrent id, each in its own account. */
+    suspend fun putShows(changes: Map<Long, ShowChoice>) {
+        val keys = torrentKeys()
+        changes.entries.groupBy { ownerOf(it.key) }.forEach { (m, l) -> m.putShows(l.associate { (keys[it.key] ?: "id:${it.key}") to it.value }) }
+    }
 
     suspend fun putCategories(rows: List<TorrentCategoryEntity>) =
         rows.groupBy { ownerOfKey(it.torrentKey) }.forEach { (m, r) -> m.putCategories(r) }

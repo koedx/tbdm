@@ -1,6 +1,6 @@
 # tbdm (TBxDM) — spec index
 
-Spec version: 0.5.24 · Revision date: 2026-12-18
+Spec version: 0.5.25 · Revision date: 2026-12-18
 
 The app tracks `APP_VERSION` (semantic) and `REVISION_DATE` (ISO date) as two separate constants and shows both together in the HUD, with the CI run number (D-078). The line above is the spec's own version, not the app's.
 
@@ -25,7 +25,7 @@ TBxDM is the Android successor to tbx (fish function + Python Textual TUI). It b
 | `13-diagnostics.md` | The app's own log, verbosity, Diagnostics screen, Start button tools |
 | `15-history.md` | History view: usage chart (Day, Week, Month, Year; tap a bar, long press to drill in) and the log of what it shows |
 | `16-saved.md` | Saved view: storage endpoints, saved vs visible, relink, Watched, catalog status (attached, not found), Where it is, the Library's filter facets |
-| `17-auto-sorting.md` | Auto-sorting into Shows, Movies, Audiobooks and Other: setting, when a torrent's category is decided, rules |
+| `17-auto-sorting.md` | Auto-sorting into Shows, Movies, Audiobooks and Other: setting, when a torrent's category is decided, rules, show folders and smart folders |
 | `18-sessions.md` | Sessions: hosting, pairing, attaching from another TBxDM, the ☰ drawer (edge swipe, items), the same screens for a host, sync, drift guard |
 | `19-private-jobs.md` | Private jobs: link mode and lent keys, encrypted blobs, unpacking, the bundle key (decided, not built) |
 | `20-power.md` | Battery use: 1 MiB writes, update pace by screen state, battery saver, per-run power records |

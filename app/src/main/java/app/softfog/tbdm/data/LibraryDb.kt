@@ -226,7 +226,22 @@ data class TorrentCategoryEntity(
     val source: String,
     /** UTC, ISO-8601 with Z. */
     val setAt: String,
-)
+    /**
+     * Its show folder below `Shows/` (D-137, schema 10): null while not decided (detected anew), ""
+     * for none (its own torrent folder, as before show folders), else a path such as
+     * "Severance (2022)/Season 02". Rows from before schema 10 read "", so nothing already sorted moves.
+     */
+    @androidx.room.ColumnInfo(defaultValue = "") val show: String? = null,
+    /** A single episode: TorBox's torrent folder is left out below [show]. */
+    @androidx.room.ColumnInfo(defaultValue = "0") val showFlat: Boolean = false,
+    /** "auto" (decided when the first file started) or "user" (Collect into show…, Not part of a show). */
+    val showSource: String? = null,
+    /** The smart folder ([ShowRule.id]) that placed it, if any. */
+    val showRule: Long? = null,
+) {
+    /** The decided show folder: null while undecided, else a place (null place for "none"). */
+    val showPlace: ShowPlace? get() = show?.takeIf { it.isNotEmpty() }?.let { ShowPlace(it, showFlat, showRule) }
+}
 
 /** Just a torrent's id and name, for turning file paths into tree paths. */
 data class TorrentName(val id: Long, val name: String)
@@ -550,6 +565,10 @@ interface LibraryDao {
         const val META_ACTIVE_ACCOUNT = "active_account"
         /** Auto-sorting on ("1", the default when absent) or off ("0") (D-066). */
         const val META_AUTO_SORT = "auto_sort"
+        /** "0" when show folders are off (D-137); absent = on. */
+        const val META_SHOW_FOLDERS = ShowFolders.META_ON
+        /** The smart show folders (D-137), JSON ([ShowFolders.decodeRules]). */
+        const val META_SHOW_RULES = ShowFolders.META_RULES
         /** Set once torrents with files from before auto-sorting were kept unsorted (D-066). */
         const val META_CATEGORIES_SEEDED = "categories_seeded"
         /** The Completed tab's view options (D-090), CompletedView.encode(). */
@@ -562,10 +581,10 @@ interface LibraryDao {
 @Database(
     entities = [TorrentEntity::class, FileEntity::class, MetaEntity::class, QueueItemEntity::class, DestinationRuleEntity::class, JournalEntity::class,
         EndpointEntity::class, SavedFileEntity::class, WatchedEntity::class, TorrentCategoryEntity::class, TorrentRecordEntity::class],
-    version = 9,
+    version = 10,
     exportSchema = true,
     // Schema JSON lives in app/schemas/ (committed; CI warns when one isn't); each new version adds an automatic migration here.
-    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5), AutoMigration(from = 5, to = 6), AutoMigration(from = 6, to = 7), AutoMigration(from = 7, to = 8), AutoMigration(from = 8, to = 9)],
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5), AutoMigration(from = 5, to = 6), AutoMigration(from = 6, to = 7), AutoMigration(from = 7, to = 8), AutoMigration(from = 8, to = 9), AutoMigration(from = 9, to = 10)],
 )
 abstract class LibraryDb : RoomDatabase() {
     abstract fun dao(): LibraryDao

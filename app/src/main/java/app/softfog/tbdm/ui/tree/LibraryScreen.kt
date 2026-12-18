@@ -679,6 +679,15 @@ private fun InfoPane(node: Node, vm: LibraryViewModel, defaultDestination: Strin
     val stored = info?.first?.let { Category.of(it.category) }
     val category = stored ?: if (autoSort) info?.second ?: Category.None else Category.None
     var pickingCategory by remember(node.key) { mutableStateOf(false) }
+    // The show folder inside Shows/ (D-137): stored, or detected while nothing has downloaded yet.
+    val showFolders by vm.showFolders.collectAsStateWithLifecycle()
+    val showRules by vm.showRules.collectAsStateWithLifecycle()
+    val showInfo by produceState<LibraryViewModel.ShowInfo?>(null, node.owningTorrentId, categories, showFolders, showRules, autoSort) {
+        value = vm.showInfo(node.owningTorrentId)
+    }
+    var pickingShow by remember(node.key) { mutableStateOf(false) }
+    var collecting by remember(node.key) { mutableStateOf(false) }
+    val inShows = category == Category.Shows
     // Copy sort diagnostics (D-127): from the Sort into dialog and the sorting group's long press.
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -716,6 +725,10 @@ private fun InfoPane(node: Node, vm: LibraryViewModel, defaultDestination: Strin
             sortLocked = info?.first?.source == app.softfog.tbdm.data.LibraryRepository.SOURCE_AUTO,
             sortable = info != null,
             primaryRoot = app.softfog.tbdm.storage.SafBackend.primaryRoot.path,
+            show = if (inShows && showInfo != null) showInfo?.place?.folder?.split('/').orEmpty() else null,
+            showCaption = showCaption(showInfo?.stored, showFolders),
+            showLocked = showInfo?.stored?.showSource == app.softfog.tbdm.data.ShowFolders.SOURCE_AUTO,
+            flat = inShows && showInfo?.place?.flat == true,
         )
         val storageAway = app.softfog.tbdm.data.SavedPaths.locate(resolved.base, app.softfog.tbdm.storage.SafBackend.primaryRoot.path)
             ?.volumeId?.let { it != app.softfog.tbdm.data.SavedPaths.PRIMARY && it !in mounted } ?: false
@@ -723,6 +736,7 @@ private fun InfoPane(node: Node, vm: LibraryViewModel, defaultDestination: Strin
             when (kind) {
                 Breadcrumb.Kind.Destination -> picking = true
                 Breadcrumb.Kind.Sorting -> pickingCategory = true
+                Breadcrumb.Kind.Show -> pickingShow = true
                 Breadcrumb.Kind.TorBox -> Unit
             }
         }
@@ -745,6 +759,15 @@ private fun InfoPane(node: Node, vm: LibraryViewModel, defaultDestination: Strin
             onCopyDiagnostics = copySortDiagnostics,
             onDismiss = { pickingCategory = false },
         )
+        if (pickingShow) ShowFolderDialog(
+            torrentName = node.path.substringBefore('/'),
+            current = showInfo?.place?.folder ?: "",
+            userSet = showInfo?.stored?.showSource == app.softfog.tbdm.data.ShowFolders.SOURCE_USER,
+            onCollect = { pickingShow = false; collecting = true },
+            onChoose = { c -> pickingShow = false; vm.chooseShow(listOf(node.owningTorrentId), c) },
+            onDismiss = { pickingShow = false },
+        )
+        if (collecting) CollectShowDialog(vm, listOf(node.owningTorrentId), onDismiss = { collecting = false })
         // Expanded (D-132): one toolbar of icon actions with tooltips, instead of wrapping chips.
         if (!compact) Row(verticalAlignment = Alignment.CenterVertically) {
             // Watched (D-063): set or cleared here and from the selection bar; never asked on completion.
@@ -776,6 +799,17 @@ private fun categoryCaption(stored: TorrentCategoryEntity?, autoSort: Boolean): 
 }
 
 /**
+ * The show group's caption (D-137): "auto" (detected; with a lock once the first download fixed
+ * it), "set" (you chose it), "kept" (sorted before show folders) or "off".
+ */
+private fun showCaption(stored: TorrentCategoryEntity?, on: Boolean): String = when {
+    stored?.show == null -> if (on) "auto" else "off"
+    stored.showSource == app.softfog.tbdm.data.ShowFolders.SOURCE_USER -> "set"
+    stored.showSource == app.softfog.tbdm.data.ShowFolders.SOURCE_AUTO -> "auto"
+    else -> "kept"
+}
+
+/**
  * The breadcrumb (D-123): each group a tonal pill of its pieces joined by ›, a caption under it.
  * Groups wrap as whole units. Tap opens the group's dialog ([onOpen]); a long press, or a tap on
  * TorBox's names, shows the full path with Copy. Nothing is copied without the Copy tap.
@@ -794,7 +828,7 @@ private fun BreadcrumbLine(crumbs: Breadcrumb.Crumbs, storageAway: Boolean, onCo
                         color = if (g.kind == Breadcrumb.Kind.TorBox) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.secondaryContainer,
                         shape = MaterialTheme.shapes.small,
                         modifier = Modifier.clip(MaterialTheme.shapes.small).combinedClickable(
-                            onClickLabel = when (g.kind) { Breadcrumb.Kind.Destination -> "Change where it saves"; Breadcrumb.Kind.Sorting -> "Change the sorting folder"; Breadcrumb.Kind.TorBox -> "Show the full path" },
+                            onClickLabel = when (g.kind) { Breadcrumb.Kind.Destination -> "Change where it saves"; Breadcrumb.Kind.Sorting -> "Change the sorting folder"; Breadcrumb.Kind.Show -> "Change the show folder"; Breadcrumb.Kind.TorBox -> "Show the full path" },
                             onClick = { if (g.kind == Breadcrumb.Kind.TorBox) popup = g.kind else onOpen(g.kind) },
                             onLongClick = { popup = g.kind },
                         ),
@@ -809,7 +843,7 @@ private fun BreadcrumbLine(crumbs: Breadcrumb.Crumbs, storageAway: Boolean, onCo
                                 Icon(painterResource(R.drawable.ic_home), contentDescription = "torbox folder", tint = ink, modifier = Modifier.size(16.dp))
                                 if (below.isNotEmpty()) Text(" › " + below.joinToString(" › "), style = MaterialTheme.typography.labelLarge, color = ink)
                             } else Text(
-                                if (g.pieces.isEmpty()) "no sorting folder" else g.pieces.joinToString(" › "),
+                                if (g.pieces.isEmpty()) (if (g.kind == Breadcrumb.Kind.Show) "no show folder" else "no sorting folder") else g.pieces.joinToString(" › "),
                                 style = MaterialTheme.typography.labelLarge,
                                 color = ink,
                             )

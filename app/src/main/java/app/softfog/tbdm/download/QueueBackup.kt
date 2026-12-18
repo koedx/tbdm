@@ -7,12 +7,12 @@ import kotlinx.serialization.json.Json
  * `.tbdm-queue-<account>.json` in the default destination and, when that isn't on internal storage,
  * also in internal storage's Download/torbox (D-032, D-039, D-071): the whole job list,
  * destination rules, (since version 3, D-063) storage endpoints, saved copies and Watched marks, and
- * (since version 4, D-066) sorting folders,
+ * (since version 4, D-066) sorting folders, (since version 5, D-137) show folders and smart show folders,
  * so they survive an uninstall or cleared app data. Written atomically after changes.
  */
 @Serializable
 data class QueueBackup(
-    val version: Int = 4,
+    val version: Int = 5,
     val accountId: Long? = null,
     /** UTC, ISO-8601 with Z. */
     val writtenAt: String,
@@ -25,11 +25,20 @@ data class QueueBackup(
     val watched: List<Watched> = emptyList(),
     /** Torrents' sorting folders (D-066); added in version 4. */
     val categories: List<Category> = emptyList(),
+    /** Smart show folders (D-137); added in version 5. */
+    val showRules: List<app.softfog.tbdm.data.ShowRule> = emptyList(),
     /** The default download folder when it was written (D-071); null in older backups. */
     val defaultFolder: String? = null,
 ) {
     @Serializable
-    data class Category(val torrentKey: String, val category: String, val source: String, val setAt: String)
+    data class Category(
+        val torrentKey: String, val category: String, val source: String, val setAt: String,
+        /** The show folder (D-137): absent in a version 4 backup, read as "" (none), so nothing sorted before moves. */
+        val show: String? = "",
+        val showFlat: Boolean = false,
+        val showSource: String? = null,
+        val showRule: Long? = null,
+    )
 
     @Serializable
     data class Endpoint(val id: String, val name: String, val volumeId: String? = null, val createdAt: String)

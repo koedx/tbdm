@@ -157,7 +157,7 @@ fun RemoteSettingsScreen(
                             def.id in saving -> "Saving…" to false
                             else -> describe(def, value, info?.storages.orEmpty()) + stale to connected
                         }
-                        val switch = def.id == "autoSort" || def.id == "batterySaver"
+                        val switch = def.id == "autoSort" || def.id == "showFolders" || def.id == "batterySaver"
                         ListItem(
                             headlineContent = { Text(def.title) },
                             supportingContent = { Text(summary, color = if (enabled || def.id in saving) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.outline) },
@@ -216,7 +216,7 @@ private fun choiceLabel(c: StorageChoice) = "${c.name} · ${c.path}" + (c.free?.
 private fun describe(def: SettingDef, value: String, storages: List<StorageChoice>): String = when (def.id) {
     "speedLimit" -> SettingValues.parseSpeed(value)?.let(::speedLabel) ?: value
     "retries" -> SettingValues.parseRetries(value)?.let { retrySummary(it.retries, it.maxWaitSeconds, it.lazyRounds) } ?: value
-    "autoSort", "batterySaver" -> if (SettingValues.parseOnOff(value) == true) "On" else "Off"
+    "autoSort", "showFolders", "batterySaver" -> if (SettingValues.parseOnOff(value) == true) "On" else "Off"
     "downloadLocation" -> value + (storages.firstOrNull { it.path == value }?.free?.let { " · ${formatBytes(it)} free" } ?: "")
     "diagnostics" -> "Log detail: " + (SettingValues.parseLogLevel(value)?.label ?: value)
     else -> value
