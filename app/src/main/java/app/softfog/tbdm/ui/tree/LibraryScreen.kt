@@ -798,6 +798,9 @@ private fun categoryCaption(stored: TorrentCategoryEntity?, autoSort: Boolean): 
     else -> "auto"
 }
 
+/** One height for every breadcrumb pill: labelLarge's 20 sp line plus 4 dp above and below. */
+private val BREADCRUMB_PILL_HEIGHT = 28.dp
+
 /**
  * The show group's caption (D-137): "auto" (detected; with a lock once the first download fixed
  * it), "set" (you chose it), "kept" (sorted before show folders) or "off".
@@ -833,7 +836,9 @@ private fun BreadcrumbLine(crumbs: Breadcrumb.Crumbs, storageAway: Boolean, onCo
                             onLongClick = { popup = g.kind },
                         ),
                     ) {
-                        Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        // Every pill the same height (D-137 review): an icon-only pill (internal storage at ⌂) was
+                        // shorter than a text one; the minimum fits one line of labelLarge.
+                        Row(Modifier.heightIn(min = BREADCRUMB_PILL_HEIGHT).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                             val ink = if (g.kind == Breadcrumb.Kind.TorBox) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSecondaryContainer
                             if (g.kind == Breadcrumb.Kind.Destination) app.softfog.tbdm.ui.common.StorageGlyph(crumbs.storage.bit, storageAway, Modifier.padding(end = 4.dp), size = 14.dp)
                             if (g.home) {
