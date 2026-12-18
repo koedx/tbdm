@@ -8,6 +8,7 @@ starts with its highlights; changes land in Unreleased with the commit that make
 ## [Unreleased]
 
 ### Highlights
+- Sessions recognise a device by its key, not its address: when another phone shares its internet (and so takes the same address), TBxDM offers to pair with it instead of refusing it, and a phone you paired before is found at whatever address it has. A device whose clock is off no longer makes the connection fail as "expired"
 - 0.7.20 crashed as soon as the Library appeared; 0.7.21 fixes it (D-134)
 - Clean names: `Severance.S02E01.Hello.Ms.Cobel.1080p.ATVP.WEB-DL.DDP5.1.HEVC-FLUX.mkv` shows as "S02E01 · Hello Ms Cobel" under "Severance S02", with 1080p, WEB-DL, H.265, DD+ 5.1 and FLUX on the line below. Nothing in the name is dropped: whatever the name leaves out is on that line. Sort menu → Names: Clean · Raw
 - Settings → Name display: build your own torrent and file name templates from chips ({title}, {year}, {SxxEyy}, {res}, …) and see your library's names change as you type

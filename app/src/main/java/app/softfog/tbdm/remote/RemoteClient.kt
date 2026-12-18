@@ -33,11 +33,12 @@ sealed interface ConnState {
     data class Pairing(val code: String) : ConnState
     data object Connected : ConnState
     data class Reconnecting(val why: String, val inSeconds: Int) : ConnState
-    /** Won't retry by itself: refused, removed, identity changed. */
+    /** Won't retry by itself: refused, removed, another device answering (without a redirect). */
     data class Failed(val why: String) : ConnState
 }
 
-private class IdentityChanged : CertificateException("identity changed")
+/** Another device answered at the host's address (D-135); [seen] is its fingerprint. */
+private class OtherDevice(val seen: String) : CertificateException("another device answered")
 private class Refused(message: String) : Exception(message)
 
 /**
@@ -45,7 +46,14 @@ private class Refused(message: String) : Exception(message)
  * by itself while open, keeping the host's last queue, run and info so the screen shows them
  * even while the connection is down.
  */
-class RemoteClient(initial: Peer, private val store: PeerStore, private val discovery: Discovery, private val context: android.content.Context) {
+class RemoteClient(
+    initial: Peer,
+    private val store: PeerStore,
+    private val discovery: Discovery,
+    private val context: android.content.Context,
+    /** Another device answered at this host's address (D-135): its fingerprint. Null: fail instead. */
+    private val onOtherDevice: ((from: Peer, seen: String) -> Unit)? = null,
+) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var loop: Job? = null
     @Volatile private var link: Link? = null
@@ -167,7 +175,15 @@ class RemoteClient(initial: Peer, private val store: PeerStore, private val disc
             } catch (e: Exception) {
                 val root = generateSequence<Throwable>(e) { it.cause }.toList()
                 when {
-                    root.any { it is IdentityChanged } -> { fail("${_peer.value.display}'s identity changed: forget it and pair again"); return }
+                    root.any { it is OtherDevice } -> {
+                        val seen = root.firstNotNullOf { it as? OtherDevice }.seen
+                        val from = _peer.value
+                        AppLog.i("Remote") { "Another device answered at ${from.address} for ${from.display}: ${seen.take(16)}" }
+                        val redirect = onOtherDevice
+                        if (redirect != null) { redirect(from, seen); return }
+                        fail("Another device answers at ${from.address} now, not ${from.display}. Add it from Sessions to pair it")
+                        return
+                    }
                     e is Refused -> { fail(e.message ?: "Refused"); return }
                     else -> {
                         AppLog.d("Remote") { "Connection to ${_peer.value.address}: ${e.message}" }
@@ -196,7 +212,7 @@ class RemoteClient(initial: Peer, private val store: PeerStore, private val disc
         val p = _peer.value
         _state.value = ConnState.Connecting
         val plain = discovery.connect(p.address, p.port, 8_000)
-        val ctx = DeviceIdentity.tlsContext { fp -> if (p.fp.isNotEmpty() && fp != p.fp) throw IdentityChanged() }
+        val ctx = DeviceIdentity.tlsContext { fp -> if (HostMatch.isElsewhere(store.peers.value, p, fp)) throw OtherDevice(fp) }
         val sock = ctx.socketFactory.createSocket(plain, p.address, p.port, true) as SSLSocket
         val l = Link(sock)
         link = l
