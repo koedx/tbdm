@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.softfog.tbdm.api.TorBoxException
 import app.softfog.tbdm.data.LibraryRepository
+import app.softfog.tbdm.data.volumeKey
 import app.softfog.tbdm.data.LibraryDao
 import app.softfog.tbdm.data.Category
 import app.softfog.tbdm.data.Categorizer
@@ -61,6 +62,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.cancel
@@ -83,6 +85,9 @@ data class Preflight(val need: Long, val free: Long?, val where: String = "", va
         const val MARGIN = 64L shl 20
     }
 }
+
+/** How often the storage line reads the volumes again while a run is active (D-138). */
+private const val STORAGE_TICK_MS = 30_000L
 
 /** Interrupted downloads found on disk: [items] can be queued, [unknown] aren't in this library. */
 data class Interrupted(val items: List<QueueItemEntity> = emptyList(), val unknown: Int = 0, val keepUnsorted: Set<String> = emptySet())
@@ -455,6 +460,34 @@ class LibraryViewModel(
     /** The download run: progress, outcome and problems (spec 08-downloads.md). */
     val run: StateFlow<RunState> = remote?.let { r -> r.run.map { it.toRunState() }.stateIn(viewModelScope, SharingStarted.Eagerly, r.run.value.toRunState()) }
         ?: downloads.state
+
+    /** Nudges the storage line to read the volumes again (a view opened, a move finished). */
+    private val storageKick = MutableStateFlow(0)
+    fun refreshStorage() { storageKick.update { it + 1 } }
+
+    /**
+     * The storage line (D-138): free space, size and what the queue still needs on the default
+     * destination's volume and every other volume a queued job goes to. Read again when the queue's
+     * jobs or the current file change, on [refreshStorage], and every 30 s while a run is active.
+     * An attached session shows the host's free space from its `info` (the size isn't sent).
+     */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val storageUse: StateFlow<List<StorageUse>> by lazy {
+        val jobs = repo.queue.map { q -> q.filter { it.job.pending }.map { Triple(it.torrentId, it.fileId, it.job) } }.distinctUntilChanged()
+        val ticks = run.map { it.running to it.current?.fileId }.distinctUntilChanged().flatMapLatest { (running, _) ->
+            kotlinx.coroutines.flow.flow { emit(Unit); while (running) { delay(STORAGE_TICK_MS); emit(Unit) } }
+        }
+        val hostStorages = remote?.info?.map { it?.storages.orEmpty() } ?: kotlinx.coroutines.flow.flowOf(emptyList())
+        combine(destination, jobs, ticks, combine(storageKick, _moveState.map { it == null }.distinctUntilChanged()) { k, idle -> k to idle }, hostStorages) { d, _, _, _, st -> d to st }
+            .mapLatest { (d, st) ->
+                runCatching {
+                    if (remote == null) computeStorageUse(repo, d)
+                    else computeStorageUse(repo, d, freeOf = { at -> st.firstOrNull { volumeKey(it.path) == volumeKey(at) }?.free }, totalOf = { null }, onDisk = false)
+                }.getOrElse { e -> AppLog.e("Storage", e) { "Couldn't read storage use" }; emptyList() }
+            }
+            .flowOn(Dispatchers.IO)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    }
 
     /** Saved copies, storage endpoints and Watched (D-063): the Library rows and the Saved view. */
     val saved = app.softfog.tbdm.ui.saved.SavedController(repo, viewModelScope, volumes, ::say, { u -> viewModelScope.launch { _undoable.send(u) } }, host = link)
@@ -1184,6 +1217,21 @@ class LibraryViewModel(
             .mapLatest { (q, d) ->
                 val resolve = repo.resolver(d)
                 q.mapNotNull { item -> resolve(item).takeIf { !it.isDefault(d) }?.let { (item.torrentId to item.fileId) to it.base } }.toMap()
+            }
+            .flowOn(Dispatchers.IO)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
+    /**
+     * The folder each finished job is in now (D-138), for Completed's location line: where the
+     * resolver puts it (destination rule, sorting folder, show folder, D-137), so a moved file shows
+     * its new place and a single episode its season folder.
+     */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val completedFolders: StateFlow<Map<Pair<Long, Long>, String>> =
+        combine(repo.queue, destination, repo.rules, repo.categories) { q, d, _, _ -> q.filter { it.job == JobState.Completed } to d }
+            .mapLatest { (q, d) ->
+                val resolve = repo.resolver(d)
+                q.associate { item -> (item.torrentId to item.fileId) to (resolve(item).file(item.path).parent ?: d) }
             }
             .flowOn(Dispatchers.IO)
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())

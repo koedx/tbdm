@@ -343,6 +343,8 @@ fun LibraryScreen(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
                     )
                     if (help) FilterHelpSheet(onTry = { vm.setQuery(it); help = false }, onDismiss = { help = false })
+                    // Free space on the storage the downloads use (D-138).
+                    StorageLine(vm)
                     MoveStrip(vm)
                     DownloadStrip(vm, onStart = startDownloads, onOpenQueue = onOpenQueue, onOpenLog = onOpenLog)
                     HorizontalDivider()

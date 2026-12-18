@@ -28,6 +28,7 @@ import app.softfog.tbdm.R
 import app.softfog.tbdm.ui.common.IconAction
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -158,6 +159,8 @@ fun QueueScreen(vm: LibraryViewModel, onBack: () -> Unit, onNavigate: (Dest) -> 
                 Column(Modifier.fillMaxWidth()) {
                     QueueSelectionBar(vm, queue.count { "f${it.torrentId}:${it.fileId}" in selectedKeys }, completedTab = tab == 1)
                     if (tab == 1 && completed.isNotEmpty()) CompletedReachBar(vm, completed, fold)
+                    // Free space on the storage the downloads use (D-138).
+                    StorageLine(vm)
                     // Moves started here (Move to…) show their progress here too (D-070).
                     MoveStrip(vm)
                     // The same mini-player as in Library (D-055): one place for name, %, speed, time left, Pause/Resume.
@@ -341,6 +344,16 @@ private fun CompletedTab(
         }
     }
     val lines = remember(jobs, view, closedSections, closedFolders) { CompletedModel.lines(jobs, view, closedSections, closedFolders) }
+    // The location line (D-138): short, full or off; left out in the Folders view (the folder lines say
+    // it) and on a row whose folder is the same as the row's above.
+    val viewPrefs = (androidx.compose.ui.platform.LocalContext.current.applicationContext as app.softfog.tbdm.TbdmApp).graph.viewPrefs
+    val locationMode by viewPrefs.location.collectAsStateWithLifecycle()
+    val folders by vm.completedFolders.collectAsStateWithLifecycle()
+    val showLocation = remember(lines, folders, locationMode, view.folders) {
+        if (locationMode == app.softfog.tbdm.ui.common.LocationMode.Off || view.folders) emptyMap()
+        else lines.map { (it as? CompletedLine.File)?.job?.item?.let { i -> folders[i.torrentId to i.fileId] } }
+            .let { f -> LocationLine.shown(f).withIndex().filter { it.value }.associate { (lines[it.index] as CompletedLine.File).key to f[it.index]!! } }
+    }
     // Everything that can close, for the top bar's Expand all / Collapse all (D-119).
     androidx.compose.runtime.LaunchedEffect(jobs, view) {
         val all = CompletedModel.lines(jobs, view, emptySet(), emptySet())
@@ -353,6 +366,9 @@ private fun CompletedTab(
         var current: String? = null
         lines.map { l -> if (l is CompletedLine.Header) current = l.info.category.label; current }
     }
+    val endpoints by vm.saved.endpoints.collectAsStateWithLifecycle()
+    val endpointNames = remember(endpoints) { endpoints.mapNotNull { e -> e.volumeId?.let { it to e.name } }.toMap() }
+    androidx.compose.runtime.CompositionLocalProvider(LocalLocationNames provides endpointNames) {
     Box(modifier) {
     LazyColumn(Modifier.fillMaxSize(), state = listState) {
         lines.forEach { line ->
@@ -376,6 +392,8 @@ private fun CompletedTab(
                             // Not where it was saved (D-064): ! opens Relink.
                             onRelink = marks["f${item.torrentId}:${item.fileId}"]?.takeIf { it.state == app.softfog.tbdm.data.SavedState.Missing }?.record?.let { r -> { vm.saved.openRelink(r) } },
                             depth = line.depth,
+                            location = showLocation[line.key],
+                            fullLocation = locationMode == app.softfog.tbdm.ui.common.LocationMode.Full,
                         )
                     }
                 }
@@ -383,6 +401,7 @@ private fun CompletedTab(
         }
     }
     app.softfog.tbdm.ui.common.ScrubHandle(listState, labelFor = { scrub.getOrNull(it) }, modifier = Modifier.align(Alignment.TopEnd))
+    }
     }
 }
 
@@ -393,6 +412,8 @@ private fun CompletedTab(
 @Composable
 private fun CompletedReachBar(vm: LibraryViewModel, completed: List<QueueItemEntity>, fold: CompletedFold) {
     val view by vm.completedView.collectAsStateWithLifecycle()
+    val viewPrefs = (androidx.compose.ui.platform.LocalContext.current.applicationContext as app.softfog.tbdm.TbdmApp).graph.viewPrefs
+    val location by viewPrefs.location.collectAsStateWithLifecycle()
     HorizontalDivider()
     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(
@@ -418,6 +439,10 @@ private fun CompletedReachBar(vm: LibraryViewModel, completed: List<QueueItemEnt
                     app.softfog.tbdm.ui.common.MenuToggle("By folder", view.folders, filter = false) { vm.setCompletedView(view.copy(folders = it)) },
                     app.softfog.tbdm.ui.common.MenuToggle("By category", view.categories, filter = false) { vm.setCompletedView(view.copy(categories = it)) },
                 )),
+                // Location line (D-138): one choice of three, this device's own.
+                app.softfog.tbdm.ui.common.MenuSection("Location", app.softfog.tbdm.ui.common.LocationMode.entries.map { m ->
+                    app.softfog.tbdm.ui.common.MenuToggle(m.label, location == m, filter = false) { viewPrefs.setLocation(m) }
+                }),
             ),
         )
     }
@@ -447,12 +472,56 @@ private fun CompletedFolderLine(line: CompletedLine.Folder, onToggle: () -> Unit
     HorizontalDivider()
 }
 
+/**
+ * The location line (D-138): short, from the storage's glyph and ⌂ (one line, cut in the middle),
+ * or the full folder. A tap shows the full folder with Copy path, as the breadcrumb does; the row's
+ * own long press stays selection.
+ */
+@Composable
+private fun LocationText(folder: String, full: Boolean) {
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    var popup by remember(folder) { mutableStateOf(false) }
+    val vmEndpoints = LocalLocationNames.current
+    Box {
+        Row(
+            Modifier.clickable(onClickLabel = "Show the full folder") { popup = true }.padding(top = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val ink = MaterialTheme.colorScheme.onSurfaceVariant
+            if (full) {
+                Text("→ $folder", style = MaterialTheme.typography.bodySmall, color = ink, maxLines = 2)
+            } else {
+                val s = remember(folder, vmEndpoints) { LocationLine.short(folder, app.softfog.tbdm.storage.SafBackend.primaryRoot.path) { id -> vmEndpoints[id]?.let(Breadcrumb::shortName) } }
+                app.softfog.tbdm.ui.common.StorageGlyph(s.kind.bit, away = false, size = 12.dp)
+                s.storage?.let { Text(" $it", style = MaterialTheme.typography.bodySmall, color = ink, maxLines = 1) }
+                if (s.home) Icon(painterResource(R.drawable.ic_home), contentDescription = "torbox folder", tint = ink, modifier = Modifier.padding(start = 2.dp).size(13.dp))
+                if (s.pieces.isNotEmpty()) Text(
+                    " › " + s.below(), style = MaterialTheme.typography.bodySmall, color = ink, maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.MiddleEllipsis,
+                )
+            }
+        }
+        DropdownMenu(expanded = popup, onDismissRequest = { popup = false }) {
+            Text(folder, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).then(Modifier.widthIn(max = 320.dp)))
+            DropdownMenuItem(
+                text = { Text("Copy path") },
+                leadingIcon = { Icon(painterResource(R.drawable.ic_content_paste), contentDescription = null) },
+                onClick = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(folder)); popup = false },
+            )
+        }
+    }
+}
+
+/** Saved endpoint names by volume id, for the location line's storage names (D-138). */
+private val LocalLocationNames = androidx.compose.runtime.staticCompositionLocalOf<Map<String, String>> { emptyMap() }
+
 /** A finished job: name; when, how long, average and peak speed; where it was saved. */
 @Composable
 @OptIn(ExperimentalFoundationApi::class)
 private fun CompletedJobLine(
     item: QueueItemEntity, entry: JournalEntity?, gone: Boolean, away: String?, checked: Boolean, onLongPress: () -> Unit, onClick: () -> Unit,
     onRelink: (() -> Unit)? = null, saved: app.softfog.tbdm.data.SavedState? = null, depth: Int = 0,
+    location: String? = null, fullLocation: Boolean = false,
 ) {
     Row(
         Modifier.fillMaxWidth()
@@ -477,12 +546,7 @@ private fun CompletedJobLine(
                 Text(completedStats(item, entry), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
             }
             away?.let { AwayBadge(it) }
-            entry?.let {
-                Text(
-                    "→ ${it.destination}/${item.path.substringBeforeLast('/', "")}".trimEnd('/'),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2,
-                )
-            }
+            location?.let { LocationText(it, full = fullLocation) }
             // The file isn't where it was saved: never downloaded again on its own (D-064).
             // A finished file not found is the catalog's status, not an error (D-131).
             item.reason?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary) }
