@@ -177,11 +177,15 @@ fun LibraryScreen(
                         var menu by remember { mutableStateOf(false) }
                         var speedDialog by remember { mutableStateOf(false) }
                         if (speedDialog) SpeedLimitDialog(onDismiss = { speedDialog = false })
+                        var organizing by remember { mutableStateOf(false) }
+                        if (organizing) OrganizeShowsDialog(vm, onDismiss = { organizing = false })
                         Box {
                             IconAction(R.drawable.ic_more_vert, "More options", onClick = { menu = true })
                             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                                 // Actions on the view and quick actions only; Settings is in the drawer (D-115).
                                 DropdownMenuItem(text = { Text("Speed limit") }, onClick = { menu = false; speedDialog = true })
+                                // Organize Shows (D-139): downloaded episodes outside show folders, reviewed before anything moves.
+                                DropdownMenuItem(text = { Text("Organize Shows…") }, onClick = { menu = false; organizing = true })
                             }
                         }
                     },

@@ -319,7 +319,10 @@ class SelfChecks(private val context: Context, private val graph: AppGraph) {
                     else -> null
                 }
             }
+            // Shows outside a show folder (D-139): Organize Shows… in the Library's ⋮ can bring them in.
+            val outside = rows.count { it.category == app.softfog.tbdm.data.Category.Shows.name && it.show == "" }
             val text = "Show folders ${if (on) "on" else "off"} · ${shows.size} show folder(s) in use, $singles single episode(s) in season folders · ${rules.size} smart folder(s)" +
+                (if (outside > 0) "\n$outside Shows torrent(s) keep their own folder (Organize Shows… in the Library's ⋮ can bring them in)" else "") +
                 if (broken.isEmpty()) "" else "\nNot usable (skipped when sorting; fix or forget them in Collect into show…):\n" + broken.joinToString("\n")
             return Outcome(if (broken.isEmpty()) CheckStatus.Pass else CheckStatus.Warn, text)
         }
