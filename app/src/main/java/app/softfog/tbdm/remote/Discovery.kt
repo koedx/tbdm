@@ -57,12 +57,19 @@ class Discovery(context: Context) {
     /** A plain TCP socket to [host]:[port], through the LAN that holds it where possible. */
     fun connect(host: String, port: Int, timeoutMs: Int): Socket {
         val net = networkFor(host)
-        val s = net?.socketFactory?.createSocket() ?: Socket()
+        // Binding a socket to the LAN fails at once (EPERM) while a VPN such as SocksDroid is on and
+        // doesn't allow apps to bypass it (D-136): fall through to the default route, as for a failed connect.
+        val bound = net?.let { n ->
+            runCatching { n.socketFactory.createSocket() }.onFailure { e ->
+                AppLog.i("Remote") { "Can't bind to the LAN for $host (${e.message}): a VPN is probably on and doesn't allow bypass; using the default route" }
+            }.getOrNull()
+        }
+        val s = bound ?: Socket()
         try {
             s.connect(InetSocketAddress(host, port), timeoutMs)
         } catch (e: Exception) {
             runCatching { s.close() }
-            if (net == null) throw e
+            if (bound == null) throw e
             // The LAN route failed (a VPN without bypass, for one): try the default route.
             AppLog.d("Remote") { "LAN-bound connect to $host failed (${e.message}); trying the default route" }
             return Socket().apply { connect(InetSocketAddress(host, port), timeoutMs) }
