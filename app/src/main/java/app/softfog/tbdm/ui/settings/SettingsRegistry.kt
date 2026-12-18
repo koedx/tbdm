@@ -76,6 +76,7 @@ object SettingsRegistry {
         "meta:completed_view" to "view preference, chosen on the view itself",
         "meta:library_categories" to "view preference, chosen on the view itself",
         "prefs:view/detailsSheet" to "view preference, chosen on the view itself (ⓘ in the Library's reach bar, D-129, D-130)",
+        "prefs:view/location" to "view preference, chosen on the view itself (Location: Short · Full · Off in Completed's filter menu, D-138)",
         "prefs:view/cleanNames" to "view preference, chosen on the view itself (Names: Clean · Raw in the Library's sort menu, D-133)",
     )
 

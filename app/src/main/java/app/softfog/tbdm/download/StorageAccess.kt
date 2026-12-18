@@ -41,6 +41,13 @@ object StorageAccess {
         while (dir != null && !dir.exists()) dir = dir.parentFile
         return dir?.let { runCatching { StatFs(it.path).availableBytes }.getOrNull() }
     }
+
+    /** The size of the storage volume holding [path] (its nearest existing folder), or null when it can't be read. */
+    fun totalBytes(path: String): Long? {
+        var dir: File? = File(path)
+        while (dir != null && !dir.exists()) dir = dir.parentFile
+        return dir?.let { runCatching { StatFs(it.path).totalBytes }.getOrNull() }
+    }
 }
 
 /** "1.4 GiB", "820 MiB", "12 KiB": binary units, as the spec states sizes in GiB. */

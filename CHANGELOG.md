@@ -8,6 +8,8 @@ starts with its highlights; changes land in Unreleased with the commit that make
 ## [Unreleased]
 
 ### Highlights
+- Library and Transfers show the storage your downloads use: "12.4 GiB free of 29.7 GiB · queue needs 3.1 GiB" with a slim bar that turns amber when little would be left and red when the queue won't fit. Tap it to change the download folder
+- Completed rows show where each file is in one short line, starting at ⌂ (Shows › Severance (2022) › Season 02), only when it differs from the row above; tap it for the full path and Copy. Filter menu → Location: Short · Full · Off
 - One folder per show: episodes added one at a time no longer each get their own folder. They go to Shows › Severance (2022) › Season 02, and season packs of the same show into Shows › Severance (2022). Torrents already started stay where they are
 - Collect into show… (from the show folder in the details, or a selection's ⋮ menu): choose the show folder's name from {title}, {year}, {season} chips, see which torrents it collects, and edit the pattern behind it under Advanced. Kept as a smart folder, it collects new episodes that match too. Settings → One folder per show turns it off
 - Attaching to a session no longer fails at once with "binding socket to network … EPERM" while a VPN such as SocksDroid is on: TBxDM then uses the default route. Whether the connection gets through is up to the VPN: if it doesn't, exclude TBxDM in the VPN's per-app list

@@ -81,6 +81,7 @@ object SessionParity {
         "pauseOnHost" to same(Op.PAUSE),
         "setAutoSort" to act("setAutoSort"),
         "setShowFolders" to act("setShowFolders"),
+        "refreshStorage" to Entry(Parity.Adapted, Kind.Read, why = "an attached session shows the host's free space from its info; the host's volume size isn't sent (D-138)"),
         "showInfo" to read(),
         "collectDraft" to read(),
         "torrentNameOf" to read(),

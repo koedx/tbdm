@@ -7,9 +7,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * View preferences, this device's own: whether the Library's details sheet shows (D-129) and
+ * View preferences, this device's own: whether the Library's details sheet shows (D-129),
  * how names show (D-133: Clean or Raw from the sort menu, the templates from Settings → Name
- * display). They stay as the user left them until changed again.
+ * display) and how Completed shows each file's location (D-138). They stay as the user left them until changed again.
  */
 class ViewPrefs(context: Context) {
     private val prefs = context.getSharedPreferences("view", Context.MODE_PRIVATE)
@@ -42,6 +42,16 @@ class ViewPrefs(context: Context) {
         _templates.value = t
     }
 
+    private val _location = MutableStateFlow(LocationMode.of(prefs.getString(KEY_LOCATION, null)))
+
+    /** How Transfers → Completed shows where each file is (D-138): Short (default), Full or Off. */
+    val location: StateFlow<LocationMode> = _location.asStateFlow()
+
+    fun setLocation(mode: LocationMode) {
+        prefs.edit { putString(KEY_LOCATION, mode.name) }
+        _location.value = mode
+    }
+
     private fun readTemplates() = app.softfog.tbdm.ui.names.NameTemplates(
         prefs.getString(KEY_TORRENT, null) ?: app.softfog.tbdm.ui.names.NameTemplates.DEFAULT_TORRENT,
         prefs.getString(KEY_FILE, null) ?: app.softfog.tbdm.ui.names.NameTemplates.DEFAULT_FILE,
@@ -52,5 +62,15 @@ class ViewPrefs(context: Context) {
         const val KEY_CLEAN = "cleanNames"
         const val KEY_TORRENT = "nameTorrent"
         const val KEY_FILE = "nameFile"
+        const val KEY_LOCATION = "location"
+    }
+}
+
+/** The location line's form (D-138): from the storage's ⌂ on one line, the full folder, or none. */
+enum class LocationMode(val label: String) {
+    Short("Short"), Full("Full"), Off("Off");
+
+    companion object {
+        fun of(name: String?): LocationMode = entries.firstOrNull { it.name == name } ?: Short
     }
 }
