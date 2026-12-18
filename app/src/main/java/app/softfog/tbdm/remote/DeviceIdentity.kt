@@ -28,6 +28,8 @@ import javax.security.auth.x500.X500Principal
 object DeviceIdentity {
     private const val ALIAS = "tbdm_remote_identity"
     private const val PROVIDER = "AndroidKeyStore"
+    /** 2049-12-31T23:59:59Z. */
+    private const val END_OF_2049 = 2_524_607_999_000L
 
     private fun keyStore(): KeyStore = KeyStore.getInstance(PROVIDER).apply { load(null) }
 
@@ -45,7 +47,9 @@ object DeviceIdentity {
                     .setCertificateSubject(X500Principal("CN=TBxDM"))
                     .setCertificateSerialNumber(BigInteger.valueOf(now))
                     .setCertificateNotBefore(Date(now - 24L * 3600 * 1000))
-                    .setCertificateNotAfter(Date(now + 30L * 365 * 24 * 3600 * 1000))
+                    // Before 2050 (D-135): X.509 writes later years as GeneralizedTime, and a Keystore that writes them as a
+                    // two-digit UTCTime year makes 2056 read back as 1956, an "expired" certificate.
+                    .setCertificateNotAfter(Date(minOf(now + 30L * 365 * 24 * 3600 * 1000, END_OF_2049)))
                     .build(),
             )
             gen.generateKeyPair()
