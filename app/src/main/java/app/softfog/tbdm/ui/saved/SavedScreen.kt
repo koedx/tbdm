@@ -96,6 +96,12 @@ fun SavedScreen(vm: LibraryViewModel, destination: String, onNavigate: (Dest) ->
     var placeMenu by remember { mutableStateOf<EndpointEntity?>(null) }
     var renaming by remember { mutableStateOf<EndpointEntity?>(null) }
     var removing by remember { mutableStateOf<EndpointEntity?>(null) }
+    // The details sheet (D-143): a tap on a file row while nothing is selected.
+    var details by remember { mutableStateOf<SavedFileEntity?>(null) }
+    val shareContext = androidx.compose.ui.platform.LocalContext.current
+    // An attached session's copies are on its host (D-143): open them there.
+    val remotePeer = vm.remote?.peer?.collectAsStateWithLifecycle()
+    val remoteHost = remotePeer?.value?.display
     if (selected.isNotEmpty()) BackHandler { selected.clear() }
 
     // The filter (D-121): the Library's fzf syntax over each file's TorBox path. While it is set,
@@ -186,6 +192,13 @@ fun SavedScreen(vm: LibraryViewModel, destination: String, onNavigate: (Dest) ->
                         bytes = selected.values.sumOf { it.size },
                         onClear = { selected.clear() },
                         onForget = { ctl.forget(selected.values.toList()); selected.clear() },
+                        // Share (D-143): the selected copies that are here, on this device.
+                        onShare = if (vm.remote != null) null else ({
+                            val here = selected.values.filter { states[SavedPaths.recordKey(it)] == SavedState.Here }.mapNotNull { r ->
+                                endpoints.firstOrNull { it.id == r.endpointId }?.volumeId?.let { mounted[it]?.root }?.let { java.io.File(it, r.relPath) }
+                            }
+                            app.softfog.tbdm.storage.OpenFile.share(shareContext, here)
+                        }),
                     )
                     DownloadStrip(vm, onStart = startDownloads, onOpenQueue = { onNavigate(Dest.Transfers) }, onOpenLog = onOpenLog)
                     AppNavBar(Dest.Saved, queue.count { it.job.pending }, onNavigate)
@@ -253,7 +266,7 @@ fun SavedScreen(vm: LibraryViewModel, destination: String, onNavigate: (Dest) ->
                         val k = SavedPaths.recordKey(r)
                         RecordLine(r, states[k], e.name, k in selected,
                             folder = folderOf(r).takeIf { it != groupFolder }?.let { f -> app.softfog.tbdm.ui.tree.LocationLine.relative(kind, null, f) to "${e.name}: /$f" },
-                            onTap = { if (selected.isNotEmpty()) toggle(selected, r) else if (states[k] == SavedState.Missing) ctl.openRelink(r) },
+                            onTap = { if (selected.isNotEmpty()) toggle(selected, r) else details = r },
                             onLongPress = { toggle(selected, r) },
                             onRelink = { ctl.openRelink(r) },
                         )
@@ -267,6 +280,14 @@ fun SavedScreen(vm: LibraryViewModel, destination: String, onNavigate: (Dest) ->
     }
 
     SavedDialogs(ctl, destination, onDownloadAgain = vm::downloadAgain)
+    details?.let { r ->
+        val ep = endpoints.firstOrNull { it.id == r.endpointId }
+        SavedDetailsSheet(
+            r, ep, states[SavedPaths.recordKey(r)], ep?.volumeId?.let { mounted[it]?.root },
+            remoteHost = remoteHost,
+            onRelink = { ctl.openRelink(r) }, onForget = { ctl.forget(listOf(r)) }, onDismiss = { details = null },
+        )
+    }
     if (addDevice) NameDialog(
         title = "Add another device",
         text = "A tablet, phone or computer that holds copies TBxDM can't see. Files marked as saved there show as away, which is expected.",
@@ -415,7 +436,7 @@ private fun RecordLine(
 
 /** While records are selected: × clear, count and size, Forget (records only; Undo). */
 @Composable
-private fun SavedSelectionBar(count: Int, bytes: Long, onClear: () -> Unit, onForget: () -> Unit) {
+private fun SavedSelectionBar(count: Int, bytes: Long, onClear: () -> Unit, onForget: () -> Unit, onShare: (() -> Unit)? = null) {
     Surface(color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth()) {
         Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             IconAction(R.drawable.ic_close, "Clear selection", onClick = onClear)
@@ -425,6 +446,7 @@ private fun SavedSelectionBar(count: Int, bytes: Long, onClear: () -> Unit, onFo
                 color = MaterialTheme.colorScheme.onSecondaryContainer,
                 modifier = Modifier.weight(1f),
             )
+            if (onShare != null) TextButton(onClick = onShare) { Text("Share") }
             TextButton(onClick = onForget) { Text("Forget") }
         }
     }

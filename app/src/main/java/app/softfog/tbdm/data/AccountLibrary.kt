@@ -126,9 +126,15 @@ class AccountLibrary(
         return Placement(
             RuleIndex(rules ?: dao.rulesNow()), dao.torrentNames().associate { it.id to it.name }, torrentKeys(),
             dao.categoriesNow().associateBy { it.torrentKey } + rows.orEmpty(),
-            autoSortNow(), showFoldersNow(), showRulesNow(), ::detect, ::categoryFiles, ::hasStarted,
+            autoSortNow(), showFoldersNow(), showRulesNow(), ::detect, ::categoryFiles, ::hasStarted, ::fileNames,
         )
     }
+
+    /** Smart rename (D-143): the torrent's stored file names by TorBox path (not the decision row). */
+    suspend fun fileNames(key: String): Map<String, String> = dao.fileNamesOf(key).filter { it.path.isNotEmpty() }.associate { it.path to it.name }
+    suspend fun fileNameRows(key: String): List<FileNameEntity> = dao.fileNamesOf(key)
+    suspend fun putFileNames(rows: List<FileNameEntity>) = dao.putFileNames(rows)
+    suspend fun allFileNames(): List<FileNameEntity> = dao.allFileNames()
 
     /** Whether any file of the torrent has started (D-140): on disk, finished, saved or in the journal. */
     suspend fun hasStarted(torrentId: Long): Boolean = dao.hasStarted(torrentId, torrentKeys()[torrentId] ?: "id:$torrentId")
@@ -151,6 +157,32 @@ class AccountLibrary(
 
     suspend fun autoSortNow(): Boolean = dao.metaNow(LibraryDao.META_AUTO_SORT) != "0"
     suspend fun setAutoSort(on: Boolean) = dao.putMeta(MetaEntity(LibraryDao.META_AUTO_SORT, if (on) "1" else "0"))
+
+    /** Smart rename (D-143): ask, always or never; ask unless set. */
+    val smartRename: Flow<String> = dao.meta(LibraryDao.META_SMART_RENAME).map { it ?: SmartRename.ASK }
+    suspend fun smartRenameNow(): String = dao.metaNow(LibraryDao.META_SMART_RENAME) ?: SmartRename.ASK
+    suspend fun setSmartRename(mode: String) = dao.putMeta(MetaEntity(LibraryDao.META_SMART_RENAME, mode))
+
+    /**
+     * Smart rename's suggestions for a torrent's files not started yet (D-143), or empty when it
+     * has none or the torrent's decision is stored (asked once).
+     */
+    suspend fun renameSuggestions(torrentId: Long, defaultDestination: String): List<SmartRename.Suggestion> {
+        val key = torrentKeys()[torrentId] ?: "id:$torrentId"
+        if (dao.fileNamesOf(key).any { it.path.isEmpty() }) return emptyList()
+        val p = placement(defaultDestination)
+        val started = dao.queueNow().filter { it.torrentId == torrentId && (it.bytesOnDisk > 0 || it.state == JobState.Completed.name) }.mapTo(HashSet()) { it.path }
+        val name = dao.torrentNames().firstOrNull { it.id == torrentId }?.name.orEmpty()
+        return SmartRename.suggest(categoryFiles(torrentId).map { it.path }, p.category(torrentId), p.show(torrentId), name).filter { it.path !in started }
+    }
+
+    /** Stores [picked] new names and the torrent's decision ("smart", or "kept" when none). */
+    suspend fun storeRenames(torrentId: Long, picked: List<SmartRename.Suggestion>) {
+        val key = torrentKeys()[torrentId] ?: "id:$torrentId"
+        val now = nowUtc()
+        val rows = picked.filter { it.new != null }.map { FileNameEntity(key, it.path, it.new!!, SmartRename.SOURCE, now) }
+        dao.putFileNames(rows + FileNameEntity(key, "", "", if (rows.isEmpty()) SmartRename.KEPT else SmartRename.SOURCE, now))
+    }
 
     // ---- show folders (D-137) ----
 
@@ -192,6 +224,8 @@ class AccountLibrary(
     suspend fun freezeCategory(torrentId: Long, defaultDestination: String) {
         seedCategories(defaultDestination)
         val key = torrentKeys()[torrentId] ?: "id:$torrentId"
+        // Smart rename set to Always (D-143): the torrent's undecided names are decided now, before its first file.
+        if (smartRenameNow() == SmartRename.ALWAYS) renameSuggestions(torrentId, defaultDestination).takeIf { it.isNotEmpty() }?.let { s -> storeRenames(torrentId, s.filter { it.ok }) }
         val row = dao.categoriesNow().firstOrNull { it.torrentKey == key }
         // Tidy paths (D-142) are decided with the category: on when nothing of the torrent has started.
         val tidy = row?.tidy ?: !hasStarted(torrentId)

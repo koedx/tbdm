@@ -304,6 +304,70 @@ class LibraryViewModel(
     val categories: StateFlow<List<app.softfog.tbdm.data.TorrentCategoryEntity>> =
         repo.categories.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    /** Smart rename (D-143): ask, always or never. */
+    val smartRename: StateFlow<String> = repo.smartRename.stateIn(viewModelScope, SharingStarted.Eagerly, app.softfog.tbdm.data.SmartRename.ASK)
+
+    fun setSmartRename(mode: String) {
+        viewModelScope.launch {
+            repo.setSmartRename(mode)
+            _messages.send(when (mode) {
+                app.softfog.tbdm.data.SmartRename.ALWAYS -> "Smart rename: always. Episodes without show, season or episode in their names get them when they're queued."
+                app.softfog.tbdm.data.SmartRename.NEVER -> "Smart rename off: files keep TorBox's names."
+                else -> "Smart rename: TBxDM asks when you queue files it could name better."
+            })
+        }
+    }
+
+    /** Smart rename's review (D-143): one torrent's suggestions, after its files were queued. */
+    data class RenameAsk(val torrentId: Long, val torrentName: String, val suggestions: List<app.softfog.tbdm.data.SmartRename.Suggestion>)
+    private val _renameAsk = MutableStateFlow<RenameAsk?>(null)
+    val renameAsk: StateFlow<RenameAsk?> = _renameAsk.asStateFlow()
+    private val renameLater = ArrayDeque<Long>()
+
+    /**
+     * After queueing (D-143): torrents with suggestions are reviewed one at a time (Ask), or
+     * renamed at once and said so (Always). Never: nothing. Only on this device; a host renames
+     * what attached devices add when it is set to Always.
+     */
+    private suspend fun offerRenames(torrentIds: Collection<Long>) {
+        val mode = repo.smartRenameNow()
+        if (mode == app.softfog.tbdm.data.SmartRename.NEVER) return
+        for (id in torrentIds.distinct()) {
+            val s = runCatching { repo.renameSuggestions(id, destination.value) }.getOrElse { e -> AppLog.e("Rename", e) { "Couldn't work out new names" }; emptyList() }
+            if (s.none { it.new != null }) continue
+            if (mode == app.softfog.tbdm.data.SmartRename.ALWAYS) {
+                val ok = s.filter { it.ok }
+                repo.storeRenames(id, ok)
+                _messages.send("Smart rename: ${ok.size} file(s) of ${repo.torrentName(id).orEmpty()} get clearer names")
+            } else if (_renameAsk.value == null) _renameAsk.value = RenameAsk(id, repo.torrentName(id).orEmpty(), s)
+            else renameLater.addLast(id)
+        }
+    }
+
+    /** Rename the ticked files ([paths]); the torrent isn't asked again. */
+    fun applyRenames(paths: Set<String>) {
+        val ask = _renameAsk.value ?: return
+        viewModelScope.launch {
+            val picked = ask.suggestions.filter { it.path in paths && it.new != null }
+            repo.storeRenames(ask.torrentId, picked)
+            AppLog.i("Rename") { "${picked.size} file(s) of ${ask.torrentName} renamed" }
+            _messages.send(if (picked.isEmpty()) "Names kept" else "${picked.size} file(s) will be saved with their new names")
+            nextRename()
+        }
+    }
+
+    /** Keep TorBox's names for this torrent; it isn't asked again. */
+    fun keepNames() = applyRenames(emptySet())
+
+    /** Not now: asked again next time its files are queued. */
+    fun dismissRename() { viewModelScope.launch { nextRename() } }
+
+    private suspend fun nextRename() {
+        _renameAsk.value = null
+        val next = renameLater.removeFirstOrNull() ?: return
+        offerRenames(listOf(next))
+    }
+
     fun setAutoSort(on: Boolean) {
         if (act(app.softfog.tbdm.remote.Act.SetAutoSort(on))) return
         viewModelScope.launch {
@@ -912,6 +976,7 @@ class LibraryViewModel(
             AppLog.i("Select") { "Add to queue: ${add.size} of ${files.size} selected" }
             repo.enqueue(add.map { QueueItemEntity(it.torrentId, it.fileId, 0, it.path, it.size) })
             if (!run.value.running) reconcileJobs(File(destination.value))
+            offerRenames(add.map { it.torrentId })
             val already = files.size - add.size
             _selected.value = emptySet()
             if (add.isEmpty()) { _messages.send("All ${files.size} selected file(s) are already queued"); return@launch }
@@ -1120,6 +1185,7 @@ class LibraryViewModel(
         viewModelScope.launch {
             repo.enqueue(files.map { QueueItemEntity(it.torrentId, it.fileId, 0, it.path, it.size) })
             if (!run.value.running) reconcileJobs(File(destination.value))
+            offerRenames(files.map { it.torrentId })
             val keys = files.mapTo(HashSet()) { it.torrentId to it.fileId }
             AppLog.i("Queue") { "Added ${keys.size} file(s) from $label" }
             // No Undo (D-130): the row shows its queue number at once, and ⊖ takes it out again.
@@ -1902,6 +1968,7 @@ class LibraryViewModel(
             if (backup.version >= 4) {
                 repo.putCategories(backup.categories.map { app.softfog.tbdm.data.TorrentCategoryEntity(it.torrentKey, it.category, it.source, it.setAt, it.show, it.showFlat, it.showSource, it.showRule, it.tidy) })
                 if (backup.showRules.isNotEmpty() && repo.showRulesNow().isEmpty()) repo.setShowRules(backup.showRules)
+                if (backup.names.isNotEmpty()) repo.putFileNames(backup.names)
             } else {
                 repo.keepUnsorted(backup.jobs.map { keys[it.torrentId] ?: "id:${it.torrentId}" } + backup.saved.map { it.torrentKey })
             }
@@ -1953,6 +2020,7 @@ class LibraryViewModel(
                 watched = w.map { QueueBackup.Watched(it.torrentKey, it.path, it.markedAt) },
                 categories = cats.map { QueueBackup.Category(it.torrentKey, it.category, it.source, it.setAt, it.show, it.showFlat, it.showSource, it.showRule, it.tidy) },
                 showRules = showRules,
+                names = account.allFileNames(),
                 defaultFolder = d,
             )
             withContext(Dispatchers.IO) {

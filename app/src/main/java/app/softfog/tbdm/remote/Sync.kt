@@ -4,6 +4,7 @@ import androidx.room.withTransaction
 import app.softfog.tbdm.data.DestinationRuleEntity
 import app.softfog.tbdm.data.EndpointEntity
 import app.softfog.tbdm.data.FileEntity
+import app.softfog.tbdm.data.FileNameEntity
 import app.softfog.tbdm.data.JournalEntity
 import app.softfog.tbdm.data.LibraryDao
 import app.softfog.tbdm.data.LibraryDb
@@ -93,6 +94,8 @@ object Sync {
             { putCategories(it) }, { dropCategories(it) }, { clearCategories() }),
         Spec("rule", Group.LIBRARY, "destination_rule", DestinationRuleEntity.serializer(), { "${it.torrentId}/${it.relPath}" }, { it.rules() },
             { putRules(it) }, { dropRules(it) }, { clearRules() }),
+        Spec("name", Group.LIBRARY, "file_name", FileNameEntity.serializer(), { "${it.torrentKey}/${it.path}" }, { it.fileNames() },
+            { putFileNames(it) }, { dropFileNames(it) }, { clearFileNames() }),
         Spec("journal", Group.HISTORY, "download_journal", JournalEntity.serializer(), { it.id.toString() }, { it.journal() },
             { putJournal(it) }, { dropJournal(it) }, { clearJournal() }),
         Spec("session", Group.HISTORY, "download_session", SessionEntity.serializer(), { it.id.toString() }, { it.sessions() },

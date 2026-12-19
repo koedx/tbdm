@@ -21,6 +21,7 @@ Kept equal to `SettingsRegistry` (`ui/settings/SettingsRegistry.kt`) by `Setting
 | `batterySaver` | Downloads | Session | Battery saver | prefs `power/saver` | yes |
 | `autoSort` | Tidy paths | Session | Sort into Shows, Movies, Audiobooks | library meta `auto_sort` | yes |
 | `showFolders` | Tidy paths | Session | One folder per show | library meta `show_folders`, `show_rules` | yes |
+| `smartRename` | Tidy paths | Session | Smart rename | library meta `smart_rename` | no |
 | `downloadLocation` | Storage | Session | Download location | DataStore `destination` | yes |
 | `storageAccess` | Storage | Session | Storage access | Android permission | no |
 | `storageVolumes` | Storage | Session | Storage volumes | (screen) | no |
