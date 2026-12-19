@@ -745,6 +745,10 @@ class LibraryViewModel(
     val history: StateFlow<List<JournalEntity>> =
         repo.journal.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    /** Every download session (D-141), for History's usage chart and its multi-session lines. */
+    val sessions: StateFlow<List<app.softfog.tbdm.data.SessionEntity>> =
+        repo.sessions.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     /**
      * Clear completed (D-059): removes finished jobs from Transfers at once, with Undo. Their files
      * stay on disk and their journal entries (History) stay. [jobs] null means every completed job.

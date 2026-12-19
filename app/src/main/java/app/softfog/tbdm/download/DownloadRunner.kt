@@ -6,8 +6,11 @@ import app.softfog.tbdm.data.JobState
 import app.softfog.tbdm.data.JournalEntity
 import app.softfog.tbdm.data.LibraryRepository
 import app.softfog.tbdm.data.QueueItemEntity
+import app.softfog.tbdm.data.SessionEntity
+import app.softfog.tbdm.data.SessionOutcome
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -333,10 +336,13 @@ class DownloadRunner(
         val started = mono()
         lastSession = null
         val dl = async { runOne(repo, target, item, restart = synchronized(this@DownloadRunner) { restart.remove(key) }) }
+        var ticks = 0
         val watch = launch {
             while (true) {
                 delay(1_000)
                 val s = lastSession ?: continue
+                // The History session row (D-141): written once bytes arrive, checkpointed each minute.
+                if (++ticks % CHECKPOINT_TICKS == 0 || (s.rowId == 0L && s.done > s.startBytes)) withContext(NonCancellable) { record(repo, item, s, SessionOutcome.RUNNING) }
                 if (!progressed && madeProgress(s.done - s.startBytes, mono() - started)) {
                     progressed = true
                     net?.reportReachable()
@@ -351,15 +357,43 @@ class DownloadRunner(
                 }
             }
         }
+        var outcome = SessionOutcome.FAILED
         try {
             val r = dl.await()
+            outcome = outcomeOf(r)
             val s = lastSession
             if (!progressed && s != null && madeProgress(s.done - s.startBytes, mono() - started)) { progressed = true; book.recover(progress = true) }
             Attempt(r, progressed)
         } catch (e: CancellationException) {
+            outcome = if (switching) SessionOutcome.SWITCHED else SessionOutcome.PAUSED
             if (switching && isActive) Attempt(null, progressed) else throw e
         } finally {
-            watch.cancel()
+            withContext(NonCancellable) {
+                watch.cancelAndJoin()   // a checkpoint in flight finishes first, so the row is written once
+                lastSession?.let { s -> record(repo, item, s, outcome) }
+            }
+        }
+    }
+
+    private fun outcomeOf(r: FileResult): String = when (r) {
+        is FileResult.Done, is FileResult.AlreadyComplete -> SessionOutcome.FINISHED
+        is FileResult.Transient -> if (r.network) SessionOutcome.OFFLINE else SessionOutcome.RETRY
+        else -> SessionOutcome.FAILED
+    }
+
+    /**
+     * Writes [s] as a History session row (D-141): inserted once it has fetched bytes, updated
+     * after. A session that fetched nothing leaves no row. Never fails the download.
+     */
+    private suspend fun record(repo: LibraryRepository, item: QueueItemEntity, s: Session, outcome: String) {
+        if (s.rowId == 0L && s.done <= s.startBytes) return
+        val row = s.row(item, outcome)
+        try {
+            if (s.rowId == 0L) s.rowId = repo.addSession(row) else repo.updateSession(row.copy(id = s.rowId))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            AppLog.e("Run", e) { "Couldn't write the download session" }
         }
     }
 
@@ -452,6 +486,8 @@ class DownloadRunner(
         const val UI_INTERVAL_NS = 250_000_000L
         const val LIMITED_PROBE_MS = 120_000L
         const val SETTLE_MS = 2_000L
+        /** Seconds between checkpoints of a running session's row (D-141). */
+        const val CHECKPOINT_TICKS = 60
     }
 
     /** The current file's download session, for its journal entry. */
@@ -459,6 +495,17 @@ class DownloadRunner(
 
     private class Session(val startedAt: Instant, val startNs: Long, val startBytes: Long, val meter: SpeedMeter) {
         @Volatile var done: Long = startBytes
+        /** The History row's id once written (D-141). */
+        @Volatile var rowId: Long = 0
+
+        fun row(item: QueueItemEntity, outcome: String) = SessionEntity(
+            torrentId = item.torrentId, fileId = item.fileId, path = item.path, size = item.size,
+            startedAt = startedAt.truncatedTo(ChronoUnit.SECONDS).toString(),
+            endedAt = Instant.now().truncatedTo(ChronoUnit.SECONDS).toString(),
+            startBytes = startBytes, endBytes = done,
+            seconds = ((System.nanoTime() - startNs) / 1_000_000_000L).coerceAtLeast(1),
+            peakBytesPerSecond = meter.peak, outcome = outcome,
+        )
 
         fun entry(item: QueueItemEntity, destination: String): JournalEntity {
             val seconds = ((System.nanoTime() - startNs) / 1_000_000_000L).coerceAtLeast(1)

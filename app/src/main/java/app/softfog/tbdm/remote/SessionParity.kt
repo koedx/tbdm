@@ -207,7 +207,7 @@ object SessionParity {
 
     /** Room tables: Same means synced to the mirror by a stream (`Sync.streams`). */
     val tables: Map<String, Entry> = mapOf(
-        "torrent" to read(), "file" to read(), "queue_item" to read(), "download_journal" to read(),
+        "torrent" to read(), "file" to read(), "queue_item" to read(), "download_journal" to read(), "download_session" to read(),
         "destination_rule" to read(), "endpoint" to read(), "saved_file" to read(), "watched" to read(),
         "torrent_category" to read(), "torrent_record" to Entry(Parity.Adapted, Kind.Read, why = "a .torrent file's bytes stay on the host, which restores from its own record"),
         "meta" to Entry(Parity.Adapted, Kind.Read, why = "only the refresh time, auto-sorting and show folders (setting and smart folders) come from the host; the rest are the viewer's own view preferences"),

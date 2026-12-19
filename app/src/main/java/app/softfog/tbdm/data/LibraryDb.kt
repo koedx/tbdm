@@ -142,6 +142,51 @@ data class JournalEntity(
 )
 
 /**
+ * One network session of one file (D-141): from the moment bytes start to arrive until the
+ * download stops (finished, paused, offline, failed or switched to another file). A file paused
+ * and resumed has one row per session; its journal entry, written when it finishes, is the root
+ * the History log hangs them under. The runner writes the row once bytes arrive and checkpoints
+ * it about once a minute, so a crash loses a minute at most ([outcome] stays "running" then).
+ * The usage chart spreads each session's bytes evenly over its time. Times are UTC ISO-8601 with
+ * Z. Added in schema 11.
+ */
+@Entity(tableName = "download_session", indices = [Index("torrentId", "fileId")])
+@kotlinx.serialization.Serializable
+data class SessionEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val torrentId: Long,
+    val fileId: Long,
+    val path: String,
+    val size: Long,
+    val startedAt: String,
+    val endedAt: String,
+    /** Bytes on disk when the session started and at its last checkpoint or end. */
+    val startBytes: Long,
+    val endBytes: Long,
+    /** Seconds spent downloading. */
+    val seconds: Long,
+    val peakBytesPerSecond: Long,
+    /** running, finished, paused, offline, retry, failed or switched ([SessionOutcome]). */
+    val outcome: String,
+    /** The profile it downloaded with; see [TorrentEntity.account]. */
+    val account: String? = null,
+) {
+    val fetched: Long get() = (endBytes - startBytes).coerceAtLeast(0)
+}
+
+/** How a download session ended (D-141). */
+object SessionOutcome {
+    const val RUNNING = "running"
+    const val FINISHED = "finished"
+    /** Paused by the user, an update or the app stopping: never merged with the next session. */
+    const val PAUSED = "paused"
+    const val OFFLINE = "offline"
+    const val RETRY = "retry"
+    const val FAILED = "failed"
+    const val SWITCHED = "switched"
+}
+
+/**
  * Where a torrent, folder or file downloads to (D-034). [relPath] is the TorBox path of the
  * folder or file, or "" for the whole torrent. Used from 0.4.1. Added in schema 3.
  */
@@ -334,6 +379,17 @@ interface LibraryDao {
 
     @Insert
     suspend fun addJournal(entry: JournalEntity)
+
+    // ---- download sessions (D-141) ----
+
+    @Insert
+    suspend fun addSession(row: SessionEntity): Long
+
+    @androidx.room.Update
+    suspend fun updateSession(row: SessionEntity)
+
+    @Query("SELECT * FROM download_session ORDER BY startedAt DESC, id DESC")
+    fun sessions(): Flow<List<SessionEntity>>
 
     /** The newest entry of each file. */
     @Query("SELECT * FROM download_journal WHERE id IN (SELECT MAX(id) FROM download_journal GROUP BY torrentId, fileId)")
@@ -594,11 +650,11 @@ interface LibraryDao {
 
 @Database(
     entities = [TorrentEntity::class, FileEntity::class, MetaEntity::class, QueueItemEntity::class, DestinationRuleEntity::class, JournalEntity::class,
-        EndpointEntity::class, SavedFileEntity::class, WatchedEntity::class, TorrentCategoryEntity::class, TorrentRecordEntity::class],
-    version = 10,
+        EndpointEntity::class, SavedFileEntity::class, WatchedEntity::class, TorrentCategoryEntity::class, TorrentRecordEntity::class, SessionEntity::class],
+    version = 11,
     exportSchema = true,
     // Schema JSON lives in app/schemas/ (committed; CI warns when one isn't); each new version adds an automatic migration here.
-    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5), AutoMigration(from = 5, to = 6), AutoMigration(from = 6, to = 7), AutoMigration(from = 7, to = 8), AutoMigration(from = 8, to = 9), AutoMigration(from = 9, to = 10)],
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5), AutoMigration(from = 5, to = 6), AutoMigration(from = 6, to = 7), AutoMigration(from = 7, to = 8), AutoMigration(from = 8, to = 9), AutoMigration(from = 9, to = 10), AutoMigration(from = 10, to = 11)],
 )
 abstract class LibraryDb : RoomDatabase() {
     abstract fun dao(): LibraryDao
@@ -642,6 +698,7 @@ interface MirrorDao {
     @Query("SELECT * FROM torrent_category") fun categories(): Flow<List<TorrentCategoryEntity>>
     @Query("SELECT * FROM destination_rule") fun rules(): Flow<List<DestinationRuleEntity>>
     @Query("SELECT * FROM download_journal") fun journal(): Flow<List<JournalEntity>>
+    @Query("SELECT * FROM download_session") fun sessions(): Flow<List<SessionEntity>>
     @Query("SELECT * FROM endpoint") fun endpoints(): Flow<List<EndpointEntity>>
     @Query("SELECT * FROM saved_file") fun saved(): Flow<List<SavedFileEntity>>
     @Query("SELECT * FROM watched") fun watched(): Flow<List<WatchedEntity>>
@@ -654,6 +711,7 @@ interface MirrorDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putCategories(rows: List<TorrentCategoryEntity>)
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putRules(rows: List<DestinationRuleEntity>)
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putJournal(rows: List<JournalEntity>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putSessions(rows: List<SessionEntity>)
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putEndpoints(rows: List<EndpointEntity>)
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putSaved(rows: List<SavedFileEntity>)
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putWatched(rows: List<WatchedEntity>)
@@ -666,6 +724,7 @@ interface MirrorDao {
     @androidx.room.Delete suspend fun dropCategories(rows: List<TorrentCategoryEntity>)
     @androidx.room.Delete suspend fun dropRules(rows: List<DestinationRuleEntity>)
     @androidx.room.Delete suspend fun dropJournal(rows: List<JournalEntity>)
+    @androidx.room.Delete suspend fun dropSessions(rows: List<SessionEntity>)
     @androidx.room.Delete suspend fun dropEndpoints(rows: List<EndpointEntity>)
     @androidx.room.Delete suspend fun dropSaved(rows: List<SavedFileEntity>)
     @androidx.room.Delete suspend fun dropWatched(rows: List<WatchedEntity>)
@@ -678,6 +737,7 @@ interface MirrorDao {
     @Query("DELETE FROM torrent_category") suspend fun clearCategories()
     @Query("DELETE FROM destination_rule") suspend fun clearRules()
     @Query("DELETE FROM download_journal") suspend fun clearJournal()
+    @Query("DELETE FROM download_session") suspend fun clearSessions()
     @Query("DELETE FROM endpoint") suspend fun clearEndpoints()
     @Query("DELETE FROM saved_file") suspend fun clearSaved()
     @Query("DELETE FROM watched") suspend fun clearWatched()
