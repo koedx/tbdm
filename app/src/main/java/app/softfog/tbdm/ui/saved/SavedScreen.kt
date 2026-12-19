@@ -235,9 +235,14 @@ fun SavedScreen(vm: LibraryViewModel, destination: String, onNavigate: (Dest) ->
                 // While filtering, a place without a match is left out.
                 if (ranks != null && recs.isEmpty()) return@forEach
                 val missing = recs.count { states[SavedPaths.recordKey(it)] == SavedState.Missing }
-                item(key = "p:${e.id}") {
-                    PlaceHeader(e, placeKind(e, mounted.keys), recs.size, recs.sumOf { it.size }, missing, onClick = { placeMenu = e })
+                // A place folds away with everything under it (D-144); open at first, and kept like the torrents' folds.
+                val pKey = "p:${e.id}"
+                val placeOpen = open[pKey] ?: true
+                item(key = pKey) {
+                    PlaceHeader(e, placeKind(e, mounted.keys), recs.size, recs.sumOf { it.size }, missing, placeOpen,
+                        onClick = { open[pKey] = !placeOpen }, onMenu = { placeMenu = e })
                 }
+                if (!placeOpen) { item(key = "d:${e.id}") { HorizontalDivider() }; return@forEach }
                 // Torrents of this place, by name, each collapsible (closed at first).
                 val grouped = recs.groupBy { it.torrentKey }.values
                     .map { list -> list.first().path.substringBefore('/') to list }
@@ -343,12 +348,21 @@ private fun toggleAll(selected: MutableMap<String, SavedFileEntity>, files: List
 }
 
 @Composable
-private fun PlaceHeader(e: EndpointEntity, kind: String, files: Int, bytes: Long, missing: Int, onClick: () -> Unit) {
+private fun PlaceHeader(
+    e: EndpointEntity, kind: String, files: Int, bytes: Long, missing: Int, open: Boolean, onClick: () -> Unit, onMenu: () -> Unit,
+) {
     Row(
         Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer)
-            .clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
+            .clickable(onClick = onClick, onClickLabel = if (open) "Collapse" else "Expand")
+            .padding(start = 12.dp, end = 4.dp, top = 2.dp, bottom = 2.dp).heightIn(min = 56.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        // The same chevron as the torrent rows (D-144): a tap anywhere on the header folds it.
+        Icon(
+            painterResource(if (open) R.drawable.ic_expand_more else R.drawable.ic_chevron_right),
+            contentDescription = if (open) "Collapse" else "Expand", tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(end = 8.dp),
+        )
         // The place's storage glyph (D-123): solid while attached, hollow when not (D-131).
         app.softfog.tbdm.ui.common.StorageGlyph(app.softfog.tbdm.data.StorageKind.of(e).bit, away = kind != PLACE_ATTACHED, size = 24.dp)
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
@@ -359,6 +373,8 @@ private fun PlaceHeader(e: EndpointEntity, kind: String, files: Int, bytes: Long
                 color = if (missing > 0) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+        // Rename / Remove… moved here from the header's tap (D-144).
+        app.softfog.tbdm.ui.common.IconAction(R.drawable.ic_more_vert, "Place options", onClick = onMenu)
     }
 }
 
