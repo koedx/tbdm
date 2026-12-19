@@ -91,6 +91,8 @@ object Breadcrumb {
         showEmpty: String = "",
         /** A single episode in its season folder: TorBox's torrent folder is left out (D-137). */
         flat: Boolean = false,
+        /** The file's tidied path below the show or sorting folder (D-142), which replaces TorBox's names. */
+        tidied: String? = null,
     ): Crumbs {
         val at = SavedPaths.locate(base, primaryRoot)
         val storage = when (at?.volumeId) { null -> StorageKind.Device; SavedPaths.PRIMARY -> StorageKind.Internal; else -> StorageKind.Card }
@@ -108,12 +110,12 @@ object Breadcrumb {
             }
         }
         // A flat single episode (D-137) has no torrent folder on disk: TorBox's names start below it.
-        val torbox = itemPath.split('/').filter { it.isNotEmpty() }.let { if (flat && it.size > 1) it.drop(1) else it }
+        val torbox = tidied?.split('/')?.filter { it.isNotEmpty() } ?: itemPath.split('/').filter { it.isNotEmpty() }.let { if (flat && it.size > 1) it.drop(1) else it }
         val groups = listOfNotNull(
             Group(Kind.Destination, head, destinationCaption, home = home),
             if (sortFolder != null || sortable) Group(Kind.Sorting, listOfNotNull(sortFolder), sortCaption, locked = sortLocked && sortFolder != null) else null,
             show?.let { Group(Kind.Show, it, showCaption, locked = showLocked && it.isNotEmpty(), empty = showEmpty) },
-            Group(Kind.TorBox, torbox, "from TorBox"),
+            Group(Kind.TorBox, torbox, if (tidied != null && tidied != itemPath.substringAfter('/')) "from TorBox, tidied" else "from TorBox"),
         ).filterNot { it.kind == Kind.TorBox && it.pieces.isEmpty() }
         val full = listOfNotNull(base.trimEnd('/'), sortFolder, show?.joinToString("/")?.takeIf { it.isNotEmpty() }, torbox.joinToString("/").takeIf { it.isNotEmpty() }).joinToString("/")
         return Crumbs(groups, full, storage)

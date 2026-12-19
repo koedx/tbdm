@@ -339,11 +339,19 @@ class LibraryViewModel(
     }
 
     /** A torrent's stored row, its category and show folder now (stored, else detected), for the info pane. */
-    data class ShowInfo(val stored: app.softfog.tbdm.data.TorrentCategoryEntity?, val category: Category, val place: app.softfog.tbdm.data.ShowPlace?, val started: Boolean = true)
+    data class ShowInfo(
+        val stored: app.softfog.tbdm.data.TorrentCategoryEntity?, val category: Category, val place: app.softfog.tbdm.data.ShowPlace?, val started: Boolean = true,
+        /** Tidy paths (D-142): each file's tree path to its path below the destination; null when not tidied. */
+        val tidy: Map<String, String>? = null,
+    )
 
     suspend fun showInfo(torrentId: Long): ShowInfo = withContext(Dispatchers.IO) {
         val p = repo.placement(destination.value)
-        ShowInfo(repo.categoriesNow().firstOrNull { it.torrentKey == p.key(torrentId) }, p.category(torrentId), p.show(torrentId), repo.hasStarted(torrentId))
+        val name = repo.torrentName(torrentId).orEmpty()
+        ShowInfo(
+            repo.categoriesNow().firstOrNull { it.torrentKey == p.key(torrentId) }, p.category(torrentId), p.show(torrentId), repo.hasStarted(torrentId),
+            p.tidy(torrentId)?.mapKeys { app.softfog.tbdm.data.TreePaths.of(name, it.key) },
+        )
     }
 
     /**
@@ -414,7 +422,11 @@ class LibraryViewModel(
     // ---- Organize Shows (D-139) ----
 
     /** A downloaded torrent that isn't in a show folder, with the folder it would go to now. */
-    data class OrganizeTorrent(val torrentId: Long, val name: String, val place: app.softfog.tbdm.data.ShowPlace?, val files: Int, val bytes: Long)
+    data class OrganizeTorrent(
+        val torrentId: Long, val name: String, val place: app.softfog.tbdm.data.ShowPlace?, val files: Int, val bytes: Long,
+        /** Already in its show folder; only its paths get tidied (D-142). */
+        val tidyOnly: Boolean = false,
+    )
 
     /** Organize Shows' review: [groups] by show folder, then [unknown] (no show found in the name). */
     data class OrganizePlan(val groups: List<Pair<String, List<OrganizeTorrent>>>, val unknown: List<OrganizeTorrent>)
@@ -437,7 +449,16 @@ class LibraryViewModel(
         val found = ArrayList<OrganizeTorrent>()
         for ((id, jobs) in onDisk) {
             val row = rows[keys[id] ?: "id:$id"]
-            if (row?.category == Category.Shows.name && !row.show.isNullOrEmpty()) continue
+            if (row?.category == Category.Shows.name && !row.show.isNullOrEmpty()) {
+                // In a show folder already: listed when tidying its paths (D-142) would move a file.
+                val place = row.showPlace ?: continue
+                if (row.tidy == true) continue
+                val plan = app.softfog.tbdm.data.TidyPaths.plan(repo.categoryFiles(id).map { it.path }, Category.Shows, place, names[id].orEmpty())
+                val now = app.softfog.tbdm.data.Resolved("", null, Category.Shows, show = place)
+                if (jobs.any { plan[it.path] != null && plan[it.path] != now.below(it.path) })
+                    found += OrganizeTorrent(id, names[id].orEmpty(), place, jobs.size, jobs.sumOf { if (it.job == JobState.Completed) it.size else it.bytesOnDisk }, tidyOnly = true)
+                continue
+            }
             if (row != null && row.show == null && row.category == Category.Shows.name) continue
             val files = repo.categoryFiles(id)
             val isShow = row?.category == Category.Shows.name || Categorizer.classify(files) == Category.Shows
@@ -454,9 +475,9 @@ class LibraryViewModel(
 
     /** Organize Shows (D-139): moves the chosen torrents into their show folders, then removes the folders left empty. */
     fun organize(torrents: List<OrganizeTorrent>) {
-        val choices = torrents.mapNotNull { t -> t.place?.let { t.torrentId to app.softfog.tbdm.data.ShowChoice.of(it) } }.toMap()
+        val choices = torrents.mapNotNull { t -> t.place?.let { t.torrentId to app.softfog.tbdm.data.ShowChoice.of(it).copy(tidy = true) } }.toMap()
         if (choices.isEmpty()) return
-        viewModelScope.launch { applyDestination(showAsk(choices, null, "${choices.size} torrent(s) organized into show folders", tidy = true), move = true) }
+        viewModelScope.launch { applyDestination(showAsk(choices, null, "${choices.size} torrent(s) tidied", tidy = true), move = true) }
     }
 
     /** After Organize Shows' moves: each moved file's old folders, up to its old destination, go when empty (D-139). */
@@ -1879,7 +1900,7 @@ class LibraryViewModel(
             // Sorting folders (D-066). A backup from before auto-sorting keeps its torrents' files unsorted.
             val keys = repo.torrentKeys()
             if (backup.version >= 4) {
-                repo.putCategories(backup.categories.map { app.softfog.tbdm.data.TorrentCategoryEntity(it.torrentKey, it.category, it.source, it.setAt, it.show, it.showFlat, it.showSource, it.showRule) })
+                repo.putCategories(backup.categories.map { app.softfog.tbdm.data.TorrentCategoryEntity(it.torrentKey, it.category, it.source, it.setAt, it.show, it.showFlat, it.showSource, it.showRule, it.tidy) })
                 if (backup.showRules.isNotEmpty() && repo.showRulesNow().isEmpty()) repo.setShowRules(backup.showRules)
             } else {
                 repo.keepUnsorted(backup.jobs.map { keys[it.torrentId] ?: "id:${it.torrentId}" } + backup.saved.map { it.torrentKey })
@@ -1930,7 +1951,7 @@ class LibraryViewModel(
                 endpoints = eps.map { QueueBackup.Endpoint(it.id, it.name, it.volumeId, it.createdAt) },
                 saved = sv.map { QueueBackup.Saved(it.endpointId, it.relPath, it.torrentKey, it.path, it.torrentId, it.fileId, it.size, it.finishedAt, it.source) },
                 watched = w.map { QueueBackup.Watched(it.torrentKey, it.path, it.markedAt) },
-                categories = cats.map { QueueBackup.Category(it.torrentKey, it.category, it.source, it.setAt, it.show, it.showFlat, it.showSource, it.showRule) },
+                categories = cats.map { QueueBackup.Category(it.torrentKey, it.category, it.source, it.setAt, it.show, it.showFlat, it.showSource, it.showRule, it.tidy) },
                 showRules = showRules,
                 defaultFolder = d,
             )

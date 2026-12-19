@@ -147,7 +147,7 @@ fun SettingsScreen(
                             "showFolders" -> SwitchRow(
                                 def,
                                 "Episodes go into Shows › <show> › Season NN, season packs into Shows › <show>" +
-                                    if (showRules.isEmpty()) ". Collect into show… on a torrent makes smart folders" else " · ${showRules.size} smart folder(s)",
+                                    if (showRules.isEmpty()) ". Collect into show… on a torrent makes show rules" else " · ${showRules.size} show rule(s)",
                                 showFolders,
                             ) { vm.setShowFolders(it) }
                             "batterySaver" -> SwitchRow(

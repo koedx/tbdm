@@ -8,6 +8,10 @@ starts with its highlights; changes land in Unreleased with the commit that make
 ## [Unreleased]
 
 ### Highlights
+- Tidy paths: new downloads keep only folders that mean something. A single episode no longer sits in an extra folder named like its file, a one-file movie goes straight into Movies, a season pack whose folder only repeats what its episode names say goes into Season NN, and subtitles in a Subs folder sit next to their video. Files already downloaded stay where they are
+- Library ⋮ → Tidy existing files… (was Organize Shows…) also lists shows already in their show folder whose paths would get tidier, and moves them after you review
+- Settings has a Tidy paths section with Sort into Shows, Movies, Audiobooks and One folder per show; "smart folders" are now called show rules
+- With clean names on, a file row's third line says the name it has on disk ("saved: …" or "saves as: …")
 - History counts data when it was downloaded: a file fetched over several sessions shows on each day it downloaded, not all at once when it finished
 - A file downloaded in several sessions is one line in History with its total time, "in N sessions", and the average over all of them; tap it to see each session and how it ended (paused, connection lost, …). Reconnects a few seconds apart are one line, and tiny tries fold into "+ N short tries"
 - History lists files that haven't finished yet, with how far they got
