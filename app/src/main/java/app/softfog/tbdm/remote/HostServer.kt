@@ -750,8 +750,10 @@ class HostServer(private val context: Context, private val graph: AppGraph, priv
             n++
         }
         if (n > 0) AppLog.i("Remote") { "${c.name} sent $n fresh link(s)" }
-        // A run that ended with jobs waiting for this device goes on now (D-122, "it resumes when that device attaches").
-        if (waited && !graph.downloads.state.value.running && !graph.downloads.state.value.paused) {
+        // A run that ended with jobs waiting for this device goes on now (D-122, "it resumes when that device attaches"),
+        // but only a run that ended in this process: after an app restart, the user starts downloads (D-144).
+        val s = graph.downloads.state.value
+        if (waited && s.ended && !s.running && !s.paused) {
             AppLog.i("Remote") { "Jobs that waited for ${c.name} can go: starting downloads" }
             DownloadService.start(context)
         }

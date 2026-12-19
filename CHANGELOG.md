@@ -8,6 +8,8 @@ starts with its highlights; changes land in Unreleased with the commit that make
 ## [Unreleased]
 
 ### Highlights
+- Saved: each storage place folds away with its torrents (chevron, tap the header); Rename / Remove moved to a ⋮ on the header.
+- Downloads start only when you started them: after an update TBxDM resumes only the run that the update itself paused, and only once the new version is really installed. After a failed install, a crash or an install with apd, the queue waits for Start
 - Saved: tap a file for its details: Open (in your default app for it), Open with… (pick the app every time), Share, Relink or Forget. Selected files can be shared together
 - Smart rename: when you queue episodes named only "1.mp4" inside a folder like "ATLA S02 (2022, 720p)", TBxDM offers "ATLA S02E01 720p.mp4" (old → new, each ticked), and subtitles follow their video. Their folder then has nothing left to say, so the episodes go straight into Season 02. Settings → Tidy paths → Smart rename: Ask, Always or Never
 - Tidy paths: new downloads keep only folders that mean something. A single episode no longer sits in an extra folder named like its file, a one-file movie goes straight into Movies, a season pack whose folder only repeats what its episode names say goes into Season NN, and subtitles in a Subs folder sit next to their video. Files already downloaded stay where they are
