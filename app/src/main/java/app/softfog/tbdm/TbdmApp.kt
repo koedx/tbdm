@@ -133,7 +133,7 @@ class TbdmBusyHook(private val context: Context, private val graph: AppGraph) : 
         if (!s.running) return Readiness.Ready
         AppLog.i("Update") { "Pausing the download run for the update (file ${s.index}/${s.count})" }
         // commit, not apply: the process may be replaced soon after.
-        prefs.edit().putBoolean(KEY_RESUME, true).commit()
+        prefs.edit().putBoolean(KEY_RESUME, true).putString(KEY_BUILD, thisBuild()).commit()
         DownloadService.pause(context, forUpdate = true)
         val stopped = withTimeoutOrNull(8_000) { graph.downloads.state.first { !it.running } }
         AppLog.i("Update") { if (stopped != null) "Download run paused; ready" else "Download run still stopping after 8 s; ready anyway (it resumes from its partial file)" }
@@ -159,17 +159,41 @@ class TbdmBusyHook(private val context: Context, private val graph: AppGraph) : 
         }
     }
 
-    /** Called on a real start of the app (in the foreground): resumes downloads paused for an update that went through. */
+    /**
+     * Called on a real start of the app (in the foreground): resumes downloads paused for an update
+     * that went through (D-144). Only when this is a different build from the one that paused: a
+     * flag left by an install that failed without telling the updater is cleared, never acted on,
+     * so a later ordinary start never begins downloads the user didn't start.
+     */
     fun resumeAfterUpdate() {
         if (!prefs.getBoolean(KEY_RESUME, false)) return
-        prefs.edit().putBoolean(KEY_RESUME, false).apply()
-        AppLog.i("Update") { "First start after the update: resuming the download run" }
+        val pausedBy = prefs.getString(KEY_BUILD, null)
+        prefs.edit().putBoolean(KEY_RESUME, false).remove(KEY_BUILD).apply()
+        if (!ResumeRule.updateWentThrough(pausedBy, thisBuild())) {
+            AppLog.i("Update") { "Downloads were paused for an update that didn't install: they stay paused (Resume to go on)" }
+            return
+        }
+        AppLog.i("Update") { "First start after the update: resuming the download run it paused" }
         runCatching { DownloadService.start(context) }.onFailure { e -> AppLog.e("Update", e) { "Couldn't resume the download run: ${e.message}" } }
     }
 
+    private fun thisBuild() = ResumeRule.build(BuildConfig.APP_VERSION, BuildConfig.BUILD_RUN, BuildConfig.COMMIT)
+
     private companion object {
         const val KEY_RESUME = "resume_after_update"
+        const val KEY_BUILD = "paused_by_build"
     }
+}
+
+/**
+ * When downloads start by themselves (D-061, D-144): only a run the update itself paused, and only
+ * once a different build is running. Pure, so the JVM tests cover it.
+ */
+object ResumeRule {
+    fun build(version: String, run: Int, commit: String) = "$version/$run/$commit"
+
+    /** A missing build (a flag written before D-144) counts as not gone through: never guess. */
+    fun updateWentThrough(pausedBy: String?, current: String) = pausedBy != null && pausedBy != current
 }
 
 class AppGraph(app: Application) {

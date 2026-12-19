@@ -55,6 +55,12 @@ data class RunState(
     val paused: Boolean = false,
     /** What the run waits for, if anything: a retry, a connection, skipped files (D-104). */
     val waiting: Waiting? = null,
+    /**
+     * A run the user started ran to its end in this process (not paused, not stopped by an error).
+     * Only then may jobs that waited for another device go on by themselves (D-144); after a
+     * restart of the app nothing starts until the user starts it.
+     */
+    val ended: Boolean = false,
 ) {
     val fraction: Float get() = if (total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else 0f
 }
@@ -287,7 +293,7 @@ class DownloadRunner(
             }
             restoreSkipped(repo)
             _state.update {
-                it.copy(running = false, current = null, waiting = null, message = when {
+                it.copy(running = false, current = null, waiting = null, ended = true, message = when {
                     it.problems.isEmpty() -> "All done: ${it.finished} file(s)"
                     else -> "Finished ${it.finished} file(s); ${it.problems.size} need attention (listed below)"
                 })
