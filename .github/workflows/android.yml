@@ -153,7 +153,7 @@ jobs:
           fi
           echo "Notes: commits since ${prev:-no earlier dev build}"
           notes=$(python3 softfog/tools/release_notes.py dev --changelog CHANGELOG.md --version "${{ steps.apk.outputs.version }}" <<< "$commits")
-          notes+=$'\n'"Development build of ${GITHUB_SHA::7} (v${{ steps.apk.outputs.version }}), workflow run ${GITHUB_RUN_NUMBER}. Install or update in the app (⋮ → About) or with: apkdelta tbdm"
+          notes+=$'\n'"Development build of ${GITHUB_SHA::7} (v${{ steps.apk.outputs.version }}), workflow run ${GITHUB_RUN_NUMBER}. Install or update in the app (☰ → version → About) or with: apd upgrade tbdm"
           printf '%s\n' "$notes"
           if gh release view "$tag" >/dev/null 2>&1; then   # a re-run of the same run
             gh release upload "$tag" "dist/${{ steps.apk.outputs.name }}" $map --clobber

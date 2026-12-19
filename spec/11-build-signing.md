@@ -18,8 +18,8 @@
 - Push to `main` also refreshes the pre-release `latest` (D-068): its one asset `tbdm.apk` is the same APK, so `https://github.com/koedx/tbdm/releases/download/latest/tbdm.apk` always downloads the newest build. The updater and apkdelta ignore it (tag and file name match neither).
 
 ## Install on the tablet
-- `apkdelta tbdm` (koedx/apkdelta, `apps/tbdm.toml`): picks the highest run number, fetches only what changed against the installed APK, verifies the release's SHA-256 digest, and installs over loopback adb. The repo is public, so apkdelta needs no token for it.
-- Fallback without apkdelta: `gh release download <tag> -R koedx/tbdm`, then `adb -s emulator-5554 install -r`.
+- `apd upgrade tbdm` (koedx/apkdelta's `apd`, which replaced the `apkdelta` command; `apps/tbdm.toml`): picks the highest run number, fetches only what changed against the installed APK, verifies the release's SHA-256 digest, and installs over loopback adb. The repo is public, so apd needs no token for it.
+- Fallback without apd: `gh release download <tag> -R koedx/tbdm`, then `adb -s emulator-5554 install -r`.
 - Tag `v*`: publishes a normal release, which ObtainX can track.
 - Pull requests build unsigned.
 - Changes only to `spec/`, `*.md` or `tools/` don't build.

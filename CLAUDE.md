@@ -19,5 +19,5 @@ The user's global workflow is canonical in koedx/dotfiles `docs/workflow/` and a
 - The tablet (Keefe Score 7T, armeabi-v7a, low RAM, API 29) is the primary target. The app must also work on Android 11 (API 30) and later.
 - Application id and package: `app.softfog.tbdm`. Never change it, or choose a new namespace, without asking the user.
 - Signing uses tbdm's own keystore only. Never commit keys or passwords.
-- Build constraint: no Gradle toolchain on the tablet, so APKs build in GitHub Actions only; install them with `apkdelta tbdm`. APKs live only in apkdelta's central cache, `~/dev/apkdelta/apks/tbdm/`; files outside git (captures, test data) live in `~/dev/tbdm/` beside `repo/`.
+- Build constraint: no Gradle toolchain on the tablet, so APKs build in GitHub Actions only; install them with `apd upgrade tbdm` (koedx/apkdelta's `apd` replaced the `apkdelta` command; never hand out `apkdelta` commands). APKs live only in apd's central cache, `~/dev/apkdelta/apks/tbdm/`; files outside git (captures, test data) live in `~/dev/tbdm/` beside `repo/`.
 - When a shared tool of the user's (apkdelta, softfog, dotfiles) is the right place for a fix, improve the tool.

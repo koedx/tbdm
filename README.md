@@ -16,7 +16,7 @@ An Android app for downloading from your [TorBox](https://torbox.app) library to
 2. Open it, and allow your browser or file manager to install apps when Android asks.
 3. Start TBxDM and paste your TorBox API key. The key is stored only in the Android Keystore.
 
-Runs on Android 10 (API 29) and later. Builds are development builds, made and signed by CI from each change to `main`. Developers can also install them with `apkdelta tbdm`.
+Runs on Android 10 (API 29) and later. Builds are development builds, made and signed by CI from each change to `main`. Developers can also install them with `apd upgrade tbdm` (koedx/apkdelta).
 
 ## Development
 Kotlin, Jetpack Compose and Material 3. APKs are built only in GitHub Actions.

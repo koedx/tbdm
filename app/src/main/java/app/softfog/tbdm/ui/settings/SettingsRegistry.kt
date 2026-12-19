@@ -72,6 +72,7 @@ object SettingsRegistry {
     val internal: Map<String, String> = mapOf(
         "datastore:onboarded" to "first-run state",
         "prefs:tbdm_update_busy/resume_after_update" to "resume downloads after an update (D-060)",
+        "prefs:tbdm_update_busy/paused_by_build" to "the build that paused downloads for an update (D-144)",
         "prefs:remote/askedBattery" to "asked once about battery optimisation",
         "meta:refreshed_at" to "library cache state",
         "meta:categories_seeded" to "library cache state",
