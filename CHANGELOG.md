@@ -8,6 +8,8 @@ starts with its highlights; changes land in Unreleased with the commit that make
 ## [Unreleased]
 
 ### Highlights
+- Saved: tap a file for its details: Open (in your default app for it), Open with… (pick the app every time), Share, Relink or Forget. Selected files can be shared together
+- Smart rename: when you queue episodes named only "1.mp4" inside a folder like "ATLA S02 (2022, 720p)", TBxDM offers "ATLA S02E01 720p.mp4" (old → new, each ticked), and subtitles follow their video. Their folder then has nothing left to say, so the episodes go straight into Season 02. Settings → Tidy paths → Smart rename: Ask, Always or Never
 - Tidy paths: new downloads keep only folders that mean something. A single episode no longer sits in an extra folder named like its file, a one-file movie goes straight into Movies, a season pack whose folder only repeats what its episode names say goes into Season NN, and subtitles in a Subs folder sit next to their video. Files already downloaded stay where they are
 - Library ⋮ → Tidy existing files… (was Organize Shows…) also lists shows already in their show folder whose paths would get tidier, and moves them after you review
 - Settings has a Tidy paths section with Sort into Shows, Movies, Audiobooks and One folder per show; "smart folders" are now called show rules

@@ -20,13 +20,18 @@ The Saved view (navigation bar, D-055) answers "where are my offline copies?". A
 ## Rows (D-140)
 - Each torrent under a place shows its folder line under its name: from the storage's ⌂ (`Download/torbox`), then the folders, wrapped, never cut; a tap shows the full path with Copy. A file in another folder than most of its torrent's (moved, relinked) shows its own line. The folder comes from the record's path, so it shows for a storage that isn't attached too.
 
+## Details sheet (D-143)
+- A tap on a file row (nothing selected) opens its details sheet: name, size, how and when it was saved, the folder line (full path, tap for Copy) and where it is in words. Actions: **Open** (`ACTION_VIEW` with the file's type: Android's default app for it, or its own picker when there is none), **Open with…** (always the chooser, `Intent.createChooser`), **Share** (`ACTION_SEND`), **Relink…** for a copy not found, **Forget**. Open and Share need the copy here: a card that's out, another device or an attached session's host says where to open it instead.
+- With records selected, the selection bar adds **Share** (`ACTION_SEND_MULTIPLE`) for the selected copies that are here.
+- Files go to other apps as content:// URIs with a one-off read grant (`OpenFile`): through the app's FileProvider (`${applicationId}.files`, the whole file system, as downloads live on any storage) for plain paths, or as the granted folder's document on a card written through SAF (API 29). No app for the type, or a file the app can't reach, says so (never silent). UNVERIFIED on the devices: SAF document URIs handed to video players on API 29.
+
 ## States
 Saved is a catalog (D-131): it answers "where does this file live now?", and a copy that can't be reached is a status, not an error. **Attached** is the one word for reachability everywhere (not "here", "online" or "available"): a place is attached, not attached (a card that is out) or another device, and a file inherits its place's state. Only a copy missing from an attached place is news, shown as "not found" in the tertiary colour with `help_outline`; red stays for downloads that need the user (Transfers, `08-downloads.md`).
 | State | Meaning | Shown as |
 |---|---|---|
 | Saved, attached | On a mounted endpoint, file found with the right size | Library line 2: solid storage glyph, "saved · Internal" (D-123) |
 | Saved, not attached | Endpoint not mounted (card out) or another device | Library line 2: hollow `sd_card` or `devices`, "saved · 32 GB SD card"; a folder's count says "(2 not attached)" (D-123, D-131) |
-| Not found | Endpoint attached, file gone or a different size | `help_outline` (?), tertiary, "not found · 32 GB SD card"; tap opens Relink (D-131, was a red `!`) |
+| Not found | Endpoint attached, file gone or a different size | `help_outline` (?), tertiary, "not found · 32 GB SD card"; tap opens the details sheet with Relink… (D-131, D-143; was a red `!`) |
 
 - A file's best copy counts: here before away before missing. A completed job whose record isn't written yet counts as saved.
 - Visibility is checked on IO for every record: when records or endpoints change, when the Saved view opens, and from its refresh icon. Mounted volumes come from `StorageManager.storageVolumes`.

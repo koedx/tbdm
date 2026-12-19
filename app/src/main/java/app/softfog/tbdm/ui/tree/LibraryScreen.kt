@@ -475,6 +475,7 @@ fun LibraryScreen(
     DestinationAskDialog(vm)
     RelocateDialog(vm)
     QueueAddDialog(vm)
+    RenameDialog(vm)
     if (selecting) androidx.activity.compose.BackHandler { vm.clearSelection() }
     chipFor?.let { r ->
         val n = r.node

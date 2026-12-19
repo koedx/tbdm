@@ -174,6 +174,24 @@ data class SessionEntity(
     val fetched: Long get() = (endBytes - startBytes).coerceAtLeast(0)
 }
 
+/**
+ * A file's name on disk when it isn't TorBox's (D-143, smart rename), by torrent key and TorBox
+ * path; [Placement] reads it, so every place that works out a location agrees. A row with path ""
+ * records the torrent's decision: [source] "kept" (Keep names) or "smart" (renamed), so it is
+ * asked once. Only files not started are renamed. Added in schema 13.
+ */
+@Entity(tableName = "file_name", primaryKeys = ["torrentKey", "path"])
+@kotlinx.serialization.Serializable
+data class FileNameEntity(
+    val torrentKey: String,
+    val path: String,
+    val name: String,
+    /** "smart" (smart rename) or "kept" (on the decision row). */
+    val source: String,
+    /** UTC, ISO-8601 with Z. */
+    val setAt: String,
+)
+
 /** How a download session ended (D-141). */
 object SessionOutcome {
     const val RUNNING = "running"
@@ -396,6 +414,17 @@ interface LibraryDao {
 
     @Query("SELECT * FROM download_session ORDER BY startedAt DESC, id DESC")
     fun sessions(): Flow<List<SessionEntity>>
+
+    // ---- file names (D-143) ----
+
+    @Query("SELECT * FROM file_name WHERE torrentKey = :key")
+    suspend fun fileNamesOf(key: String): List<FileNameEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun putFileNames(rows: List<FileNameEntity>)
+
+    @Query("SELECT * FROM file_name")
+    suspend fun allFileNames(): List<FileNameEntity>
 
     /** The newest entry of each file. */
     @Query("SELECT * FROM download_journal WHERE id IN (SELECT MAX(id) FROM download_journal GROUP BY torrentId, fileId)")
@@ -641,6 +670,8 @@ interface LibraryDao {
         const val META_ACTIVE_ACCOUNT = "active_account"
         /** Auto-sorting on ("1", the default when absent) or off ("0") (D-066). */
         const val META_AUTO_SORT = "auto_sort"
+        /** Smart rename (D-143): "ask" (default), "always" or "never". */
+        const val META_SMART_RENAME = "smart_rename"
         /** "0" when show folders are off (D-137); absent = on. */
         const val META_SHOW_FOLDERS = ShowFolders.META_ON
         /** The smart show folders (D-137), JSON ([ShowFolders.decodeRules]). */
@@ -656,11 +687,11 @@ interface LibraryDao {
 
 @Database(
     entities = [TorrentEntity::class, FileEntity::class, MetaEntity::class, QueueItemEntity::class, DestinationRuleEntity::class, JournalEntity::class,
-        EndpointEntity::class, SavedFileEntity::class, WatchedEntity::class, TorrentCategoryEntity::class, TorrentRecordEntity::class, SessionEntity::class],
-    version = 12,
+        EndpointEntity::class, SavedFileEntity::class, WatchedEntity::class, TorrentCategoryEntity::class, TorrentRecordEntity::class, SessionEntity::class, FileNameEntity::class],
+    version = 13,
     exportSchema = true,
     // Schema JSON lives in app/schemas/ (committed; CI warns when one isn't); each new version adds an automatic migration here.
-    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5), AutoMigration(from = 5, to = 6), AutoMigration(from = 6, to = 7), AutoMigration(from = 7, to = 8), AutoMigration(from = 8, to = 9), AutoMigration(from = 9, to = 10), AutoMigration(from = 10, to = 11), AutoMigration(from = 11, to = 12)],
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5), AutoMigration(from = 5, to = 6), AutoMigration(from = 6, to = 7), AutoMigration(from = 7, to = 8), AutoMigration(from = 8, to = 9), AutoMigration(from = 9, to = 10), AutoMigration(from = 10, to = 11), AutoMigration(from = 11, to = 12), AutoMigration(from = 12, to = 13)],
 )
 abstract class LibraryDb : RoomDatabase() {
     abstract fun dao(): LibraryDao
@@ -705,6 +736,7 @@ interface MirrorDao {
     @Query("SELECT * FROM destination_rule") fun rules(): Flow<List<DestinationRuleEntity>>
     @Query("SELECT * FROM download_journal") fun journal(): Flow<List<JournalEntity>>
     @Query("SELECT * FROM download_session") fun sessions(): Flow<List<SessionEntity>>
+    @Query("SELECT * FROM file_name") fun fileNames(): Flow<List<FileNameEntity>>
     @Query("SELECT * FROM endpoint") fun endpoints(): Flow<List<EndpointEntity>>
     @Query("SELECT * FROM saved_file") fun saved(): Flow<List<SavedFileEntity>>
     @Query("SELECT * FROM watched") fun watched(): Flow<List<WatchedEntity>>
@@ -718,6 +750,7 @@ interface MirrorDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putRules(rows: List<DestinationRuleEntity>)
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putJournal(rows: List<JournalEntity>)
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putSessions(rows: List<SessionEntity>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putFileNames(rows: List<FileNameEntity>)
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putEndpoints(rows: List<EndpointEntity>)
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putSaved(rows: List<SavedFileEntity>)
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putWatched(rows: List<WatchedEntity>)
@@ -731,6 +764,7 @@ interface MirrorDao {
     @androidx.room.Delete suspend fun dropRules(rows: List<DestinationRuleEntity>)
     @androidx.room.Delete suspend fun dropJournal(rows: List<JournalEntity>)
     @androidx.room.Delete suspend fun dropSessions(rows: List<SessionEntity>)
+    @androidx.room.Delete suspend fun dropFileNames(rows: List<FileNameEntity>)
     @androidx.room.Delete suspend fun dropEndpoints(rows: List<EndpointEntity>)
     @androidx.room.Delete suspend fun dropSaved(rows: List<SavedFileEntity>)
     @androidx.room.Delete suspend fun dropWatched(rows: List<WatchedEntity>)
@@ -744,6 +778,7 @@ interface MirrorDao {
     @Query("DELETE FROM destination_rule") suspend fun clearRules()
     @Query("DELETE FROM download_journal") suspend fun clearJournal()
     @Query("DELETE FROM download_session") suspend fun clearSessions()
+    @Query("DELETE FROM file_name") suspend fun clearFileNames()
     @Query("DELETE FROM endpoint") suspend fun clearEndpoints()
     @Query("DELETE FROM saved_file") suspend fun clearSaved()
     @Query("DELETE FROM watched") suspend fun clearWatched()

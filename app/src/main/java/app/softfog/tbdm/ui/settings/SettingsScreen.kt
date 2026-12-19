@@ -80,6 +80,7 @@ fun SettingsScreen(
     val retry by graph.retrySettings.policy.collectAsStateWithLifecycle()
     val autoSort by vm.autoSort.collectAsStateWithLifecycle()
     val showFolders by vm.showFolders.collectAsStateWithLifecycle()
+    val smartRename by vm.smartRename.collectAsStateWithLifecycle()
     val showRules by vm.showRules.collectAsStateWithLifecycle()
     val saver by graph.power.saver.collectAsStateWithLifecycle()
     val hosting by graph.peers.hosting.collectAsStateWithLifecycle()
@@ -99,6 +100,7 @@ fun SettingsScreen(
     when (dialog) {
         "speedLimit" -> SpeedLimitDialog(onDismiss = { dialog = null })
         "retries" -> RetriesDialog(onDismiss = { dialog = null })
+        "smartRename" -> SmartRenameDialog(smartRename, onPick = { vm.setSmartRename(it); dialog = null }, onDismiss = { dialog = null })
         "downloadLocation" -> DefaultLocationDialog(destination, onChoose = vm::chooseDefaultDestination, onDismiss = { dialog = null })
         "swipeActions" -> SwipeActionsDialog(gestures, onChange = graph.gestures::set, onDismiss = { dialog = null })
         "nameDisplay" -> app.softfog.tbdm.ui.names.NameDisplayDialog(nameTemplates, libraryTorrents.map { it.name }, onSave = graph.viewPrefs::setTemplates, onDismiss = { dialog = null })
@@ -150,6 +152,7 @@ fun SettingsScreen(
                                     if (showRules.isEmpty()) ". Collect into show… on a torrent makes show rules" else " · ${showRules.size} show rule(s)",
                                 showFolders,
                             ) { vm.setShowFolders(it) }
+                            "smartRename" -> SettingRow(def, smartRenameLabel(smartRename), onClick = { dialog = def.id })
                             "batterySaver" -> SwitchRow(
                                 def,
                                 if (saver) "On: progress updates every few seconds, the notification once a minute with the screen off" else "Off: live progress. Also the battery icon at the top of Library and Transfers",
@@ -256,5 +259,38 @@ private fun SwitchRow(def: SettingDef, summary: String, checked: Boolean, onChan
         // The whole row toggles; the switch only shows the state (Material's list-with-switch pattern).
         trailingContent = { Switch(checked = checked, onCheckedChange = null) },
         modifier = Modifier.clickable { onChange(!checked) },
+    )
+}
+
+private fun smartRenameLabel(mode: String) = when (mode) {
+    app.softfog.tbdm.data.SmartRename.ALWAYS -> "Always: episodes without show, season or episode in their names get them"
+    app.softfog.tbdm.data.SmartRename.NEVER -> "Never: files keep TorBox's names"
+    else -> "Ask when queueing files whose names lack the show, season or episode"
+}
+
+/** Smart rename (D-143): Ask · Always · Never. */
+@Composable
+private fun SmartRenameDialog(mode: String, onPick: (String) -> Unit, onDismiss: () -> Unit) {
+    val sr = app.softfog.tbdm.data.SmartRename
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Smart rename") },
+        text = {
+            Column {
+                listOf(sr.ASK to "Ask", sr.ALWAYS to "Always", sr.NEVER to "Never").forEach { (m, label) ->
+                    Row(
+                        Modifier.fillMaxWidth().clickable { onPick(m) }.padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        androidx.compose.material3.RadioButton(selected = mode == m, onClick = { onPick(m) })
+                        Column {
+                            Text(label, style = MaterialTheme.typography.bodyLarge)
+                            Text(smartRenameLabel(m), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Close") } },
     )
 }

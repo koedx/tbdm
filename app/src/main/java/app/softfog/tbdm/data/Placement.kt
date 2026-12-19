@@ -22,10 +22,18 @@ class Placement(
     private val files: suspend (Long) -> List<Categorizer.Entry>,
     /** Whether any file of a torrent has started (D-140); unknown counts as started, so nothing moves. */
     private val started: suspend (Long) -> Boolean = { true },
+    /** Smart rename (D-143): the stored names of a torrent's files, by TorBox path, from its key. */
+    private val fileNames: suspend (String) -> Map<String, String> = { emptyMap() },
 ) {
     private val categories = HashMap<Long, Category>()
     private val shows = HashMap<Long, ShowPlace?>()
     private val tidied = HashMap<Long, Map<String, String>?>()
+    private val renamed = HashMap<Long, Map<String, String>>()
+
+    /** The torrent's renamed files (D-143): TorBox path to the same path with the stored name. */
+    suspend fun renamed(torrentId: Long): Map<String, String> = renamed.getOrPut(torrentId) {
+        fileNames(key(torrentId)).mapValues { (path, name) -> if (path.contains('/')) path.substringBeforeLast('/') + "/" + name else name }
+    }
     /** Show folders in use, so a newly detected show joins one of the same title. */
     private val existing: MutableSet<String> = rows.values.mapNotNullTo(LinkedHashSet()) { r -> r.show?.takeIf { it.isNotEmpty() }?.substringBefore('/') }
 
@@ -59,12 +67,18 @@ class Placement(
     /** The torrent's tidied paths below its destination, by TorBox path; null when it isn't tidied. */
     suspend fun tidy(torrentId: Long): Map<String, String>? {
         if (tidied.containsKey(torrentId)) return tidied[torrentId]
-        val plan = if (tidies(torrentId)) TidyPaths.plan(files(torrentId).map { it.path }, category(torrentId), show(torrentId), names[torrentId].orEmpty()) else null
+        // Tidied after smart rename, so a pack folder whose facts moved into the names can go.
+        val plan = if (tidies(torrentId)) {
+            val names = renamed(torrentId)
+            val paths = files(torrentId).map { it.path }
+            val byNew = TidyPaths.plan(paths.map { names[it] ?: it }, category(torrentId), show(torrentId), this.names[torrentId].orEmpty())
+            paths.associateWith { byNew[names[it] ?: it] ?: it }
+        } else null
         tidied[torrentId] = plan
         return plan
     }
 
     suspend fun resolve(item: QueueItemEntity, defaultDestination: String): Resolved =
         index.resolve(item.torrentId, TreePaths.of(names[item.torrentId] ?: "", item.path), defaultDestination)
-            .copy(category = category(item.torrentId), show = show(item.torrentId), tidy = tidy(item.torrentId))
+            .copy(category = category(item.torrentId), show = show(item.torrentId), tidy = tidy(item.torrentId), renamed = renamed(item.torrentId).takeIf { it.isNotEmpty() })
 }

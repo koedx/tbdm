@@ -8,12 +8,12 @@ import kotlinx.serialization.json.Json
  * also in internal storage's Download/torbox (D-032, D-039, D-071): the whole job list,
  * destination rules, (since version 3, D-063) storage endpoints, saved copies and Watched marks, and
  * (since version 4, D-066) sorting folders, (since version 5, D-137) show folders and smart show folders,
- * (since version 6, D-142) whether each torrent's paths are tidied,
+ * (since version 6, D-142) whether each torrent's paths are tidied, (since version 7, D-143) smart rename's names,
  * so they survive an uninstall or cleared app data. Written atomically after changes.
  */
 @Serializable
 data class QueueBackup(
-    val version: Int = 6,
+    val version: Int = 7,
     val accountId: Long? = null,
     /** UTC, ISO-8601 with Z. */
     val writtenAt: String,
@@ -28,6 +28,8 @@ data class QueueBackup(
     val categories: List<Category> = emptyList(),
     /** Smart show folders (D-137); added in version 5. */
     val showRules: List<app.softfog.tbdm.data.ShowRule> = emptyList(),
+    /** Smart rename's names (D-143), so renamed files are found again after a reinstall; added in version 7. */
+    val names: List<app.softfog.tbdm.data.FileNameEntity> = emptyList(),
     /** The default download folder when it was written (D-071); null in older backups. */
     val defaultFolder: String? = null,
 ) {

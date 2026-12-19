@@ -55,6 +55,7 @@ object SettingsRegistry {
         SettingDef("batterySaver", SettingSection.Downloads, SettingScope.Session, "Battery saver", listOf("prefs:power/saver"), remote = true),
         SettingDef("autoSort", SettingSection.TidyPaths, SettingScope.Session, "Sort into Shows, Movies, Audiobooks", listOf("meta:auto_sort"), remote = true),
         SettingDef("showFolders", SettingSection.TidyPaths, SettingScope.Session, "One folder per show", listOf("meta:show_folders", "meta:show_rules"), remote = true),
+        SettingDef("smartRename", SettingSection.TidyPaths, SettingScope.Session, "Smart rename", listOf("meta:smart_rename")),
         SettingDef("downloadLocation", SettingSection.Storage, SettingScope.Session, "Download location", listOf("datastore:destination"), remote = true),
         SettingDef("storageAccess", SettingSection.Storage, SettingScope.Session, "Storage access"),
         SettingDef("storageVolumes", SettingSection.Storage, SettingScope.Session, "Storage volumes"),

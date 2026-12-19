@@ -81,6 +81,11 @@ object SessionParity {
         "pauseOnHost" to same(Op.PAUSE),
         "setAutoSort" to act("setAutoSort"),
         "setShowFolders" to act("setShowFolders"),
+        // Smart rename (D-143): asked where files are queued; an attached device's adds go to the host, which renames them only when set to Always.
+        "setSmartRename" to here("smart rename is set on the device that downloads; the host's own Settings set it there"),
+        "applyRenames" to here("the review follows a queue add made on this device; an attached device's adds are renamed by the host's Always"),
+        "keepNames" to here("the review follows a queue add made on this device"),
+        "dismissRename" to here("the review follows a queue add made on this device"),
         "refreshStorage" to Entry(Parity.Adapted, Kind.Read, why = "an attached session shows the host's free space from its info; the host's volume size isn't sent (D-138)"),
         "showInfo" to read(),
         "collectDraft" to read(),
@@ -207,7 +212,7 @@ object SessionParity {
 
     /** Room tables: Same means synced to the mirror by a stream (`Sync.streams`). */
     val tables: Map<String, Entry> = mapOf(
-        "torrent" to read(), "file" to read(), "queue_item" to read(), "download_journal" to read(), "download_session" to read(),
+        "torrent" to read(), "file" to read(), "queue_item" to read(), "download_journal" to read(), "download_session" to read(), "file_name" to read(),
         "destination_rule" to read(), "endpoint" to read(), "saved_file" to read(), "watched" to read(),
         "torrent_category" to read(), "torrent_record" to Entry(Parity.Adapted, Kind.Read, why = "a .torrent file's bytes stay on the host, which restores from its own record"),
         "meta" to Entry(Parity.Adapted, Kind.Read, why = "only the refresh time, auto-sorting and show folders (setting and smart folders) come from the host; the rest are the viewer's own view preferences"),

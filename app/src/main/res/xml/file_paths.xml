@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Saved → Open / Open with… / Share (D-143): downloaded files live anywhere on the device's
+     storage (internal, cards), so the provider maps the whole file system; it only serves the
+     files the app hands out, each with a one-off read grant. -->
+<paths>
+    <root-path name="root" path="/" />
+</paths>

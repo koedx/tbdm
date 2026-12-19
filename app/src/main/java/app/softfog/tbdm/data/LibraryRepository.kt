@@ -125,6 +125,13 @@ class LibraryRepository(
     /** One setting for every account (a session setting, D-108). */
     suspend fun setAutoSort(on: Boolean) = all().forEach { it.setAutoSort(on) }
 
+    /** Smart rename (D-143), a session setting for every account like auto-sorting. */
+    val smartRename: Flow<String> = active.smartRename
+    suspend fun smartRenameNow(): String = active.smartRenameNow()
+    suspend fun setSmartRename(mode: String) = all().forEach { it.setSmartRename(mode) }
+    suspend fun renameSuggestions(torrentId: Long, defaultDestination: String) = ownerOf(torrentId).renameSuggestions(torrentId, defaultDestination)
+    suspend fun storeRenames(torrentId: Long, picked: List<SmartRename.Suggestion>) = ownerOf(torrentId).storeRenames(torrentId, picked)
+
     // ---- the one queue (D-080) ----
 
     private val queueLock = Mutex()
@@ -240,7 +247,7 @@ class LibraryRepository(
         return Placement(
             RuleIndex(rules ?: rulesNow()), torrentNames(), torrentKeys(),
             categoriesNow().associateBy { it.torrentKey } + rows.orEmpty(),
-            autoSortNow(), showFoldersNow(), showRulesNow(), ::detect, ::categoryFiles, ::hasStarted,
+            autoSortNow(), showFoldersNow(), showRulesNow(), ::detect, ::categoryFiles, ::hasStarted, ::fileNames,
         )
     }
 
@@ -250,6 +257,12 @@ class LibraryRepository(
     suspend fun categoryFiles(torrentId: Long): List<Categorizer.Entry> = ownerOf(torrentId).categoryFiles(torrentId)
     /** Whether any file of the torrent has started (D-140). */
     suspend fun hasStarted(torrentId: Long): Boolean = ownerOf(torrentId).hasStarted(torrentId)
+
+    /** Smart rename (D-143): stored names by TorBox path, the torrent's rows, and writing them. */
+    suspend fun fileNames(key: String): Map<String, String> = ownerOfKey(key).fileNames(key)
+    suspend fun fileNameCount(): Int = all().sumOf { m -> m.allFileNames().count { it.path.isNotEmpty() } }
+    suspend fun fileNameRows(key: String): List<FileNameEntity> = ownerOfKey(key).fileNameRows(key)
+    suspend fun putFileNames(rows: List<FileNameEntity>) = rows.groupBy { it.torrentKey }.forEach { (k, l) -> ownerOfKey(k).putFileNames(l) }
     suspend fun categoryInfo(torrentId: Long): Pair<TorrentCategoryEntity?, Category> = ownerOf(torrentId).categoryInfo(torrentId)
     suspend fun freezeCategory(torrentId: Long, defaultDestination: String) = ownerOf(torrentId).freezeCategory(torrentId, defaultDestination)
     suspend fun setCategory(torrentId: Long, category: Category) = ownerOf(torrentId).setCategory(torrentId, category)
@@ -396,6 +409,7 @@ class LibraryRepository(
         override fun rules() = this@LibraryRepository.rules
         override fun journal() = this@LibraryRepository.journal
         override fun sessions() = this@LibraryRepository.sessions
+        override fun fileNames(): Flow<List<FileNameEntity>> = merged { it.mirror.fileNames() }
         override fun endpoints() = this@LibraryRepository.endpoints
         override fun saved() = this@LibraryRepository.saved
         override fun watched() = this@LibraryRepository.watched
@@ -410,6 +424,7 @@ class LibraryRepository(
         override suspend fun putRules(rows: List<DestinationRuleEntity>) = ro()
         override suspend fun putJournal(rows: List<JournalEntity>) = ro()
         override suspend fun putSessions(rows: List<SessionEntity>) = ro()
+        override suspend fun putFileNames(rows: List<FileNameEntity>) = ro()
         override suspend fun putEndpoints(rows: List<EndpointEntity>) = ro()
         override suspend fun putSaved(rows: List<SavedFileEntity>) = ro()
         override suspend fun putWatched(rows: List<WatchedEntity>) = ro()
@@ -422,6 +437,7 @@ class LibraryRepository(
         override suspend fun dropRules(rows: List<DestinationRuleEntity>) = ro()
         override suspend fun dropJournal(rows: List<JournalEntity>) = ro()
         override suspend fun dropSessions(rows: List<SessionEntity>) = ro()
+        override suspend fun dropFileNames(rows: List<FileNameEntity>) = ro()
         override suspend fun dropEndpoints(rows: List<EndpointEntity>) = ro()
         override suspend fun dropSaved(rows: List<SavedFileEntity>) = ro()
         override suspend fun dropWatched(rows: List<WatchedEntity>) = ro()
@@ -434,6 +450,7 @@ class LibraryRepository(
         override suspend fun clearRules() = ro()
         override suspend fun clearJournal() = ro()
         override suspend fun clearSessions() = ro()
+        override suspend fun clearFileNames() = ro()
         override suspend fun clearEndpoints() = ro()
         override suspend fun clearSaved() = ro()
         override suspend fun clearWatched() = ro()
