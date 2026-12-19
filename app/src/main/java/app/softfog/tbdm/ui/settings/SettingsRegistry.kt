@@ -17,6 +17,8 @@ enum class SettingScope {
 enum class SettingSection(val title: String) {
     Account("TorBox account"),
     Downloads("Downloads"),
+    /** Where files go on disk (D-142): sorting folders and show folders; their paths are tidied. */
+    TidyPaths("Tidy paths"),
     Storage("Storage"),
     Display("Display"),
     Gestures("Gestures"),
@@ -50,9 +52,9 @@ object SettingsRegistry {
         SettingDef("accounts", SettingSection.Account, SettingScope.Device, "TorBox accounts", listOf("datastore:profiles", "datastore:active_profile", "datastore:next_profile_ordinal")),
         SettingDef("speedLimit", SettingSection.Downloads, SettingScope.Session, "Speed limit", listOf("prefs:downloads/speedCap"), remote = true, quickAction = true),
         SettingDef("retries", SettingSection.Downloads, SettingScope.Session, "Retries", listOf("prefs:downloads/retries", "prefs:downloads/retryMaxWait", "prefs:downloads/lazyRounds"), remote = true),
-        SettingDef("autoSort", SettingSection.Downloads, SettingScope.Session, "Sort into Shows, Movies, Audiobooks", listOf("meta:auto_sort"), remote = true),
-        SettingDef("showFolders", SettingSection.Downloads, SettingScope.Session, "One folder per show", listOf("meta:show_folders", "meta:show_rules"), remote = true),
         SettingDef("batterySaver", SettingSection.Downloads, SettingScope.Session, "Battery saver", listOf("prefs:power/saver"), remote = true),
+        SettingDef("autoSort", SettingSection.TidyPaths, SettingScope.Session, "Sort into Shows, Movies, Audiobooks", listOf("meta:auto_sort"), remote = true),
+        SettingDef("showFolders", SettingSection.TidyPaths, SettingScope.Session, "One folder per show", listOf("meta:show_folders", "meta:show_rules"), remote = true),
         SettingDef("downloadLocation", SettingSection.Storage, SettingScope.Session, "Download location", listOf("datastore:destination"), remote = true),
         SettingDef("storageAccess", SettingSection.Storage, SettingScope.Session, "Storage access"),
         SettingDef("storageVolumes", SettingSection.Storage, SettingScope.Session, "Storage volumes"),

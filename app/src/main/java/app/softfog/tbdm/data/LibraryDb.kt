@@ -283,6 +283,12 @@ data class TorrentCategoryEntity(
     val showSource: String? = null,
     /** The smart folder ([ShowRule.id]) that placed it, if any. */
     val showRule: Long? = null,
+    /**
+     * Tidy paths (D-142, schema 12): true when its files go to their tidied paths, false when they
+     * keep TorBox's folders, null while not decided (rows from before 0.7.29: decided at the first
+     * download, tidied only if nothing of the torrent has started).
+     */
+    val tidy: Boolean? = null,
 ) {
     /** The decided show folder: null while undecided, else a place (null place for "none"). */
     val showPlace: ShowPlace? get() = show?.takeIf { it.isNotEmpty() }?.let { ShowPlace(it, showFlat, showRule) }
@@ -651,10 +657,10 @@ interface LibraryDao {
 @Database(
     entities = [TorrentEntity::class, FileEntity::class, MetaEntity::class, QueueItemEntity::class, DestinationRuleEntity::class, JournalEntity::class,
         EndpointEntity::class, SavedFileEntity::class, WatchedEntity::class, TorrentCategoryEntity::class, TorrentRecordEntity::class, SessionEntity::class],
-    version = 11,
+    version = 12,
     exportSchema = true,
     // Schema JSON lives in app/schemas/ (committed; CI warns when one isn't); each new version adds an automatic migration here.
-    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5), AutoMigration(from = 5, to = 6), AutoMigration(from = 6, to = 7), AutoMigration(from = 7, to = 8), AutoMigration(from = 8, to = 9), AutoMigration(from = 9, to = 10), AutoMigration(from = 10, to = 11)],
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5), AutoMigration(from = 5, to = 6), AutoMigration(from = 6, to = 7), AutoMigration(from = 7, to = 8), AutoMigration(from = 8, to = 9), AutoMigration(from = 9, to = 10), AutoMigration(from = 10, to = 11), AutoMigration(from = 11, to = 12)],
 )
 abstract class LibraryDb : RoomDatabase() {
     abstract fun dao(): LibraryDao

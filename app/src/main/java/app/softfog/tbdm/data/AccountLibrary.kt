@@ -193,14 +193,19 @@ class AccountLibrary(
         seedCategories(defaultDestination)
         val key = torrentKeys()[torrentId] ?: "id:$torrentId"
         val row = dao.categoriesNow().firstOrNull { it.torrentKey == key }
+        // Tidy paths (D-142) are decided with the category: on when nothing of the torrent has started.
+        val tidy = row?.tidy ?: !hasStarted(torrentId)
         // A pre-schema-10 "none" (D-140) is decided now when nothing of the torrent has started.
-        if (row?.show != null && !(row.legacyNone && !hasStarted(torrentId))) return
+        if (row?.show != null && !(row.legacyNone && !hasStarted(torrentId))) {
+            if (row.tidy == null) dao.putCategories(listOf(row.copy(tidy = tidy)))
+            return
+        }
         // The show folder is decided with the category (D-137); a row the user set earlier gets its show now.
         val p = placement(defaultDestination)
         val c = p.category(torrentId)
         val show = p.show(torrentId)
         val base = row ?: TorrentCategoryEntity(key, c.name, SOURCE_AUTO, nowUtc())
-        dao.putCategories(listOf(base.copy(show = show?.folder ?: "", showFlat = show?.flat == true, showSource = ShowFolders.SOURCE_AUTO, showRule = show?.rule)))
+        dao.putCategories(listOf(base.copy(show = show?.folder ?: "", showFlat = show?.flat == true, showSource = ShowFolders.SOURCE_AUTO, showRule = show?.rule, tidy = tidy)))
     }
 
     /**

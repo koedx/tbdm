@@ -25,6 +25,7 @@ class Placement(
 ) {
     private val categories = HashMap<Long, Category>()
     private val shows = HashMap<Long, ShowPlace?>()
+    private val tidied = HashMap<Long, Map<String, String>?>()
     /** Show folders in use, so a newly detected show joins one of the same title. */
     private val existing: MutableSet<String> = rows.values.mapNotNullTo(LinkedHashSet()) { r -> r.show?.takeIf { it.isNotEmpty() }?.substringBefore('/') }
 
@@ -49,7 +50,21 @@ class Placement(
         return place
     }
 
+    /**
+     * Whether the torrent's paths are tidied (D-142): as stored once its first file started, else
+     * while nothing of it has started. Rows from before 0.7.29 read null, so files on disk stay put.
+     */
+    suspend fun tidies(torrentId: Long): Boolean = rows[key(torrentId)]?.tidy ?: !started(torrentId)
+
+    /** The torrent's tidied paths below its destination, by TorBox path; null when it isn't tidied. */
+    suspend fun tidy(torrentId: Long): Map<String, String>? {
+        if (tidied.containsKey(torrentId)) return tidied[torrentId]
+        val plan = if (tidies(torrentId)) TidyPaths.plan(files(torrentId).map { it.path }, category(torrentId), show(torrentId), names[torrentId].orEmpty()) else null
+        tidied[torrentId] = plan
+        return plan
+    }
+
     suspend fun resolve(item: QueueItemEntity, defaultDestination: String): Resolved =
         index.resolve(item.torrentId, TreePaths.of(names[item.torrentId] ?: "", item.path), defaultDestination)
-            .copy(category = category(item.torrentId), show = show(item.torrentId))
+            .copy(category = category(item.torrentId), show = show(item.torrentId), tidy = tidy(item.torrentId))
 }

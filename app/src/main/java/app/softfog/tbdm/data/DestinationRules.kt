@@ -13,6 +13,8 @@ data class Resolved(
     val followsDefault: Boolean = from == null,
     /** Its show folder inside `Shows/` (D-137), when [category] is Shows and the torrent has one. */
     val show: ShowPlace? = null,
+    /** Tidy paths (D-142): each TorBox path of the torrent to its path below [destination]; null when not tidied. */
+    val tidy: Map<String, String>? = null,
 ) {
     /** The sorting folder (D-066) and the show folder (D-137) below [base]: the torrent's files go under it. */
     val destination: String get() {
@@ -25,10 +27,10 @@ data class Resolved(
     val flat: Boolean get() = category == Category.Shows && show?.flat == true
 
     /**
-     * The path below [destination] for a file whose TorBox path is [rawPath]: the path itself, or
-     * without its torrent folder when [flat].
+     * The path below [destination] for a file whose TorBox path is [rawPath]: its tidied path
+     * (D-142), else the path itself, or without its torrent folder when [flat].
      */
-    fun below(rawPath: String): String = if (flat && rawPath.contains('/')) rawPath.substringAfter('/') else rawPath
+    fun below(rawPath: String): String = tidy?.get(rawPath) ?: if (flat && rawPath.contains('/')) rawPath.substringAfter('/') else rawPath
 
     /** Where the file whose TorBox path is [rawPath] lives. Every place that works out a file's location uses this. */
     fun file(rawPath: String): java.io.File = java.io.File(destination, below(rawPath))

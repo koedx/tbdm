@@ -237,13 +237,17 @@ object ShowFolders {
  * show…"), "" for none ("Not part of a show"), or null to let it be detected again ("Automatic").
  */
 @kotlinx.serialization.Serializable
-data class ShowChoice(val folder: String?, val flat: Boolean = false, val rule: Long? = null) {
+data class ShowChoice(
+    val folder: String?, val flat: Boolean = false, val rule: Long? = null,
+    /** Tidy paths (D-142): true from Tidy existing files…; null keeps the torrent's own. */
+    val tidy: Boolean? = null,
+) {
     /** [old] with this choice; a collected torrent's category becomes Shows. Null when nothing is left to store. */
     fun applyTo(old: TorrentCategoryEntity?, key: String, now: String): TorrentCategoryEntity? {
         if (folder == null) return old?.copy(show = null, showFlat = false, showSource = null, showRule = null)
         val base = old ?: TorrentCategoryEntity(key, Category.Shows.name, ShowFolders.SOURCE_AUTO, now)
         val shows = if (base.category == Category.Shows.name) base else base.copy(category = Category.Shows.name, source = ShowFolders.SOURCE_USER, setAt = now)
-        return shows.copy(show = folder, showFlat = folder.isNotEmpty() && flat, showSource = ShowFolders.SOURCE_USER, showRule = rule.takeIf { folder.isNotEmpty() })
+        return shows.copy(show = folder, showFlat = folder.isNotEmpty() && flat, showSource = ShowFolders.SOURCE_USER, showRule = rule.takeIf { folder.isNotEmpty() }, tidy = tidy ?: shows.tidy)
     }
 
     companion object {

@@ -53,7 +53,7 @@ fun ShowFolderDialog(torrentName: String, current: String?, userSet: Boolean, on
                     current?.takeIf { it.isNotEmpty() }?.let { "Shows › " + it.replace("/", " › ") } ?: "No show folder: it keeps its own folder in Shows",
                     style = MaterialTheme.typography.bodyMedium,
                 )
-                ShowOption("Collect into show…", "Pick or edit the show folder; a smart folder can collect new episodes too") { onCollect() }
+                ShowOption("Collect into show…", "Pick or edit the show folder; a show rule can collect new episodes too") { onCollect() }
                 if (!current.isNullOrEmpty() || !userSet) ShowOption("Not part of a show", "It keeps its own folder in Shows") { onChoose(ShowChoice.NoShow) }
                 if (userSet) ShowOption("Automatic", "Detect the show from the name again") { onChoose(ShowChoice.Automatic) }
             }
@@ -119,7 +119,7 @@ fun CollectShowDialog(vm: LibraryViewModel, torrentIds: List<Long>, onDismiss: (
                 }
                 Row(Modifier.fillMaxWidth().clickable { keep = !keep }, verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = keep, onCheckedChange = { keep = it })
-                    Text("Keep as a smart folder: new torrents that match join it", style = MaterialTheme.typography.bodyMedium)
+                    Text("Keep as a show rule: new torrents that match join it", style = MaterialTheme.typography.bodyMedium)
                 }
                 TextButton(onClick = { advanced = !advanced }) { Text(if (advanced) "Hide advanced" else "Advanced: pattern") }
                 if (advanced) {
@@ -131,7 +131,7 @@ fun CollectShowDialog(vm: LibraryViewModel, torrentIds: List<Long>, onDismiss: (
                         isError = patternError != null,
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    if (d.existing) TextButton(onClick = { vm.forgetShowRule(d.rule.id); onDismiss() }) { Text("Forget this smart folder") }
+                    if (d.existing) TextButton(onClick = { vm.forgetShowRule(d.rule.id); onDismiss() }) { Text("Forget this show rule") }
                 }
                 val list = matches
                 Text(
@@ -172,8 +172,9 @@ private fun MatchRow(m: ShowFolders.Match) {
 }
 
 /**
- * Organize Shows… (D-139): the downloaded shows that aren't in a show folder, grouped by the show
- * folder they would go to, each group ticked. A tap on a group opens Collect into show… for its
+ * Tidy existing files… (D-139, D-142; was Organize Shows…): the downloaded shows that aren't in a
+ * show folder, or are but whose paths tidying would change, grouped by the show folder they would
+ * go to, each group ticked. A tap on a group opens Collect into show… for its
  * torrents (to rename it or change its pattern). Nothing moves until Organize; the moves then run
  * with the usual progress strip, and folders they leave empty are removed.
  */
@@ -188,15 +189,15 @@ fun OrganizeShowsDialog(vm: LibraryViewModel, onDismiss: () -> Unit) {
     val chosen = p?.groups.orEmpty().filter { it.first !in unticked }.flatMap { it.second }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Organize Shows") },
+        title = { Text("Tidy existing files") },
         text = {
             when {
-                p == null -> Text("Looking for downloaded episodes outside show folders…")
-                p.groups.isEmpty() && p.unknown.isEmpty() -> Text("Every downloaded show is already in its show folder.")
+                p == null -> Text("Looking for downloaded episodes outside show folders or with untidy paths…")
+                p.groups.isEmpty() && p.unknown.isEmpty() -> Text("Every downloaded show is already in its show folder, with tidy paths.")
                 else -> LazyColumn(Modifier.heightIn(max = 420.dp)) {
                     item {
                         Text(
-                            "${chosen.size} torrent(s), ${chosen.sumOf { it.files }} file(s), ${app.softfog.tbdm.download.formatBytes(chosen.sumOf { it.bytes })} move into show folders. " +
+                            "${chosen.size} torrent(s), ${chosen.sumOf { it.files }} file(s), ${app.softfog.tbdm.download.formatBytes(chosen.sumOf { it.bytes })} move into show folders or tidy paths. " +
                                 "Each file is copied, checked, then removed from its old place; folders left empty go. Started downloads move with their partial files.",
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.padding(bottom = 8.dp),
@@ -219,7 +220,11 @@ fun OrganizeShowsDialog(vm: LibraryViewModel, onDismiss: () -> Unit) {
                             Column(Modifier.fillMaxWidth().padding(start = 48.dp, bottom = 2.dp)) {
                                 Text(t.name, style = MaterialTheme.typography.bodySmall)
                                 Text(
-                                    "→ " + (t.place?.folder?.replace("/", " › ") ?: "?") + if (t.place?.flat == true) " (its own folder left out)" else "",
+                                    "→ " + (t.place?.folder?.replace("/", " › ") ?: "?") + when {
+                                        t.tidyOnly -> " (already there; paths tidied)"
+                                        t.place?.flat == true -> " (its own folder left out)"
+                                        else -> ""
+                                    },
                                     style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
@@ -243,7 +248,7 @@ fun OrganizeShowsDialog(vm: LibraryViewModel, onDismiss: () -> Unit) {
             }
         },
         confirmButton = {
-            TextButton(enabled = chosen.isNotEmpty(), onClick = { vm.organize(chosen); onDismiss() }) { Text("Organize ${chosen.size}") }
+            TextButton(enabled = chosen.isNotEmpty(), onClick = { vm.organize(chosen); onDismiss() }) { Text("Tidy ${chosen.size}") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )

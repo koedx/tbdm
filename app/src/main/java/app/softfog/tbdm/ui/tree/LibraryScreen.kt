@@ -184,8 +184,8 @@ fun LibraryScreen(
                             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                                 // Actions on the view and quick actions only; Settings is in the drawer (D-115).
                                 DropdownMenuItem(text = { Text("Speed limit") }, onClick = { menu = false; speedDialog = true })
-                                // Organize Shows (D-139): downloaded episodes outside show folders, reviewed before anything moves.
-                                DropdownMenuItem(text = { Text("Organize Shows…") }, onClick = { menu = false; organizing = true })
+                                // Tidy existing files (D-139, D-142): downloaded episodes outside show folders or with untidy paths, reviewed before anything moves.
+                                DropdownMenuItem(text = { Text("Tidy existing files…") }, onClick = { menu = false; organizing = true })
                             }
                         }
                     },
@@ -587,6 +587,11 @@ private fun TreeLine(row: TreeRow, shown: ShownName?, focused: Boolean, onTap: (
                 // A saved label opens "Where it is" (D-131); a not-found one opens Relink.
                 parts.forEach { p -> StatusPiece(p, dim, when { p.relink -> onRelink; p.lead is RowStatus.Lead.Storage -> onWhere; else -> null }) }
             }
+            // Line 3 (D-142): with clean names, a file's name on disk, so the clean name never hides it. It wraps.
+            if (node is Node.File && shown?.cleaned == true) Text(
+                (if (row.savedFiles > 0) "saved: " else "saves as: ") + node.name,
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
         // The right edge holds only the row's action (D-123): ⊕, filled when partly queued or saved (D-128), or ⊖.
         QuickAdd(RowStatus.action(row), onClick = onQuick)
@@ -736,6 +741,7 @@ private fun InfoPane(node: Node, vm: LibraryViewModel, defaultDestination: Strin
             showEmpty = showReason.second,
             showLocked = showInfo?.stored?.showSource == app.softfog.tbdm.data.ShowFolders.SOURCE_AUTO,
             flat = inShows && showInfo?.place?.flat == true,
+            tidied = showInfo?.tidy?.get(node.path),
         )
         val storageAway = app.softfog.tbdm.data.SavedPaths.locate(resolved.base, app.softfog.tbdm.storage.SafBackend.primaryRoot.path)
             ?.volumeId?.let { it != app.softfog.tbdm.data.SavedPaths.PRIMARY && it !in mounted } ?: false

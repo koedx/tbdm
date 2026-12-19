@@ -8,11 +8,12 @@ import kotlinx.serialization.json.Json
  * also in internal storage's Download/torbox (D-032, D-039, D-071): the whole job list,
  * destination rules, (since version 3, D-063) storage endpoints, saved copies and Watched marks, and
  * (since version 4, D-066) sorting folders, (since version 5, D-137) show folders and smart show folders,
+ * (since version 6, D-142) whether each torrent's paths are tidied,
  * so they survive an uninstall or cleared app data. Written atomically after changes.
  */
 @Serializable
 data class QueueBackup(
-    val version: Int = 5,
+    val version: Int = 6,
     val accountId: Long? = null,
     /** UTC, ISO-8601 with Z. */
     val writtenAt: String,
@@ -38,6 +39,8 @@ data class QueueBackup(
         val showFlat: Boolean = false,
         val showSource: String? = null,
         val showRule: Long? = null,
+        /** Tidy paths (D-142): absent before version 6, read as undecided (tidied only if nothing has started). */
+        val tidy: Boolean? = null,
     )
 
     @Serializable

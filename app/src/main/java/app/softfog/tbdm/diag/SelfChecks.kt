@@ -319,10 +319,14 @@ class SelfChecks(private val context: Context, private val graph: AppGraph) {
                     else -> null
                 }
             }
-            // Shows outside a show folder (D-139): Organize Shows… in the Library's ⋮ can bring them in.
+            // Shows outside a show folder (D-139): Tidy existing files… in the Library's ⋮ can bring them in.
             val outside = rows.count { it.category == app.softfog.tbdm.data.Category.Shows.name && it.show == "" }
-            val text = "Show folders ${if (on) "on" else "off"} · ${shows.size} show folder(s) in use, $singles single episode(s) in season folders · ${rules.size} smart folder(s)" +
-                (if (outside > 0) "\n$outside Shows torrent(s) keep their own folder (Organize Shows… in the Library's ⋮ can bring them in)" else "") +
+            // Tidy paths (D-142): torrents decided tidy, and those that keep TorBox's folders.
+            val tidy = rows.count { it.tidy == true }
+            val kept = rows.count { it.tidy == false }
+            val text = "Show folders ${if (on) "on" else "off"} · ${shows.size} show folder(s) in use, $singles single episode(s) in season folders · ${rules.size} show rule(s)" +
+                "\nTidy paths: $tidy torrent(s) tidied, $kept keep TorBox's folders (started before 0.7.29)" +
+                (if (outside > 0) "\n$outside Shows torrent(s) keep their own folder (Tidy existing files… in the Library's ⋮ can bring them in)" else "") +
                 if (broken.isEmpty()) "" else "\nNot usable (skipped when sorting; fix or forget them in Collect into show…):\n" + broken.joinToString("\n")
             return Outcome(if (broken.isEmpty()) CheckStatus.Pass else CheckStatus.Warn, text)
         }
