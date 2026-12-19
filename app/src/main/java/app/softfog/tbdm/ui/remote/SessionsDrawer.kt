@@ -83,6 +83,8 @@ fun SessionsDrawerSheet(
     onUpdates: () -> Unit,
     onSettings: () -> Unit,
     onAddTorrent: () -> Unit = {},
+    stats: DrawerStats? = null,
+    onRefreshStats: () -> Unit = {},
 ) {
     val peers by graph.peers.peers.collectAsStateWithLifecycle()
     val hosting by graph.peers.hosting.collectAsStateWithLifecycle()
@@ -94,6 +96,8 @@ fun SessionsDrawerSheet(
     ModalDrawerSheet {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 12.dp)) {
             Text("Sessions", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(16.dp))
+            // Queue, battery and free space, read when the drawer opens (D-140).
+            DrawerStatsLine(stats, onRefreshStats)
             NavigationDrawerItem(
                 label = { Column { Text("This device"); Text(name, style = MaterialTheme.typography.labelSmall) } },
                 selected = currentId == null,

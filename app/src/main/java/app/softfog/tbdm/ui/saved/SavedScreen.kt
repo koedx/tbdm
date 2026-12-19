@@ -232,10 +232,15 @@ fun SavedScreen(vm: LibraryViewModel, destination: String, onNavigate: (Dest) ->
                 else grouped.sortedBy { SavedFilter.best(it.second, ranks) }
                 torrents.forEach { (name, files) ->
                     val tKey = "t:${e.id}:${files.first().torrentKey}"
+                    // The folder line (D-140): the folder most of this torrent's files are in; a file elsewhere shows its own.
+                    val folderOf = { r: SavedFileEntity -> r.relPath.substringBeforeLast('/', "") }
+                    val groupFolder = files.groupingBy(folderOf).eachCount().maxByOrNull { it.value }?.key.orEmpty()
+                    val kind = app.softfog.tbdm.data.StorageKind.of(e)
                     val isOpen = open[tKey] ?: (ranks != null)
                     val tMissing = files.count { states[SavedPaths.recordKey(it)] == SavedState.Missing }
                     item(key = tKey) {
                         TorrentLine(name, files.size, files.sumOf { it.size }, tMissing, isOpen, allSelected = files.all { SavedPaths.recordKey(it) in selected },
+                            folder = app.softfog.tbdm.ui.tree.LocationLine.relative(kind, null, groupFolder) to "${e.name}: /$groupFolder",
                             onTap = {
                                 if (selected.isNotEmpty()) { toggleAll(selected, files) } else { open[tKey] = !isOpen }
                             },
@@ -247,6 +252,7 @@ fun SavedScreen(vm: LibraryViewModel, destination: String, onNavigate: (Dest) ->
                     if (isOpen) items(ordered, key = { "r:${SavedPaths.recordKey(it)}" }) { r ->
                         val k = SavedPaths.recordKey(r)
                         RecordLine(r, states[k], e.name, k in selected,
+                            folder = folderOf(r).takeIf { it != groupFolder }?.let { f -> app.softfog.tbdm.ui.tree.LocationLine.relative(kind, null, f) to "${e.name}: /$f" },
                             onTap = { if (selected.isNotEmpty()) toggle(selected, r) else if (states[k] == SavedState.Missing) ctl.openRelink(r) },
                             onLongPress = { toggle(selected, r) },
                             onRelink = { ctl.openRelink(r) },
@@ -337,7 +343,10 @@ private fun PlaceHeader(e: EndpointEntity, kind: String, files: Int, bytes: Long
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun TorrentLine(name: String, files: Int, bytes: Long, missing: Int, open: Boolean, allSelected: Boolean, onTap: () -> Unit, onLongPress: () -> Unit) {
+private fun TorrentLine(
+    name: String, files: Int, bytes: Long, missing: Int, open: Boolean, allSelected: Boolean, onTap: () -> Unit, onLongPress: () -> Unit,
+    folder: Pair<app.softfog.tbdm.ui.tree.LocationLine.Short, String>? = null,
+) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 48.dp)
             .background(if (allSelected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface)
@@ -358,13 +367,18 @@ private fun TorrentLine(name: String, files: Int, bytes: Long, missing: Int, ope
                 style = MaterialTheme.typography.bodySmall,
                 color = if (missing > 0) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            // Where its files are (D-140); the place's header already names the storage.
+            folder?.let { (short, full) -> app.softfog.tbdm.ui.tree.PathLineText(short, full, glyph = false) }
         }
     }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun RecordLine(r: SavedFileEntity, state: SavedState?, place: String, selected: Boolean, onTap: () -> Unit, onLongPress: () -> Unit, onRelink: () -> Unit) {
+private fun RecordLine(
+    r: SavedFileEntity, state: SavedState?, place: String, selected: Boolean, onTap: () -> Unit, onLongPress: () -> Unit, onRelink: () -> Unit,
+    folder: Pair<app.softfog.tbdm.ui.tree.LocationLine.Short, String>? = null,
+) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 48.dp)
             .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface)
@@ -388,6 +402,8 @@ private fun RecordLine(r: SavedFileEntity, state: SavedState?, place: String, se
                 style = MaterialTheme.typography.bodySmall,
                 color = if (state == SavedState.Missing) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            // Only when it isn't in its torrent's folder (moved or relinked, D-140).
+            folder?.let { (short, full) -> app.softfog.tbdm.ui.tree.PathLineText(short, full, glyph = false) }
         }
         // The right edge holds an action only (D-125): relink when not found, a status, not an
         // error (D-131). Attached or not is on the status line and in the place's header glyph.

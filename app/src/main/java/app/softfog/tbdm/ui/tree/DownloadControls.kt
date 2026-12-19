@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarHostState
@@ -147,7 +146,6 @@ fun DownloadStrip(vm: LibraryViewModel, onStart: () -> Unit, onOpenQueue: () -> 
     }
     Surface(tonalElevation = 2.dp, modifier = Modifier.fillMaxWidth()) {
         Column {
-            if (run.running && cur != null) LinearProgressIndicator(progress = { run.fraction }, modifier = Modifier.fillMaxWidth())
             Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f).combinedClickable(onClick = onOpenQueue, onLongClick = { menu = true })) {
                     val w = run.waiting
@@ -155,10 +153,10 @@ fun DownloadStrip(vm: LibraryViewModel, onStart: () -> Unit, onOpenQueue: () -> 
                         // Never silent (D-104): what the run waits for, and until when, in local time.
                         val until = w.untilEpochMillis?.takeIf { w.kind != app.softfog.tbdm.download.Waiting.Kind.Retry }
                             ?.let { " (at " + java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(it)) + ")" } ?: ""
-                        Text(cur?.let { "File ${run.index}/${run.count} · ${it.path.substringAfterLast('/')}" } ?: "Waiting", style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                        Text(cur?.let { "File ${run.index}/${run.count} · ${it.path.substringAfterLast('/')}" } ?: "Waiting", style = MaterialTheme.typography.labelLarge)
                         Text(w.text + until, style = MaterialTheme.typography.bodySmall, maxLines = 2)
                     } else if (run.running && cur != null) {
-                        Text("File ${run.index}/${run.count} · ${cur.path.substringAfterLast('/')}", style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                        Text("File ${run.index}/${run.count} · ${cur.path.substringAfterLast('/')}", style = MaterialTheme.typography.labelLarge)
                         Text(progressLine(run) + if (cap > 0) " · limit ${speedLabel(cap)}" else "", style = MaterialTheme.typography.bodySmall, maxLines = 1)
                     } else {
                         val status = when {
@@ -203,6 +201,8 @@ fun DownloadStrip(vm: LibraryViewModel, onStart: () -> Unit, onOpenQueue: () -> 
                     }
                 }
             }
+            // The file's progress under its text, on the 16 dp keyline like the storage gauge (D-140).
+            if (run.running && cur != null) app.softfog.tbdm.ui.common.Meter(run.fraction, Modifier.padding(bottom = 6.dp))
         }
     }
     report?.let { text ->
@@ -278,14 +278,15 @@ fun MoveStrip(vm: LibraryViewModel) {
     val m = move ?: return
     Surface(tonalElevation = 2.dp, modifier = Modifier.fillMaxWidth()) {
         Column {
-            LinearProgressIndicator(progress = { if (m.total > 0) (m.done.toFloat() / m.total).coerceIn(0f, 1f) else 0f }, modifier = Modifier.fillMaxWidth())
             Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(if (m.index == 0) "Preparing to move files…" else "Moving file ${m.index}/${m.count} · ${m.name}", style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                    Text(if (m.index == 0) "Preparing to move files…" else "Moving file ${m.index}/${m.count} · ${m.name}", style = MaterialTheme.typography.labelLarge)
                     Text("${formatBytes(m.done)} of ${formatBytes(m.total)}", style = MaterialTheme.typography.bodySmall)
                 }
                 OutlinedButton(onClick = vm::cancelMove) { Text("Cancel") }
             }
+            // Under the text, on the 16 dp keyline like every gauge (D-140).
+            app.softfog.tbdm.ui.common.Meter(if (m.total > 0) (m.done.toFloat() / m.total).coerceIn(0f, 1f) else 0f, Modifier.padding(bottom = 6.dp))
         }
     }
 }

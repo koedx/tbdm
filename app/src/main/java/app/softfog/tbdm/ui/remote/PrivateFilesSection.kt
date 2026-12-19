@@ -19,8 +19,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import app.softfog.tbdm.AppGraph
@@ -102,7 +100,7 @@ private fun ExportKeyDialog(graph: AppGraph, onDone: () -> Unit) {
     var again by remember { mutableStateOf("") }
     var text by remember { mutableStateOf<String?>(null) }
     var working by remember { mutableStateOf(false) }
-    val clipboard = LocalClipboardManager.current
+    val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
     AlertDialog(
         onDismissRequest = { if (!working) onDone() },
@@ -125,7 +123,7 @@ private fun ExportKeyDialog(graph: AppGraph, onDone: () -> Unit) {
         },
         confirmButton = {
             val t = text
-            if (t != null) TextButton(onClick = { clipboard.setText(AnnotatedString(t)) }) { Text("Copy") }
+            if (t != null) TextButton(onClick = { app.softfog.tbdm.ui.common.Copy.text(context, "TBxDM key", t, "the protected key", sensitive = true) }) { Text("Copy") }
             else TextButton(enabled = !working && pass.length >= 8 && pass == again, onClick = {
                 working = true
                 scope.launch { text = withContext(Dispatchers.Default) { graph.privateKeys.export(pass.toCharArray()) }; working = false }

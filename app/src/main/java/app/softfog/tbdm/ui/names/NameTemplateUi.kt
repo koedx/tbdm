@@ -138,7 +138,7 @@ private fun PreviewLine(raw: String, shown: ShownName) {
     Column(Modifier.padding(vertical = 2.dp)) {
         Text(shown.name, style = MaterialTheme.typography.bodyMedium)
         if (shown.badges.isNotEmpty()) Text(shown.badges.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (shown.cleaned) Text(raw, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline, maxLines = 1)
+        if (shown.cleaned) Text(raw, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
     }
 }
 

@@ -695,13 +695,12 @@ private fun InfoPane(node: Node, vm: LibraryViewModel, defaultDestination: Strin
     var collecting by remember(node.key) { mutableStateOf(false) }
     val inShows = category == Category.Shows
     // Copy sort diagnostics (D-127): from the Sort into dialog and the sorting group's long press.
-    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    val context = androidx.compose.ui.platform.LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val copySortDiagnostics: () -> Unit = {
         scope.launch {
             val text = vm.sortDiagnostics(node.owningTorrentId, node.path.substringBefore('/'))
-            clipboard.setText(androidx.compose.ui.text.AnnotatedString(text))
-            vm.say("Sort diagnostics copied: paste them into the chat about auto-sorting")
+            app.softfog.tbdm.ui.common.Copy.text(context, "TBxDM sort diagnostics", text, "the sort diagnostics: paste them into the chat about auto-sorting")
         }
     }
     // Watched acts on the selection (D-121): while files under this item are selected, only
@@ -721,6 +720,7 @@ private fun InfoPane(node: Node, vm: LibraryViewModel, defaultDestination: Strin
         // the full path with Copy; a tap on TorBox's names does too, as there is nothing to change.
         val endpoints by vm.saved.endpoints.collectAsStateWithLifecycle()
         val mounted by vm.saved.mounted.collectAsStateWithLifecycle()
+        val showReason = Breadcrumb.showReason(showInfo?.stored, showFolders, showInfo?.started ?: true)
         val crumbs = Breadcrumb.of(
             base = resolved.base,
             sortFolder = category.folder,
@@ -732,7 +732,8 @@ private fun InfoPane(node: Node, vm: LibraryViewModel, defaultDestination: Strin
             sortable = info != null,
             primaryRoot = app.softfog.tbdm.storage.SafBackend.primaryRoot.path,
             show = if (inShows && showInfo != null) showInfo?.place?.folder?.split('/').orEmpty() else null,
-            showCaption = showCaption(showInfo?.stored, showFolders),
+            showCaption = showReason.first,
+            showEmpty = showReason.second,
             showLocked = showInfo?.stored?.showSource == app.softfog.tbdm.data.ShowFolders.SOURCE_AUTO,
             flat = inShows && showInfo?.place?.flat == true,
         )
@@ -807,16 +808,6 @@ private fun categoryCaption(stored: TorrentCategoryEntity?, autoSort: Boolean): 
 /** One height for every breadcrumb pill: labelLarge's 20 sp line plus 4 dp above and below. */
 private val BREADCRUMB_PILL_HEIGHT = 28.dp
 
-/**
- * The show group's caption (D-137): "auto" (detected; with a lock once the first download fixed
- * it), "set" (you chose it), "kept" (sorted before show folders) or "off".
- */
-private fun showCaption(stored: TorrentCategoryEntity?, on: Boolean): String = when {
-    stored?.show == null -> if (on) "auto" else "off"
-    stored.showSource == app.softfog.tbdm.data.ShowFolders.SOURCE_USER -> "set"
-    stored.showSource == app.softfog.tbdm.data.ShowFolders.SOURCE_AUTO -> "auto"
-    else -> "kept"
-}
 
 /**
  * The breadcrumb (D-123): each group a tonal pill of its pieces joined by ›, a caption under it.
@@ -826,7 +817,7 @@ private fun showCaption(stored: TorrentCategoryEntity?, on: Boolean): String = w
 @OptIn(ExperimentalFoundationApi::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun BreadcrumbLine(crumbs: Breadcrumb.Crumbs, storageAway: Boolean, onCopySortDiagnostics: (() -> Unit)?, onOpen: (Breadcrumb.Kind) -> Unit, captions: Boolean = true) {
-    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    val context = androidx.compose.ui.platform.LocalContext.current
     var popup by remember(crumbs.fullPath) { mutableStateOf<Breadcrumb.Kind?>(null) }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         crumbs.groups.forEachIndexed { i, g ->
@@ -854,7 +845,7 @@ private fun BreadcrumbLine(crumbs: Breadcrumb.Crumbs, storageAway: Boolean, onCo
                                 Icon(painterResource(R.drawable.ic_home), contentDescription = "torbox folder", tint = ink, modifier = Modifier.size(16.dp))
                                 if (below.isNotEmpty()) Text(" › " + below.joinToString(" › "), style = MaterialTheme.typography.labelLarge, color = ink)
                             } else Text(
-                                if (g.pieces.isEmpty()) (if (g.kind == Breadcrumb.Kind.Show) "no show folder" else "no sorting folder") else g.pieces.joinToString(" › "),
+                                g.label,
                                 style = MaterialTheme.typography.labelLarge,
                                 color = ink,
                             )
@@ -870,7 +861,7 @@ private fun BreadcrumbLine(crumbs: Breadcrumb.Crumbs, storageAway: Boolean, onCo
                     DropdownMenuItem(
                         text = { Text("Copy path") },
                         leadingIcon = { Icon(painterResource(R.drawable.ic_content_paste), contentDescription = null) },
-                        onClick = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(crumbs.fullPath)); popup = null },
+                        onClick = { app.softfog.tbdm.ui.common.Copy.text(context, "Path", crumbs.fullPath, "the path"); popup = null },
                     )
                     if (g.kind == Breadcrumb.Kind.Sorting && onCopySortDiagnostics != null) DropdownMenuItem(
                         text = { Text("Copy sort diagnostics") },
@@ -891,7 +882,7 @@ private fun CategoryDialog(torrentName: String, current: Category, detected: Cat
         title = { Text("Sort into") },
         text = {
             Column {
-                Text(torrentName, style = MaterialTheme.typography.bodySmall, maxLines = 2)
+                Text(torrentName, style = MaterialTheme.typography.bodySmall)
                 Category.entries.forEach { c ->
                     Row(
                         Modifier.fillMaxWidth().clickable { onPick(c) }.padding(vertical = 4.dp),

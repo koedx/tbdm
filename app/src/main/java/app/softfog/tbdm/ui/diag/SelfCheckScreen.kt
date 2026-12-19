@@ -2,8 +2,6 @@ package app.softfog.tbdm.ui.diag
 
 import app.softfog.tbdm.ui.remote.hostName
 import android.Manifest
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -114,7 +112,7 @@ fun SelfCheckScreen(graph: AppGraph, onBackupNow: () -> Unit, onBack: () -> Unit
                 title = { Text("Self-check") },
                 navigationIcon = { BackAction(onBack) },
                 actions = {
-                    TextButton(onClick = { copyReport(context, graph.peers.deviceName.value, results); say("Report copied") }, enabled = results.isNotEmpty()) { Text("Copy report") }
+                    TextButton(onClick = { copyReport(context, graph.peers.deviceName.value, results) }, enabled = results.isNotEmpty()) { Text("Copy report") }
                 },
             )
         },
@@ -162,7 +160,7 @@ fun HostSelfCheckScreen(remote: app.softfog.tbdm.remote.RemoteClient, onBack: ()
                 title = { Text("Self-check on $name") },
                 navigationIcon = { BackAction(onBack) },
                 actions = {
-                    TextButton(onClick = { copyReport(context, name, results); say("Report copied") }, enabled = results.isNotEmpty()) { Text("Copy report") }
+                    TextButton(onClick = { copyReport(context, name, results) }, enabled = results.isNotEmpty()) { Text("Copy report") }
                 },
             )
         },
@@ -237,10 +235,8 @@ private fun statusColor(s: CheckStatus): Color = when (s) {
     CheckStatus.Info, CheckStatus.Skipped -> MaterialTheme.colorScheme.onSurfaceVariant
 }
 
-fun copyReport(context: Context, device: String, results: List<CheckResult>) {
-    context.getSystemService(ClipboardManager::class.java)
-        .setPrimaryClip(ClipData.newPlainText("TBxDM self-check", SelfCheckReport.text(device, results)))
-}
+fun copyReport(context: Context, device: String, results: List<CheckResult>): Boolean =
+    app.softfog.tbdm.ui.common.Copy.text(context, "TBxDM self-check", SelfCheckReport.text(device, results), "the self-check report")
 
 /** The Android settings page a Fix opens, for this app. */
 private fun open(context: Context, kind: FixKind): Intent? {

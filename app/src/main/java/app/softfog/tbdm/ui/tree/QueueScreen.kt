@@ -175,8 +175,7 @@ fun QueueScreen(vm: LibraryViewModel, onBack: () -> Unit, onNavigate: (Dest) -> 
                     ) {
                         Text(
                             "Saving to $destination ›", style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
-                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f, fill = false),
                         )
                         // The version opens About (D-130).
                         app.softfog.tbdm.ui.common.VersionLabel(prefix = " · ")
@@ -222,6 +221,19 @@ fun QueueScreen(vm: LibraryViewModel, onBack: () -> Unit, onNavigate: (Dest) -> 
                 }
                 vm.moveJobTo(item, target)
             }
+            // The location line (D-140), as on Completed: folder only, left out when it repeats the row above.
+            val viewPrefs = (androidx.compose.ui.platform.LocalContext.current.applicationContext as app.softfog.tbdm.TbdmApp).graph.viewPrefs
+            val locationMode by viewPrefs.location.collectAsStateWithLifecycle()
+            val jobFolders by vm.jobFolders.collectAsStateWithLifecycle()
+            val activeRows = remember(order, skipped) { order + skipped }
+            val activeLocation = remember(activeRows, jobFolders, locationMode) {
+                if (locationMode == app.softfog.tbdm.ui.common.LocationMode.Off) emptyMap()
+                else activeRows.map { jobFolders[it.torrentId to it.fileId] }
+                    .let { f -> LocationLine.shown(f).withIndex().filter { it.value }.associate { (activeRows[it.index].torrentId to activeRows[it.index].fileId) to f[it.index]!! } }
+            }
+            val endpoints by vm.saved.endpoints.collectAsStateWithLifecycle()
+            val endpointNames = remember(endpoints) { endpoints.mapNotNull { e -> e.volumeId?.let { it to e.name } }.toMap() }
+            androidx.compose.runtime.CompositionLocalProvider(LocalLocationNames provides endpointNames) {
             LazyColumn(Modifier.fillMaxSize().padding(padding), state = listState) {
                 if (run.problems.isNotEmpty() && !run.running) {
                     item(key = "problems") {
@@ -248,6 +260,8 @@ fun QueueScreen(vm: LibraryViewModel, onBack: () -> Unit, onNavigate: (Dest) -> 
                                 item, gone = (item.torrentId to item.fileId) !in present, run = run, away = away[item.torrentId to item.fileId],
                                 checked = "f${item.torrentId}:${item.fileId}" in selectedKeys, onLongPress = { vm.toggleJob(item) }, onClick = { tap(item) },
                                 lifted = isDragging,
+                                location = activeLocation[item.torrentId to item.fileId],
+                                fullLocation = locationMode == app.softfog.tbdm.ui.common.LocationMode.Full,
                                 handle = {
                                     Icon(
                                         painterResource(R.drawable.ic_drag_handle),
@@ -271,10 +285,15 @@ fun QueueScreen(vm: LibraryViewModel, onBack: () -> Unit, onNavigate: (Dest) -> 
                     }
                     itemsIndexed(skipped, key = { _, q -> "s" + jobKey(q) }) { _, item ->
                         SwipeJob(item, vm, enabled = !selecting) {
-                            QueueLine(item, gone = (item.torrentId to item.fileId) !in present, run = run, away = away[item.torrentId to item.fileId], checked = "f${item.torrentId}:${item.fileId}" in selectedKeys, onLongPress = { vm.toggleJob(item) }, onClick = { tap(item) })
+                            QueueLine(
+                                item, gone = (item.torrentId to item.fileId) !in present, run = run, away = away[item.torrentId to item.fileId], checked = "f${item.torrentId}:${item.fileId}" in selectedKeys, onLongPress = { vm.toggleJob(item) }, onClick = { tap(item) },
+                                location = activeLocation[item.torrentId to item.fileId],
+                                fullLocation = locationMode == app.softfog.tbdm.ui.common.LocationMode.Full,
+                            )
                         }
                     }
                 }
+            }
             }
         }
       }
@@ -348,7 +367,7 @@ private fun CompletedTab(
     // it) and on a row whose folder is the same as the row's above.
     val viewPrefs = (androidx.compose.ui.platform.LocalContext.current.applicationContext as app.softfog.tbdm.TbdmApp).graph.viewPrefs
     val locationMode by viewPrefs.location.collectAsStateWithLifecycle()
-    val folders by vm.completedFolders.collectAsStateWithLifecycle()
+    val folders by vm.jobFolders.collectAsStateWithLifecycle()
     val showLocation = remember(lines, folders, locationMode, view.folders) {
         if (locationMode == app.softfog.tbdm.ui.common.LocationMode.Off || view.folders) emptyMap()
         else lines.map { (it as? CompletedLine.File)?.job?.item?.let { i -> folders[i.torrentId to i.fileId] } }
@@ -472,48 +491,8 @@ private fun CompletedFolderLine(line: CompletedLine.Folder, onToggle: () -> Unit
     HorizontalDivider()
 }
 
-/**
- * The location line (D-138): short, from the storage's glyph and ⌂ (one line, cut in the middle),
- * or the full folder. A tap shows the full folder with Copy path, as the breadcrumb does; the row's
- * own long press stays selection.
- */
-@Composable
-private fun LocationText(folder: String, full: Boolean) {
-    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
-    var popup by remember(folder) { mutableStateOf(false) }
-    val vmEndpoints = LocalLocationNames.current
-    Box {
-        Row(
-            Modifier.clickable(onClickLabel = "Show the full folder") { popup = true }.padding(top = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            val ink = MaterialTheme.colorScheme.onSurfaceVariant
-            if (full) {
-                Text("→ $folder", style = MaterialTheme.typography.bodySmall, color = ink, maxLines = 2)
-            } else {
-                val s = remember(folder, vmEndpoints) { LocationLine.short(folder, app.softfog.tbdm.storage.SafBackend.primaryRoot.path) { id -> vmEndpoints[id]?.let(Breadcrumb::shortName) } }
-                app.softfog.tbdm.ui.common.StorageGlyph(s.kind.bit, away = false, size = 12.dp)
-                s.storage?.let { Text(" $it", style = MaterialTheme.typography.bodySmall, color = ink, maxLines = 1) }
-                if (s.home) Icon(painterResource(R.drawable.ic_home), contentDescription = "torbox folder", tint = ink, modifier = Modifier.padding(start = 2.dp).size(13.dp))
-                if (s.pieces.isNotEmpty()) Text(
-                    " › " + s.below(), style = MaterialTheme.typography.bodySmall, color = ink, maxLines = 1,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.MiddleEllipsis,
-                )
-            }
-        }
-        DropdownMenu(expanded = popup, onDismissRequest = { popup = false }) {
-            Text(folder, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).then(Modifier.widthIn(max = 320.dp)))
-            DropdownMenuItem(
-                text = { Text("Copy path") },
-                leadingIcon = { Icon(painterResource(R.drawable.ic_content_paste), contentDescription = null) },
-                onClick = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(folder)); popup = false },
-            )
-        }
-    }
-}
-
 /** Saved endpoint names by volume id, for the location line's storage names (D-138). */
-private val LocalLocationNames = androidx.compose.runtime.staticCompositionLocalOf<Map<String, String>> { emptyMap() }
+internal val LocalLocationNames = androidx.compose.runtime.staticCompositionLocalOf<Map<String, String>> { emptyMap() }
 
 /** A finished job: name; when, how long, average and peak speed; where it was saved. */
 @Composable
@@ -574,12 +553,16 @@ internal fun completedStats(item: QueueItemEntity, entry: JournalEntity?): Strin
     }
 }
 
-/** One job: position, name, path, size and its state (with the reason when it needs attention). */
+/**
+ * One job on Active, with the same anatomy as a Completed row (D-140): number, file name, size,
+ * state, then the location line (its folder; the name is already the title).
+ */
 @Composable
 @OptIn(ExperimentalFoundationApi::class)
 private fun QueueLine(
     item: QueueItemEntity, gone: Boolean, run: app.softfog.tbdm.download.RunState, away: String?, checked: Boolean, onLongPress: () -> Unit, onClick: () -> Unit,
     lifted: Boolean = false, handle: (@Composable () -> Unit)? = null,
+    location: String? = null, fullLocation: Boolean = false,
 ) {
     val live = run.running && run.current?.let { it.torrentId == item.torrentId && it.fileId == item.fileId } == true
     val bytes = if (live) run.done else item.bytesOnDisk
@@ -616,7 +599,7 @@ private fun QueueLine(
         Column(Modifier.weight(1f).padding(vertical = 10.dp)) {
             JobTitle(item)
             Text(
-                item.path + " · " + formatBytes(item.size) + if (gone) " · no longer on TorBox" else "",
+                formatBytes(item.size) + if (gone) " · no longer on TorBox" else "",
                 style = MaterialTheme.typography.bodySmall,
                 color = if (gone) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -626,6 +609,7 @@ private fun QueueLine(
                 color = if (state == JobState.NeedsAttention) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
             )
             away?.let { AwayBadge(it) }
+            location?.let { LocationText(it, full = fullLocation) }
         }
         handle?.invoke()
     }
@@ -760,7 +744,7 @@ internal fun MoveToDialog(vm: LibraryViewModel, count: Int, onDismiss: () -> Uni
                     modifier = Modifier.padding(bottom = 8.dp),
                 )
                 TextButton(onClick = { onDismiss(); vm.moveSelectedJobsTo(app.softfog.tbdm.data.FOLLOW_DEFAULT) }) {
-                    Text("Default folder ($default)", maxLines = 2)
+                    Text("Default folder ($default)")
                 }
                 Text(
                     "They follow the default from then on, also when it changes.",

@@ -47,3 +47,16 @@ object AppLog {
     fun clear() { core?.clear() }
     fun sizeBytes(): Long = core?.sizeBytes() ?: 0
 }
+
+/**
+ * [runCatching] for coroutines (D-140): a cancellation is passed on, not caught as a failure. A
+ * flow's `mapLatest` cancels its previous block when a newer value arrives; caught by plain
+ * `runCatching`, that showed up in the log as "E … Child of the scoped flow was cancelled".
+ */
+inline fun <T> catchingFailures(block: () -> T): Result<T> = try {
+    Result.success(block())
+} catch (e: kotlinx.coroutines.CancellationException) {
+    throw e
+} catch (e: Throwable) {
+    Result.failure(e)
+}

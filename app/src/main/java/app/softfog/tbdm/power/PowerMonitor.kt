@@ -6,6 +6,7 @@ import android.content.IntentFilter
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.BatteryManager
+import android.os.Build
 import android.os.Process
 import android.os.SystemClock
 import app.softfog.tbdm.log.AppLog
@@ -21,6 +22,9 @@ import java.time.temporal.ChronoUnit
 
 /** A battery reading. Fields a device doesn't report are null (UNVERIFIED on the tablet and phone). */
 data class BatteryReading(val percent: Int?, val chargeUah: Long?, val plugged: Boolean, val tempTenthsC: Int?)
+
+/** The battery now, with Android's time to full while charging and the run's own time to empty (D-140); null where unknown. */
+data class BatteryEstimate(val reading: BatteryReading, val toFullMs: Long?, val toEmptyMs: Long?)
 
 /**
  * One download run's power record (spec 20-power.md): what it cost in battery and CPU, with the
@@ -109,6 +113,24 @@ class PowerMonitor(private val context: Context, private val power: Power) {
         val plugged = (sticky?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0
         val temp = sticky?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)?.takeIf { it != Int.MIN_VALUE }
         return BatteryReading(pct, charge, plugged, temp)
+    }
+
+    /**
+     * The battery now with what can be said about time (D-140): Android's own estimate to full while
+     * charging (API 28+, when it has one), else, during a measured download run on battery, an
+     * estimate to empty at the run's own drain. Android has no public estimate to empty.
+     */
+    @Synchronized
+    fun estimate(): BatteryEstimate {
+        val r = reading()
+        val toFull = if (r.plugged && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            context.getSystemService(BatteryManager::class.java).computeChargeTimeRemaining().takeIf { it > 0 }
+        } else null
+        val s = start
+        val toEmpty = if (!r.plugged && startedAt != null && s != null && !charging) {
+            emptyInMs(s.chargeUah, r.chargeUah, s.percent, r.percent, SystemClock.elapsedRealtime() - startMs)
+        } else null
+        return BatteryEstimate(r, toFull, toEmpty)
     }
 
     @Synchronized
@@ -213,6 +235,26 @@ class PowerMonitor(private val context: Context, private val power: Power) {
         private const val INTERVAL_MS = 10 * 60 * 1000L
         private const val KEEP = 100
         private val JSON = Json { ignoreUnknownKeys = true }
+
+        /**
+         * Time to empty at the drain seen since [elapsedMs] ago (D-140): from the charge counter
+         * (µAh) when both readings have one, else from percent. Null under 10 minutes or without a
+         * drop, when any figure would be noise.
+         */
+        fun emptyInMs(startUah: Long?, nowUah: Long?, startPct: Int?, nowPct: Int?, elapsedMs: Long): Long? {
+            if (elapsedMs < 10 * 60 * 1000L) return null
+            if (startUah != null && nowUah != null && startUah > nowUah) return (nowUah.toDouble() / (startUah - nowUah) * elapsedMs).toLong()
+            if (startPct != null && nowPct != null && startPct > nowPct) return (nowPct.toDouble() / (startPct - nowPct) * elapsedMs).toLong()
+            return null
+        }
+
+        /** "82%, charging, full in 40 min" / "64%, ≈ 5 h 10 min left at this rate". */
+        fun estimateText(e: BatteryEstimate): String = buildString {
+            append("${e.reading.percent ?: "?"}%")
+            if (e.reading.plugged) append(", charging")
+            e.toFullMs?.let { append(", full in ").append(app.softfog.tbdm.download.formatDuration(it / 1000)) }
+            e.toEmptyMs?.let { append(", ≈ ").append(app.softfog.tbdm.download.formatDuration(it / 1000)).append(" left at this rate") }
+        }
 
         fun describe(r: BatteryReading) = buildString {
             append("battery ${r.percent ?: "?"}%")

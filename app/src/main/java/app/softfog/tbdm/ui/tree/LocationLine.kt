@@ -28,6 +28,17 @@ object LocationLine {
     }
 
     /**
+     * A folder given relative to its storage's root ([relFolder], as Saved records hold it, D-140):
+     * the same short form, for a storage that may not be attached now.
+     */
+    fun relative(kind: StorageKind, storage: String?, relFolder: String): Short {
+        val rel = relFolder.trim('/')
+        val home = rel == TBXDM_ROOT || rel.startsWith("$TBXDM_ROOT/")
+        val below = (if (home) rel.removePrefix(TBXDM_ROOT) else rel).split('/').filter { it.isNotEmpty() }
+        return Short(kind, storage, home, below)
+    }
+
+    /**
      * Which rows show their line: a row whose folder is the same as the row just above it in the
      * list leaves it out, as the reader already has it. [folders] are the rows' folders in list
      * order, null where a header or folder line breaks the run.

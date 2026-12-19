@@ -26,7 +26,26 @@ object Breadcrumb {
      * hold the storage's name (left out for internal storage, whose glyph says it) and what is below.
      * [locked] draws a lock beside the caption: the sorting folder was fixed at the first download.
      */
-    data class Group(val kind: Kind, val pieces: List<String>, val caption: String, val home: Boolean = false, val locked: Boolean = false)
+    data class Group(val kind: Kind, val pieces: List<String>, val caption: String, val home: Boolean = false, val locked: Boolean = false, val empty: String = "") {
+        /** What the pill says: its pieces, else why it has none (D-140). */
+        val label: String get() = if (pieces.isNotEmpty()) pieces.joinToString(" › ") else empty.ifEmpty { if (kind == Kind.Show) "no show folder" else "no sorting folder" }
+    }
+
+    /**
+     * The show group's caption and, when it has no folder, the reason its pill says instead of a
+     * bare "no show folder" (D-140). [stored] is the torrent's row, [on] the One folder per show
+     * setting, [started] whether any of its files has started. A row from before show folders
+     * (no source) is "kept" only once files have started; otherwise it is decided anew, like none.
+     */
+    fun showReason(stored: app.softfog.tbdm.data.TorrentCategoryEntity?, on: Boolean, started: Boolean): Pair<String, String> {
+        val open = stored?.show == null || (stored.legacyNone && !started)
+        return when {
+            open -> if (on) "auto" to "not detected" else "off" to "show folders off"
+            stored!!.showSource == app.softfog.tbdm.data.ShowFolders.SOURCE_USER -> "set" to "own folder"
+            stored.showSource == app.softfog.tbdm.data.ShowFolders.SOURCE_AUTO -> "auto" to "not detected"
+            else -> "kept" to "kept as it was"
+        }
+    }
 
     data class Crumbs(
         val groups: List<Group>,
@@ -68,6 +87,8 @@ object Breadcrumb {
         show: List<String>? = null,
         showCaption: String = "",
         showLocked: Boolean = false,
+        /** What the show pill says when [show] is empty (D-140). */
+        showEmpty: String = "",
         /** A single episode in its season folder: TorBox's torrent folder is left out (D-137). */
         flat: Boolean = false,
     ): Crumbs {
@@ -91,7 +112,7 @@ object Breadcrumb {
         val groups = listOfNotNull(
             Group(Kind.Destination, head, destinationCaption, home = home),
             if (sortFolder != null || sortable) Group(Kind.Sorting, listOfNotNull(sortFolder), sortCaption, locked = sortLocked && sortFolder != null) else null,
-            show?.let { Group(Kind.Show, it, showCaption, locked = showLocked && it.isNotEmpty()) },
+            show?.let { Group(Kind.Show, it, showCaption, locked = showLocked && it.isNotEmpty(), empty = showEmpty) },
             Group(Kind.TorBox, torbox, "from TorBox"),
         ).filterNot { it.kind == Kind.TorBox && it.pieces.isEmpty() }
         val full = listOfNotNull(base.trimEnd('/'), sortFolder, show?.joinToString("/")?.takeIf { it.isNotEmpty() }, torbox.joinToString("/").takeIf { it.isNotEmpty() }).joinToString("/")

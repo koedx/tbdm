@@ -8,6 +8,16 @@ starts with its highlights; changes land in Unreleased with the commit that make
 ## [Unreleased]
 
 ### Highlights
+- Active rows now read like Completed rows: name, size, state, then one line saying which folder the file goes to (shown only when it differs from the row above). The full TorBox path is gone from the row; tap the folder line for the full path and Copy
+- File names and paths wrap instead of being cut short with "…", everywhere
+- Saved shows the folder each torrent's files are in, starting at ⌂
+- The storage bar and the download progress bar now line up, both under their text
+- In the details, a show without a show folder says why: not detected, show folders off, own folder, or kept as it was. Torrents from before show folders with nothing downloaded yet now get a show folder like new ones
+- The Diagnostics log shows a date header per day that stays at the top while you scroll, and each line only its time and level (06:52:18 E …); long press a line for the stored UTC line and Copy line. Copy and Share keep the full UTC times
+- Every Copy says it worked (on Android 13 and later, Android's own confirmation does)
+- ☰ shows queue, battery and free space at the top, read when it opens; ⟳ reads them again
+- Diagnostics → Power shows time to full while charging, and an estimate of time to empty during a download run
+- The log no longer fills with "Couldn't read storage use … cancelled" errors
 - Organize Shows… (Library ⋮): episodes you downloaded before show folders, or with them off, are listed by show with what would move; tick the shows you want and Organize moves them in and removes the folders left empty
 - Library and Transfers show the storage your downloads use: "12.4 GiB free of 29.7 GiB · queue needs 3.1 GiB" with a slim bar that turns amber when little would be left and red when the queue won't fit. Tap it to change the download folder
 - Completed rows show where each file is in one short line, starting at ⌂ (Shows › Severance (2022) › Season 02), only when it differs from the row above; tap it for the full path and Copy. Filter menu → Location: Short · Full · Off

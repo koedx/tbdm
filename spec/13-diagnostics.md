@@ -14,7 +14,8 @@ The app keeps its own log so a problem can be found without adb (D-049).
 - **Self-check** at the top right runs the checks of `21-self-check.md` and offers fixes.
 - **Power** at the top right opens battery saver, the test switches and the per-run power records (`20-power.md`).
 - Another TBxDM attached to this session reads this log in its remote Diagnostics view (`18-sessions.md`).
-- Level chips, a text filter, Refresh, Copy, Share (the newest 100,000 characters as text) and Clear. Shows how many lines and how many bytes the log has.
+- Level chips, a text filter, Refresh, Copy, Share (the newest 100,000 characters as text) and Clear. Shows how many lines and how many bytes the log has. Copy says it worked (`14-ui-conventions.md`, Feedback).
+- **Viewer (D-140):** the file is unchanged (UTC, milliseconds, for Copy and Share). The list shows a header per local day (`Sat, Dec 19`, the year when not this year, and the UTC offset), pinned while its lines scroll, and each line starts with its local time of day (`06:52:18`, or `6:52:18 AM` when the system uses a 12-hour clock) and the level letter in its colour (E error, W tertiary, others muted). A long press on a line shows the stored line with **Copy line**. `LogView`, `LogViewTest`.
 
 ## Start/Resume button
 - Never disabled. A tap that can't act says why in a message.

@@ -370,7 +370,7 @@ private fun EntryLine(e: JournalEntity) {
             "avg ${formatBytes(e.avgBytesPerSecond)}/s · peak ${formatBytes(e.peakBytesPerSecond)}/s" + if (e.resumed) " · resumed (last session ${formatBytes(e.bytesFetched)})" else "",
             style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary,
         )
-        Text("→ ${e.destination}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        Text("→ ${e.destination}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     HorizontalDivider()
 }

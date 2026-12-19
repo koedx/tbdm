@@ -50,6 +50,7 @@ Built in 0.6.0: hosting, pairing, the Owner role and the drawer. Since 0.7.0 an 
 - **Sessions**: **This device** first, then each remembered host: name (nickname rules above), address, last seen (local time). The open session is highlighted. Tap opens that session; this device's own session keeps running. Row ⋮: **Edit** (nickname, note, address and port), **Forget** (asks first). Then **Add session**.
 - Divider, then the places used now and then: **Remote access** ("Hosting · 2 attached" or "Not hosting"), **Storage** (Settings at its Storage section), **TorBox account** (the accounts screen), **Diagnostics** (Self-check, log, power records). Settings comes last; below it a version footer (D-119), "TBxDM v0.7.5 (run) · date", opens About with the update card; when a build is offered it says "<build> available · tap to update" and shows a dot.
 - Divider, then **Settings** last (D-115).
+- **Stats line (D-140)** under the drawer's title: this device's queue ("5 queued · 7.4 GiB left"), battery (with time to full or empty when known, `20-power.md`) and free space of the default folder's storage. Read when the drawer opens and from its ⟳, never polled. In a remote session: the host's name, battery and free space from its `info`.
 - In a remote session, Storage, Diagnostics and Settings open the host's (the same screens, D-110); TorBox account, Remote access and Updates stay this device's.
 
 ## Updating the host (D-116)

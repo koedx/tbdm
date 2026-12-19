@@ -1,13 +1,11 @@
 package app.softfog.tbdm.ui.tree
 
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.DropdownMenu
@@ -21,11 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.softfog.tbdm.data.SavedPaths
@@ -63,21 +57,24 @@ fun StorageLine(vm: LibraryViewModel) {
             Modifier.fillMaxWidth().combinedClickable(
                 onClickLabel = "Change the default download folder", onClick = { changeDefault = true },
                 onLongClickLabel = "Show storage details", onLongClick = { details = true },
-            ).padding(horizontal = 16.dp, vertical = 4.dp),
+            ).padding(vertical = 4.dp),
         ) {
             uses.forEach { u ->
                 val (kind, name) = nameOf(u)
                 val tint = levelColor(u.level)
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                     StorageGlyph(kind.bit, away = false, size = 14.dp)
                     Text(
                         " " + storageText(Breadcrumb.shortName(name), u),
                         style = MaterialTheme.typography.labelMedium,
                         color = if (u.level == StorageUse.Level.Ok) MaterialTheme.colorScheme.onSurfaceVariant else tint,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 }
-                if (u.total != null) StorageBar(u, tint, Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 2.dp).height(4.dp))
+                // The shared gauge (D-140): same inset and height as the download strip's.
+                if (u.total != null) app.softfog.tbdm.ui.common.Meter(
+                    listOf(u.usedShare to MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f), u.needShare to tint),
+                    Modifier.padding(top = 2.dp, bottom = 2.dp),
+                )
             }
         }
         DropdownMenu(expanded = details, onDismissRequest = { details = false }) {
@@ -118,19 +115,4 @@ private fun levelColor(level: StorageUse.Level): Color = when (level) {
     StorageUse.Level.Ok -> MaterialTheme.colorScheme.primary
     StorageUse.Level.Low -> MaterialTheme.colorScheme.tertiary
     StorageUse.Level.Short -> MaterialTheme.colorScheme.error
-}
-
-/** The slim bar: used (muted), then the queue's need in [needColor], on the track. */
-@Composable
-private fun StorageBar(u: StorageUse, needColor: Color, modifier: Modifier) {
-    val track = MaterialTheme.colorScheme.surfaceVariant
-    val used = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
-    Canvas(modifier) {
-        val r = CornerRadius(size.height / 2, size.height / 2)
-        drawRoundRect(track, cornerRadius = r)
-        val usedW = size.width * u.usedShare
-        if (usedW > 0f) drawRoundRect(used, size = Size(usedW, size.height), cornerRadius = r)
-        val needW = size.width * u.needShare
-        if (needW > 0f) drawRoundRect(needColor, topLeft = Offset(usedW, 0f), size = Size(needW, size.height), cornerRadius = r)
-    }
 }

@@ -52,7 +52,7 @@ fun WhereItIsSheet(node: Node, vm: LibraryViewModel, onOpenSaved: (String) -> Un
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp).navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Where it is", style = MaterialTheme.typography.titleMedium)
-            Text(node.name, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
+            Text(node.name, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (byPlace.isEmpty()) Text("No saved copy is recorded yet.", style = MaterialTheme.typography.bodyMedium)
             byPlace.forEach { (e, recs) -> PlaceBlock(e, recs, states, node is Node.File) { r -> onDismiss(); vm.saved.openRelink(r) } }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -85,7 +85,7 @@ private fun PlaceBlock(e: EndpointEntity?, recs: List<SavedFileEntity>, states: 
         if (perFile) recs.forEach { r ->
             val st = states[SavedPaths.recordKey(r)]
             Row(Modifier.padding(start = 26.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(r.relPath, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f), maxLines = 2)
+                Text(r.relPath, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
                 if (st == SavedState.Missing) TextButton(onClick = { onRelink(r) }) {
                     Icon(painterResource(R.drawable.ic_help_outline), contentDescription = null, tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(16.dp))
                     Text(" Relink…")

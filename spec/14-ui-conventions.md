@@ -53,3 +53,9 @@ Partly saved is no longer a glyph: it reads as the filled ⊕ (D-128) and line 2
 - **Details as a bottom sheet**: the Library's details pane is a standard (non-modal) bottom sheet: rounded top, drag handle, ×, with peek and expanded heights; the list above stays usable. ⓘ (`info`) in the top bar turns Details on or off and the choice is kept (D-129); ⓘ means details or information only, help is `help_outline`.
 - **Tabular figures**: the app's title, body and label styles use tabular figures (`tnum`), so sizes, percentages, speeds and counts don't shift as they change, and columns of numbers line up.
 - **Right edge = action only** also on Completed and Saved rows: relink (`error`) when a file is missing; saved state is on the status line (Completed: the storage glyph before the stats; Saved: the place header's glyph and "here" / "on <place>").
+- **Names and paths wrap (D-140)**: a file name, folder or path is never cut with an ellipsis; it wraps (paths between folders). A file's name and where it is are basic facts the user shouldn't have to dig for. Counts and labels in one-line bars may still be cut.
+- **Gauges (D-140)**: every bar that measures something (download and move progress, storage use) is `Meter`: 4 dp, rounded, surfaceVariant track, inset to the 16 dp text keyline, so stacked gauges share a left edge.
+
+## Feedback (D-140)
+No silent actions: every action shows that it worked or why it didn't. **Copy** goes through `Copy.text`: on Android 12L and lower a short toast says what was copied ("Copied 412 log lines"); on Android 13 and later Android shows its own confirmation and a second one would duplicate it (Android's copy-and-paste guidance). A failed copy (too large for the clipboard) says so and points to Share. `CopyRuleTest` keeps screens from writing to the clipboard directly.
+
