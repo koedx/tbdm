@@ -201,6 +201,8 @@ fun SavedScreen(vm: LibraryViewModel, destination: String, onNavigate: (Dest) ->
                         }),
                     )
                     DownloadStrip(vm, onStart = startDownloads, onOpenQueue = { onNavigate(Dest.Transfers) }, onOpenLog = onOpenLog)
+                    // The footer line with the version, as on every core view (D-146).
+                    app.softfog.tbdm.ui.common.FooterLine("${records.size} files · ${formatBytes(records.sumOf { it.size })}")
                     AppNavBar(Dest.Saved, queue.count { it.job.pending }, onNavigate)
                 }
             }

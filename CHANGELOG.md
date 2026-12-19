@@ -8,6 +8,8 @@ starts with its highlights; changes land in Unreleased with the commit that make
 ## [Unreleased]
 
 ### Highlights
+- Seamless updates: a download interrupted by an update picks up at the same file and byte as soon as the new version is installed, without opening the app. With Shizuku running, About → Updates → "Install silently with Shizuku" installs updates without Android's confirmation, and apd now pauses downloads for its installs too
+- Saved and History show the version in their footer, like Library and Transfers (tap it for About)
 - Saved: each storage place folds away with its torrents (chevron, tap the header); Rename / Remove moved to a ⋮ on the header.
 - Downloads start only when you started them: after an update TBxDM resumes only the run that the update itself paused, and only once the new version is really installed. After a failed install, a crash or an install with apd, the queue waits for Start
 - Saved: tap a file for its details: Open (in your default app for it), Open with… (pick the app every time), Share, Relink or Forget. Selected files can be shared together

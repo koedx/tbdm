@@ -20,7 +20,12 @@ class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val action = intent.action
         if (action != Intent.ACTION_BOOT_COMPLETED && action != Intent.ACTION_MY_PACKAGE_REPLACED) return
-        val graph = (context.applicationContext as TbdmApp).graph
+        val app = context.applicationContext as TbdmApp
+        // The new version resumes the download run its update paused, without waiting for the screen
+        // to open (D-146): Android allows a foreground service start from this broadcast. Only a run
+        // the update paused, and only on a different build (D-144); opening the app stays the fallback.
+        if (action == Intent.ACTION_MY_PACKAGE_REPLACED) app.busyHook.resumeAfterUpdate()
+        val graph = app.graph
         if (!graph.peers.hosting.value) return
         val why = if (action == Intent.ACTION_BOOT_COMPLETED) "the device started" else "TBxDM was updated"
         AppLog.i("Remote") { "Hosting on: starting it because $why" }
