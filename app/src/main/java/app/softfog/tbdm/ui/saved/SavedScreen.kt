@@ -47,6 +47,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.softfog.tbdm.R
@@ -102,6 +103,10 @@ fun SavedScreen(vm: LibraryViewModel, destination: String, onNavigate: (Dest) ->
     // An attached session's copies are on its host (D-143): open them there.
     val remotePeer = vm.remote?.peer?.collectAsStateWithLifecycle()
     val remoteHost = remotePeer?.value?.display
+    // Names (D-147): the Library's Clean · Raw choice and templates (D-133) apply here too.
+    val viewPrefs = (shareContext.applicationContext as app.softfog.tbdm.TbdmApp).graph.viewPrefs
+    val cleanNames by viewPrefs.cleanNames.collectAsStateWithLifecycle()
+    val nameTemplates by viewPrefs.templates.collectAsStateWithLifecycle()
     if (selected.isNotEmpty()) BackHandler { selected.clear() }
 
     // The filter (D-121): the Library's fzf syntax over each file's TorBox path. While it is set,
@@ -247,7 +252,7 @@ fun SavedScreen(vm: LibraryViewModel, destination: String, onNavigate: (Dest) ->
                 if (!placeOpen) { item(key = "d:${e.id}") { HorizontalDivider() }; return@forEach }
                 // Torrents of this place, by name, each collapsible (closed at first).
                 val grouped = recs.groupBy { it.torrentKey }.values
-                    .map { list -> list.first().path.substringBefore('/') to list }
+                    .map { list -> SavedNames.torrentRaw(list) to list }
                 val torrents = if (ranks == null) grouped.sortedWith(compareBy(NaturalOrder) { it.first })
                 else grouped.sortedBy { SavedFilter.best(it.second, ranks) }
                 torrents.forEach { (name, files) ->
@@ -258,8 +263,9 @@ fun SavedScreen(vm: LibraryViewModel, destination: String, onNavigate: (Dest) ->
                     val kind = app.softfog.tbdm.data.StorageKind.of(e)
                     val isOpen = open[tKey] ?: (ranks != null)
                     val tMissing = files.count { states[SavedPaths.recordKey(it)] == SavedState.Missing }
+                    val shownTorrent = SavedNames.torrent(name, cleanNames, nameTemplates)
                     item(key = tKey) {
-                        TorrentLine(name, files.size, files.sumOf { it.size }, tMissing, isOpen, allSelected = files.all { SavedPaths.recordKey(it) in selected },
+                        TorrentLine(shownTorrent, files.size, files.sumOf { it.size }, tMissing, isOpen, allSelected = files.all { SavedPaths.recordKey(it) in selected },
                             folder = app.softfog.tbdm.ui.tree.LocationLine.relative(kind, null, groupFolder) to "${e.name}: /$groupFolder",
                             onTap = {
                                 if (selected.isNotEmpty()) { toggleAll(selected, files) } else { open[tKey] = !isOpen }
@@ -271,7 +277,7 @@ fun SavedScreen(vm: LibraryViewModel, destination: String, onNavigate: (Dest) ->
                     else files.sortedBy { ranks[SavedPaths.recordKey(it)] }
                     if (isOpen) items(ordered, key = { "r:${SavedPaths.recordKey(it)}" }) { r ->
                         val k = SavedPaths.recordKey(r)
-                        RecordLine(r, states[k], e.name, k in selected,
+                        RecordLine(r, SavedNames.file(r, name, cleanNames, nameTemplates), states[k], e.name, k in selected,
                             folder = folderOf(r).takeIf { it != groupFolder }?.let { f -> app.softfog.tbdm.ui.tree.LocationLine.relative(kind, null, f) to "${e.name}: /$f" },
                             onTap = { if (selected.isNotEmpty()) toggle(selected, r) else details = r },
                             onLongPress = { toggle(selected, r) },
@@ -383,7 +389,7 @@ private fun PlaceHeader(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun TorrentLine(
-    name: String, files: Int, bytes: Long, missing: Int, open: Boolean, allSelected: Boolean, onTap: () -> Unit, onLongPress: () -> Unit,
+    shown: app.softfog.tbdm.ui.names.ShownName, files: Int, bytes: Long, missing: Int, open: Boolean, allSelected: Boolean, onTap: () -> Unit, onLongPress: () -> Unit,
     folder: Pair<app.softfog.tbdm.ui.tree.LocationLine.Short, String>? = null,
 ) {
     Row(
@@ -400,9 +406,9 @@ private fun TorrentLine(
             )
         }
         Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
-            Text(name, style = MaterialTheme.typography.titleSmall)
+            Text(shown.name, style = MaterialTheme.typography.titleSmall)
             Text(
-                "$files files · ${formatBytes(bytes)}" + if (missing > 0) " · not found: $missing" else "",
+                withBadges(shown.badges, "$files files · ${formatBytes(bytes)}" + if (missing > 0) " · not found: $missing" else ""),
                 style = MaterialTheme.typography.bodySmall,
                 color = if (missing > 0) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -415,7 +421,7 @@ private fun TorrentLine(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun RecordLine(
-    r: SavedFileEntity, state: SavedState?, place: String, selected: Boolean, onTap: () -> Unit, onLongPress: () -> Unit, onRelink: () -> Unit,
+    r: SavedFileEntity, name: SavedNames.File, state: SavedState?, place: String, selected: Boolean, onTap: () -> Unit, onLongPress: () -> Unit, onRelink: () -> Unit,
     folder: Pair<app.softfog.tbdm.ui.tree.LocationLine.Short, String>? = null,
 ) {
     Row(
@@ -426,9 +432,9 @@ private fun RecordLine(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
-            Text(r.path.substringAfterLast('/'), style = MaterialTheme.typography.bodyMedium)
+            Text(name.shown.name, style = MaterialTheme.typography.bodyMedium)
             Text(
-                listOfNotNull(
+                withBadges(name.shown.badges, listOfNotNull(
                     formatBytes(r.size),
                     when (state) {
                         SavedState.Here -> "found"
@@ -437,10 +443,12 @@ private fun RecordLine(
                         null -> "checking…"
                     },
                     when (r.source) { "found" -> "found on disk"; "marked" -> "marked by you"; else -> null },
-                ).joinToString(" · "),
+                ).joinToString(" · ")),
                 style = MaterialTheme.typography.bodySmall,
                 color = if (state == SavedState.Missing) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            // Its name on disk when the row shows another (a clean name or a smart rename, D-147). It wraps.
+            name.onDisk?.let { Text("saved: $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             // Only when it isn't in its torrent's folder (moved or relinked, D-140).
             folder?.let { (short, full) -> app.softfog.tbdm.ui.tree.PathLineText(short, full, glyph = false) }
         }
@@ -451,6 +459,15 @@ private fun RecordLine(
         }
     }
 }
+
+/** Line 1 as in the Library (D-133): the facts a clean name left out, in onSurface, then the row's own facts. */
+@Composable
+private fun withBadges(badges: List<String>, rest: String): androidx.compose.ui.text.AnnotatedString =
+    if (badges.isEmpty()) androidx.compose.ui.text.AnnotatedString(rest) else androidx.compose.ui.text.buildAnnotatedString {
+        withStyle(androidx.compose.ui.text.SpanStyle(color = MaterialTheme.colorScheme.onSurface, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium)) { append(badges.joinToString(" · ")) }
+        append(" · ")
+        append(rest)
+    }
 
 /** While records are selected: × clear, count and size, Forget (records only; Undo). */
 @Composable
