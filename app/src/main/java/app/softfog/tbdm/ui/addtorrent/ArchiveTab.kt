@@ -32,9 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.softfog.tbdm.R
@@ -59,7 +57,7 @@ fun ArchiveTab(c: TorrentsController, query: String, modifier: Modifier = Modifi
     val offer by c.importOffer.collectAsStateWithLifecycle()
     LaunchedEffect(query) { c.setQuery(query) }
     LaunchedEffect(Unit) { c.checkImport() }
-    val clipboard = LocalClipboardManager.current
+    val context = androidx.compose.ui.platform.LocalContext.current
     var expanded by remember { mutableStateOf(setOf<String>()) }
 
     Column(modifier) {
@@ -122,7 +120,7 @@ fun ArchiveTab(c: TorrentsController, query: String, modifier: Modifier = Modifi
                         r, open, restoring = restoring == r.torrentKey,
                         onToggle = { expanded = if (open) expanded - r.torrentKey else expanded + r.torrentKey },
                         onRestore = { c.askRestore(r) },
-                        onCopyMagnet = { r.restoreMagnet?.let { clipboard.setText(AnnotatedString(it)) } },
+                        onCopyMagnet = { r.restoreMagnet?.let { app.softfog.tbdm.ui.common.Copy.text(context, "Magnet link", it, "the magnet link") } },
                         onForget = { c.askForget(r) },
                     )
                     if (open) r.files.forEach { f ->

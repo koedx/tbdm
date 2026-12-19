@@ -1,8 +1,6 @@
 package app.softfog.tbdm.ui.power
 
 import app.softfog.tbdm.ui.remote.hostName
-import android.content.ClipData
-import android.content.ClipboardManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -124,7 +122,7 @@ private fun HostPowerScreen(remote: app.softfog.tbdm.remote.RemoteClient, onBack
             item { Text("Runs on $name, newest first", style = MaterialTheme.typography.titleSmall) }
             item {
                 OutlinedButton(onClick = {
-                    context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("TBxDM power ($name)", lines.orEmpty().joinToString("\n")))
+                    app.softfog.tbdm.ui.common.Copy.text(context, "TBxDM power ($name)", lines.orEmpty().joinToString("\n"), "${lines.orEmpty().size} power records")
                 }, enabled = !lines.isNullOrEmpty()) { Text("Copy all") }
             }
             problem?.let { p -> item { Text(p, color = MaterialTheme.colorScheme.error) } }
@@ -155,9 +153,11 @@ fun PowerScreen(onBack: () -> Unit) {
     var reload by remember { mutableIntStateOf(0) }
     var records by remember { mutableStateOf<List<PowerRecord>>(emptyList()) }
     var now by remember { mutableStateOf<BatteryReading?>(null) }
+    var estimate by remember { mutableStateOf<app.softfog.tbdm.power.BatteryEstimate?>(null) }
     LaunchedEffect(reload, running.running) {
         records = withContext(Dispatchers.IO) { graph.powerMonitor.records() }
-        now = graph.powerMonitor.reading()
+        estimate = graph.powerMonitor.estimate()
+        now = estimate?.reading
     }
 
     Scaffold(topBar = {
@@ -181,7 +181,15 @@ fun PowerScreen(onBack: () -> Unit) {
             }
             item {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Now: " + (now?.let(PowerMonitor::describe) ?: "…"), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                    Column(Modifier.weight(1f)) {
+                        Text("Now: " + (now?.let(PowerMonitor::describe) ?: "…"), style = MaterialTheme.typography.bodyMedium)
+                        // Time to full (Android's estimate) or to empty (this run's drain), when known (D-140).
+                        estimate?.let { e ->
+                            val t = e.toFullMs?.let { "Full in " + app.softfog.tbdm.download.formatDuration(it / 1000) }
+                                ?: e.toEmptyMs?.let { "≈ " + app.softfog.tbdm.download.formatDuration(it / 1000) + " to empty at this run's drain" }
+                            t?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        }
+                    }
                     IconAction(R.drawable.ic_refresh, "Read again", onClick = { reload++ })
                 }
             }
@@ -200,7 +208,7 @@ fun PowerScreen(onBack: () -> Unit) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = {
                         val text = records.joinToString("\n") { PowerMonitor.summary(it) }
-                        context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("TBxDM power", text))
+                        app.softfog.tbdm.ui.common.Copy.text(context, "TBxDM power", text, "${records.size} power records")
                     }, enabled = records.isNotEmpty()) { Text("Copy all") }
                     OutlinedButton(onClick = { graph.powerMonitor.clear(); reload++ }, enabled = records.isNotEmpty()) { Text("Clear") }
                 }

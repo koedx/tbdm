@@ -118,6 +118,31 @@ class MainActivity : ComponentActivity() {
                             showStorage = false; showLog = false; about = AboutPage.None
                             showSettings = false; showAccounts = false; showRemoteAccess = false; settingsAt = null
                         }
+                        // The drawer's stats (D-140): read when it opens and on ⟳, never polled.
+                        var drawerStats by androidx.compose.runtime.remember { mutableStateOf<app.softfog.tbdm.ui.remote.DrawerStats?>(null) }
+                        var statsKick by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(0) }
+                        androidx.compose.runtime.LaunchedEffect(drawer.isOpen, statsKick, remote) {
+                            if (!drawer.isOpen) return@LaunchedEffect
+                            val r = remote
+                            drawerStats = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                if (r == null) {
+                                    val pending = vm.queue.value.filter { it.job.pending }
+                                    val (free, total) = app.softfog.tbdm.ui.remote.DrawerStats.space(vm.destination.value)
+                                    app.softfog.tbdm.ui.remote.DrawerStats(
+                                        "This device", pending.size, pending.sumOf { (it.size - it.bytesOnDisk).coerceAtLeast(0) },
+                                        app.softfog.tbdm.power.PowerMonitor.estimateText(graph.powerMonitor.estimate()), free, total,
+                                    )
+                                } else {
+                                    val info = r.info.value
+                                    val storage = info?.storages?.firstOrNull { s -> info.destination?.startsWith(s.path.substringBeforeLast("/Download")) == true } ?: info?.storages?.firstOrNull()
+                                    app.softfog.tbdm.ui.remote.DrawerStats(
+                                        info?.name ?: "Host",
+                                        battery = info?.battery?.let { "$it%" + if (info.charging) ", charging" else "" },
+                                        free = storage?.free,
+                                    )
+                                }
+                            }
+                        }
                         androidx.compose.material3.ModalNavigationDrawer(
                             drawerState = drawer,
                             // Material's own drag listens across the whole screen, which would clash with
@@ -136,6 +161,8 @@ class MainActivity : ComponentActivity() {
                                     onUpdates = { closeScreens(); about = AboutPage.About; closeDrawer() },
                                     onSettings = { closeScreens(); showSettings = true; closeDrawer() },
                                     onAddTorrent = { closeScreens(); dest = Dest.Library; app.softfog.tbdm.ui.addtorrent.Incoming.openBlank(); closeDrawer() },
+                                    stats = drawerStats,
+                                    onRefreshStats = { statsKick++ },
                                 )
                             },
                         ) {

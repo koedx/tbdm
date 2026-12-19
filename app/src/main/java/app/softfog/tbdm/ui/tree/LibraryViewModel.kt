@@ -339,11 +339,11 @@ class LibraryViewModel(
     }
 
     /** A torrent's stored row, its category and show folder now (stored, else detected), for the info pane. */
-    data class ShowInfo(val stored: app.softfog.tbdm.data.TorrentCategoryEntity?, val category: Category, val place: app.softfog.tbdm.data.ShowPlace?)
+    data class ShowInfo(val stored: app.softfog.tbdm.data.TorrentCategoryEntity?, val category: Category, val place: app.softfog.tbdm.data.ShowPlace?, val started: Boolean = true)
 
     suspend fun showInfo(torrentId: Long): ShowInfo = withContext(Dispatchers.IO) {
         val p = repo.placement(destination.value)
-        ShowInfo(repo.categoriesNow().firstOrNull { it.torrentKey == p.key(torrentId) }, p.category(torrentId), p.show(torrentId))
+        ShowInfo(repo.categoriesNow().firstOrNull { it.torrentKey == p.key(torrentId) }, p.category(torrentId), p.show(torrentId), repo.hasStarted(torrentId))
     }
 
     /**
@@ -551,7 +551,7 @@ class LibraryViewModel(
         val hostStorages = remote?.info?.map { it?.storages.orEmpty() } ?: kotlinx.coroutines.flow.flowOf(emptyList())
         combine(destination, jobs, ticks, combine(storageKick, _moveState.map { it == null }.distinctUntilChanged()) { k, idle -> k to idle }, hostStorages) { d, _, _, _, st -> d to st }
             .mapLatest { (d, st) ->
-                runCatching {
+                app.softfog.tbdm.log.catchingFailures {
                     if (remote == null) computeStorageUse(repo, d)
                     else computeStorageUse(repo, d, freeOf = { at -> st.firstOrNull { volumeKey(it.path) == volumeKey(at) }?.free }, totalOf = { null }, onDisk = false)
                 }.getOrElse { e -> AppLog.e("Storage", e) { "Couldn't read storage use" }; emptyList() }
@@ -1298,8 +1298,9 @@ class LibraryViewModel(
      * its new place and a single episode its season folder.
      */
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    val completedFolders: StateFlow<Map<Pair<Long, Long>, String>> =
-        combine(repo.queue, destination, repo.rules, repo.categories) { q, d, _, _ -> q.filter { it.job == JobState.Completed } to d }
+    /** Each job's folder now, for the location line under Active and Completed rows (D-138, D-140). */
+    val jobFolders: StateFlow<Map<Pair<Long, Long>, String>> =
+        combine(repo.queue, destination, repo.rules, repo.categories) { q, d, _, _ -> q to d }
             .mapLatest { (q, d) ->
                 val resolve = repo.resolver(d)
                 q.associate { item -> (item.torrentId to item.fileId) to (resolve(item).file(item.path).parent ?: d) }
@@ -1742,7 +1743,7 @@ class LibraryViewModel(
                         reconcileJobs(File(dest))
                         _interrupted.value = scanInterrupted(File(dest))
                         // Files already at their destination count as saved (D-063).
-                        runCatching { saved.infer(dest) }.onFailure { AppLog.e("Saved", it) { "Inference scan failed" } }
+                        app.softfog.tbdm.log.catchingFailures { saved.infer(dest) }.onFailure { AppLog.e("Saved", it) { "Inference scan failed" } }
                     }
                 }
         }

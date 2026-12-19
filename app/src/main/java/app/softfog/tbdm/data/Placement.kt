@@ -20,6 +20,8 @@ class Placement(
     private val rules: List<ShowRule>,
     private val detectCategory: suspend (Long) -> Category,
     private val files: suspend (Long) -> List<Categorizer.Entry>,
+    /** Whether any file of a torrent has started (D-140); unknown counts as started, so nothing moves. */
+    private val started: suspend (Long) -> Boolean = { true },
 ) {
     private val categories = HashMap<Long, Category>()
     private val shows = HashMap<Long, ShowPlace?>()
@@ -38,7 +40,7 @@ class Placement(
         val row = rows[key(torrentId)]
         val place = when {
             category(torrentId) != Category.Shows -> null
-            row?.show != null -> row.showPlace
+            row?.show != null && !(row.legacyNone && !started(torrentId)) -> row.showPlace
             !showFolders -> null
             else -> ShowFolders.detect(names[torrentId].orEmpty(), files(torrentId), rules, existing)
         }

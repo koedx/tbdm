@@ -241,6 +241,12 @@ data class TorrentCategoryEntity(
 ) {
     /** The decided show folder: null while undecided, else a place (null place for "none"). */
     val showPlace: ShowPlace? get() = show?.takeIf { it.isNotEmpty() }?.let { ShowPlace(it, showFlat, showRule) }
+
+    /**
+     * "No show folder" read from a row of before schema 10 (D-137): nobody decided it, so it holds
+     * only while files of the torrent have started; otherwise the show folder is decided anew (D-140).
+     */
+    val legacyNone: Boolean get() = show == "" && showSource == null && category == Category.Shows.name
 }
 
 /** Just a torrent's id and name, for turning file paths into tree paths. */
@@ -315,6 +321,14 @@ interface LibraryDao {
 
     @Query("DELETE FROM queue_item")
     suspend fun clearQueue()
+
+    /**
+     * Whether any file of the torrent has started: bytes on disk or finished in the queue, a saved
+     * copy, or a journal entry. A show folder row from before schema 10 only holds for such a
+     * torrent; one with nothing started has its show folder decided anew (D-140).
+     */
+    @Query("SELECT EXISTS(SELECT 1 FROM queue_item WHERE torrentId = :torrentId AND (bytesOnDisk > 0 OR state = 'Completed')) OR EXISTS(SELECT 1 FROM saved_file WHERE torrentKey = :key) OR EXISTS(SELECT 1 FROM download_journal WHERE torrentId = :torrentId)")
+    suspend fun hasStarted(torrentId: Long, key: String): Boolean
 
     // ---- download journal (D-059) ----
 

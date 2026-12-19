@@ -126,9 +126,12 @@ class AccountLibrary(
         return Placement(
             RuleIndex(rules ?: dao.rulesNow()), dao.torrentNames().associate { it.id to it.name }, torrentKeys(),
             dao.categoriesNow().associateBy { it.torrentKey } + rows.orEmpty(),
-            autoSortNow(), showFoldersNow(), showRulesNow(), ::detect, ::categoryFiles,
+            autoSortNow(), showFoldersNow(), showRulesNow(), ::detect, ::categoryFiles, ::hasStarted,
         )
     }
+
+    /** Whether any file of the torrent has started (D-140): on disk, finished, saved or in the journal. */
+    suspend fun hasStarted(torrentId: Long): Boolean = dao.hasStarted(torrentId, torrentKeys()[torrentId] ?: "id:$torrentId")
 
     /** The row [setCategory] would store, for a change's preview (D-137). */
     suspend fun categoryRow(torrentId: Long, category: Category): TorrentCategoryEntity {
@@ -190,7 +193,8 @@ class AccountLibrary(
         seedCategories(defaultDestination)
         val key = torrentKeys()[torrentId] ?: "id:$torrentId"
         val row = dao.categoriesNow().firstOrNull { it.torrentKey == key }
-        if (row?.show != null) return
+        // A pre-schema-10 "none" (D-140) is decided now when nothing of the torrent has started.
+        if (row?.show != null && !(row.legacyNone && !hasStarted(torrentId))) return
         // The show folder is decided with the category (D-137); a row the user set earlier gets its show now.
         val p = placement(defaultDestination)
         val c = p.category(torrentId)

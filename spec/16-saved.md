@@ -17,6 +17,9 @@ The Saved view (navigation bar, D-055) answers "where are my offline copies?". A
 - **Inference:** a library file with no record counts as saved, here, when a file with the same name and size and no `.tbdm` sidecar is at its resolved destination. The check runs in the background after each library refresh and after the reconcile scan (start, destination or rule change, end of a run), never while scrolling, and creates the record (`found`), so a later card swap keeps it saved.
 - **Saved on…** (Library selection ⋮): marks copies made outside TBxDM. On a volume this device can see, each file is looked up by name and size (its destination first, then the whole volume) and only found ones are recorded; on another device or a card that is out, files are recorded at their TorBox path and show as away. Undo offered.
 
+## Rows (D-140)
+- Each torrent under a place shows its folder line under its name: from the storage's ⌂ (`Download/torbox`), then the folders, wrapped, never cut; a tap shows the full path with Copy. A file in another folder than most of its torrent's (moved, relinked) shows its own line. The folder comes from the record's path, so it shows for a storage that isn't attached too.
+
 ## States
 Saved is a catalog (D-131): it answers "where does this file live now?", and a copy that can't be reached is a status, not an error. **Attached** is the one word for reachability everywhere (not "here", "online" or "available"): a place is attached, not attached (a card that is out) or another device, and a file inherits its place's state. Only a copy missing from an attached place is news, shown as "not found" in the tertiary colour with `help_outline`; red stays for downloads that need the user (Transfers, `08-downloads.md`).
 | State | Meaning | Shown as |

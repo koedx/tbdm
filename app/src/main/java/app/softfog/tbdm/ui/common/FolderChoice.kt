@@ -146,7 +146,7 @@ private fun HostFolderDialog(remote: app.softfog.tbdm.remote.RemoteClient, onPic
                     r.dirs.isNullOrEmpty() -> Text(r.message ?: "No folders here", modifier = Modifier.padding(top = 8.dp))
                     else -> r.dirs.forEach { d ->
                         TextButton(onClick = { path = d.path }) {
-                            Text(d.name + (d.free?.let { " · ${formatBytes(it)} free" } ?: ""), maxLines = 1)
+                            Text(d.name + (d.free?.let { " · ${formatBytes(it)} free" } ?: ""))
                         }
                     }
                 }
@@ -178,7 +178,6 @@ fun VolumeChoices(volumes: List<MountedVolume>, chooser: FolderChooser, current:
         TextButton(onClick = { chooser.pickVolume(v) }) {
             Text(
                 "${v.description} › $TBXDM_ROOT" + (free?.let { " · ${formatBytes(it)} free" } ?: "") + (if (here) " (current)" else ""),
-                maxLines = 1,
             )
         }
     }

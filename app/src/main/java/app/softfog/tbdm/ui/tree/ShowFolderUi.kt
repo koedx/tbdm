@@ -48,7 +48,7 @@ fun ShowFolderDialog(torrentName: String, current: String?, userSet: Boolean, on
         title = { Text("Show folder") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(torrentName, style = MaterialTheme.typography.bodySmall, maxLines = 2)
+                Text(torrentName, style = MaterialTheme.typography.bodySmall)
                 Text(
                     current?.takeIf { it.isNotEmpty() }?.let { "Shows › " + it.replace("/", " › ") } ?: "No show folder: it keeps its own folder in Shows",
                     style = MaterialTheme.typography.bodyMedium,
@@ -157,7 +157,7 @@ fun CollectShowDialog(vm: LibraryViewModel, torrentIds: List<Long>, onDismiss: (
 @Composable
 private fun MatchRow(m: ShowFolders.Match) {
     Column(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
-        Text(m.name, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+        Text(m.name, style = MaterialTheme.typography.bodySmall)
         val stays = !m.picked && m.decided != null && m.decided != m.folder
         Text(
             when {
@@ -167,7 +167,6 @@ private fun MatchRow(m: ShowFolders.Match) {
             },
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
         )
     }
 }
@@ -218,10 +217,10 @@ fun OrganizeShowsDialog(vm: LibraryViewModel, onDismiss: () -> Unit) {
                         }
                         items(torrents, key = { "t:${it.torrentId}" }) { t ->
                             Column(Modifier.fillMaxWidth().padding(start = 48.dp, bottom = 2.dp)) {
-                                Text(t.name, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                                Text(t.name, style = MaterialTheme.typography.bodySmall)
                                 Text(
                                     "→ " + (t.place?.folder?.replace("/", " › ") ?: "?") + if (t.place?.flat == true) " (its own folder left out)" else "",
-                                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
+                                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
                         }
@@ -235,7 +234,7 @@ fun OrganizeShowsDialog(vm: LibraryViewModel, onDismiss: () -> Unit) {
                         }
                         items(p.unknown, key = { "u:${it.torrentId}" }) { t ->
                             Text(
-                                t.name, style = MaterialTheme.typography.bodySmall, maxLines = 1,
+                                t.name, style = MaterialTheme.typography.bodySmall,
                                 modifier = Modifier.fillMaxWidth().clickable { collect = listOf(t.torrentId) }.padding(vertical = 4.dp),
                             )
                         }

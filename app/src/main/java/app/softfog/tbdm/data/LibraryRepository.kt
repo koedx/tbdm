@@ -238,7 +238,7 @@ class LibraryRepository(
         return Placement(
             RuleIndex(rules ?: rulesNow()), torrentNames(), torrentKeys(),
             categoriesNow().associateBy { it.torrentKey } + rows.orEmpty(),
-            autoSortNow(), showFoldersNow(), showRulesNow(), ::detect, ::categoryFiles,
+            autoSortNow(), showFoldersNow(), showRulesNow(), ::detect, ::categoryFiles, ::hasStarted,
         )
     }
 
@@ -246,6 +246,8 @@ class LibraryRepository(
     suspend fun categoriesNow(): List<TorrentCategoryEntity> = all().flatMap { it.categoriesNow() }
     suspend fun detect(torrentId: Long): Category = ownerOf(torrentId).detect(torrentId)
     suspend fun categoryFiles(torrentId: Long): List<Categorizer.Entry> = ownerOf(torrentId).categoryFiles(torrentId)
+    /** Whether any file of the torrent has started (D-140). */
+    suspend fun hasStarted(torrentId: Long): Boolean = ownerOf(torrentId).hasStarted(torrentId)
     suspend fun categoryInfo(torrentId: Long): Pair<TorrentCategoryEntity?, Category> = ownerOf(torrentId).categoryInfo(torrentId)
     suspend fun freezeCategory(torrentId: Long, defaultDestination: String) = ownerOf(torrentId).freezeCategory(torrentId, defaultDestination)
     suspend fun setCategory(torrentId: Long, category: Category) = ownerOf(torrentId).setCategory(torrentId, category)
