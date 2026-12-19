@@ -8,6 +8,9 @@ starts with its highlights; changes land in Unreleased with the commit that make
 ## [Unreleased]
 
 ### Highlights
+- History counts data when it was downloaded: a file fetched over several sessions shows on each day it downloaded, not all at once when it finished
+- A file downloaded in several sessions is one line in History with its total time, "in N sessions", and the average over all of them; tap it to see each session and how it ended (paused, connection lost, …). Reconnects a few seconds apart are one line, and tiny tries fold into "+ N short tries"
+- History lists files that haven't finished yet, with how far they got
 - Active rows now read like Completed rows: name, size, state, then one line saying which folder the file goes to (shown only when it differs from the row above). The full TorBox path is gone from the row; tap the folder line for the full path and Copy
 - File names and paths wrap instead of being cut short with "…", everywhere
 - Saved shows the folder each torrent's files are in, starting at ⌂

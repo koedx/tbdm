@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -52,7 +51,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.softfog.tbdm.R
-import app.softfog.tbdm.data.JournalEntity
+import app.softfog.tbdm.data.SessionOutcome
 import app.softfog.tbdm.download.formatBytes
 import app.softfog.tbdm.download.formatDuration
 import app.softfog.tbdm.ui.LocalTime
@@ -71,12 +70,16 @@ import java.util.Locale
  * History (D-062, D-128): a usage chart like Android's Data usage and Battery usage. Day, Week,
  * Month or Year; ‹ › (or a swipe) step the period; tapping a bar shows that hour, day or month,
  * long press opens it on the finer scale. The total and the log below follow what is shown,
- * newest first. Reads the download journal.
+ * newest first. Reads the download journal and its sessions (D-141): bars hold bytes when they
+ * were fetched, and a file downloaded over several sessions is one line that opens to list them.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HistoryScreen(vm: LibraryViewModel, onNavigate: (Dest) -> Unit, onOpenLog: () -> Unit) {
-    val all by vm.history.collectAsStateWithLifecycle()
+    val journal by vm.history.collectAsStateWithLifecycle()
+    val sessions by vm.sessions.collectAsStateWithLifecycle()
+    val all = remember(journal, sessions) { HistoryModel.roots(journal, sessions) }
+    val pieces = remember(all) { HistoryModel.usage(all) }
     // Account markers only while History mixes accounts (D-080).
     val accounts by vm.accounts.collectAsStateWithLifecycle()
     val markers = remember(all, accounts) {
@@ -95,7 +98,7 @@ fun HistoryScreen(vm: LibraryViewModel, onNavigate: (Dest) -> Unit, onOpenLog: (
     val window = Window(scale, LocalDate.ofEpochDay(startDay))
     val go: (Window) -> Unit = { w -> scaleName = w.scale.name; startDay = w.start.toEpochDay(); selected = -1 }
     val inWindow = remember(all, window) { HistoryModel.inWindow(all, window, zone) }
-    val bars = remember(inWindow, window) { HistoryModel.bars(inWindow, window, zone) }
+    val bars = remember(inWindow, pieces, window) { HistoryModel.bars(inWindow, pieces, window, zone) }
     val slice = bars.getOrNull(selected)?.slice
     val shown = remember(inWindow, slice) { if (slice == null) inWindow else HistoryModel.between(inWindow, slice.from, slice.to, zone) }
     val totals = remember(shown) { Totals.of(shown) }
@@ -109,7 +112,7 @@ fun HistoryScreen(vm: LibraryViewModel, onNavigate: (Dest) -> Unit, onOpenLog: (
             TopAppBar(navigationIcon = { app.softfog.tbdm.ui.remote.DrawerButton() }, title = {
                 Column {
                     Text("History")
-                    Text("${all.size} downloads · ${formatBytes(all.sumOf { it.size })} in all", style = MaterialTheme.typography.labelMedium)
+                    Text("${journal.size} downloads · ${formatBytes(journal.sumOf { it.size })} in all", style = MaterialTheme.typography.labelMedium)
                 }
             })
             app.softfog.tbdm.ui.common.OfflineBanner()
@@ -138,7 +141,10 @@ fun HistoryScreen(vm: LibraryViewModel, onNavigate: (Dest) -> Unit, onOpenLog: (
                     forward = HistoryModel.canStep(window, 1, first, today).takeIf { it }?.let { { go(window.step(1)) } },
                 )
             }
-            item(key = "totals") { TotalsLine(totals, of = if (slice != null) Totals.of(inWindow).bytes to windowTitle(window, today) else null) }
+            item(key = "totals") {
+                val windowBytes = bars.sumOf { it.bytes }
+                TotalsLine(totals, slice?.let { bars[selected].bytes } ?: windowBytes, of = if (slice != null) windowBytes to windowTitle(window, today) else null)
+            }
             item(key = "chart") {
                 UsageChart(
                     bars, selected, scale,
@@ -155,21 +161,23 @@ fun HistoryScreen(vm: LibraryViewModel, onNavigate: (Dest) -> Unit, onOpenLog: (
                     )
                 }
             } else if (shown.isEmpty()) {
-                item(key = "none") { Text(if (slice != null) "Nothing finished then." else "No downloads in this period.", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(16.dp)) }
+                item(key = "none") { Text(if (slice != null) "Nothing downloaded then." else "No downloads in this period.", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(16.dp)) }
             }
             groups.forEach { g ->
                 val k = "g${g.grain}${g.start}"
                 // A whole Year's months fold (they can hold hundreds of files); hours and days are listed open.
                 val folds = g.grain == Grain.Month
                 item(key = k) { SectionHeader(groupTitle(g, today), g.totals, if (folds) open[k] == true else null) { open[k] = open[k] != true } }
-                if (!folds || open[k] == true) entryItems(g.entries)
+                if (!folds || open[k] == true) items(g.entries, key = { "r" + it.key }) { r ->
+                    val rk = "r" + r.key
+                    EntryLine(r, open[rk] == true) { open[rk] = open[rk] != true }
+                }
             }
         }
       }
     }
 }
 
-private fun LazyListScope.entryItems(list: List<JournalEntity>) = items(list, key = { "e${it.id}" }) { EntryLine(it) }
 
 private val Locale0: Locale get() = Locale.getDefault()
 private fun fmt(p: String) = DateTimeFormatter.ofPattern(p, Locale0)
@@ -233,14 +241,17 @@ private fun PeriodLine(title: String, selected: Boolean, onClear: () -> Unit, ba
     }
 }
 
-/** The big number: bytes, then files and average speed; for a tapped bar, also the period's total. */
+/**
+ * The big number: bytes fetched in what is shown (what the bars hold, D-141), then files
+ * finished and average speed; for a tapped bar, also the period's total.
+ */
 @Composable
-private fun TotalsLine(t: Totals, of: Pair<Long, String>?) {
+private fun TotalsLine(t: Totals, bytes: Long, of: Pair<Long, String>?) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-        Text(formatBytes(t.bytes), style = MaterialTheme.typography.headlineSmall)
+        Text(formatBytes(bytes), style = MaterialTheme.typography.headlineSmall)
         Text(
             listOfNotNull(
-                "${t.files} ${if (t.files == 1) "file" else "files"}",
+                "${t.files} ${if (t.files == 1) "file" else "files"} finished",
                 if (t.seconds > 0) "avg ${formatBytes(t.avgBytesPerSecond)}/s" else null,
                 of?.let { (bytes, label) -> "of ${formatBytes(bytes)} in $label" },
             ).joinToString(" · "),
@@ -353,24 +364,68 @@ private fun SectionHeader(title: String, t: Totals, expanded: Boolean?, indent: 
     HorizontalDivider()
 }
 
-/** One download: name; size, start–end (local), duration, average and peak speed; where it went. */
+/**
+ * One file (D-141): name; size, first start to finish (local), time spent and sessions; average
+ * and peak speed; where it went. A file downloaded over several sessions opens (tap) to list
+ * them, short tries folded. An unfinished file says how far it got.
+ */
 @Composable
-private fun EntryLine(e: JournalEntity) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-        val marker = e.account?.let { app.softfog.tbdm.ui.tree.LocalAccountMarkers.current[it] }
-        androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)) {
+private fun EntryLine(r: Root, expanded: Boolean, onToggle: () -> Unit) {
+    val runs = remember(r.sessions) { HistoryModel.runs(r.sessions) }
+    val count = runs.shown.size + runs.folded
+    val many = count > 1
+    val e = r.entry
+    Column(
+        Modifier.fillMaxWidth().then(if (many) Modifier.clickable(onClick = onToggle) else Modifier)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+    ) {
+        val marker = r.account?.let { app.softfog.tbdm.ui.tree.LocalAccountMarkers.current[it] }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             marker?.let { app.softfog.tbdm.ui.common.AccountMarker(it, size = 18.dp) }
-            Text(e.path.substringAfterLast('/'), style = MaterialTheme.typography.bodyMedium)
+            Text(r.path.substringAfterLast('/'), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            if (many) Icon(
+                painterResource(if (expanded) R.drawable.ic_expand_more else R.drawable.ic_chevron_right),
+                contentDescription = if (expanded) "Hide sessions" else "Show sessions", tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
         Text(
-            "${formatBytes(e.size)} · ${LocalTime.shortDateTimeIso(e.startedAt)}–${LocalTime.timeIso(e.finishedAt)} · ${formatDuration(e.seconds)}",
+            if (e != null) "${formatBytes(e.size)} · ${LocalTime.shortDateTimeIso(r.startedAt)}–${LocalTime.timeIso(e.finishedAt)} · ${formatDuration(r.seconds)}" + if (many) " in $count sessions" else ""
+            else "Not finished · ${formatBytes(r.onDisk)} of ${formatBytes(r.size)} · last ${LocalTime.shortDateTimeIso(r.at)}" + if (many) " · $count sessions" else "",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        val avg = if (r.seconds > 0) r.fetched / r.seconds else 0
         Text(
-            "avg ${formatBytes(e.avgBytesPerSecond)}/s · peak ${formatBytes(e.peakBytesPerSecond)}/s" + if (e.resumed) " · resumed (last session ${formatBytes(e.bytesFetched)})" else "",
+            "avg ${formatBytes(avg)}/s · peak ${formatBytes(r.peak)}/s" +
+                if (e != null && r.sessions.isEmpty() && e.resumed) " · resumed (last session ${formatBytes(e.bytesFetched)})" else "",
             style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary,
         )
-        Text("→ ${e.destination}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (many && expanded) Column(Modifier.padding(start = 12.dp, top = 4.dp)) {
+            runs.shown.forEach { run ->
+                Text(
+                    "${LocalTime.shortDateTimeIso(run.startedAt)}–${LocalTime.timeIso(run.endedAt)} · ${formatBytes(run.fetched)} · ${formatBytes(run.avgBytesPerSecond)}/s · ${outcomeLabel(run)}",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (runs.folded > 0) Text(
+                "+ ${runs.folded} short ${if (runs.folded == 1) "try" else "tries"} · ${formatBytes(runs.foldedBytes)}",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (e != null) Text("→ ${e.destination}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     HorizontalDivider()
+}
+
+/** How a session ended, in words; a "running" row last checkpointed long ago was cut off (app stopped). */
+private fun outcomeLabel(run: Run): String = when (run.outcome) {
+    SessionOutcome.FINISHED -> "finished"
+    SessionOutcome.PAUSED -> "paused"
+    SessionOutcome.OFFLINE -> "connection lost"
+    SessionOutcome.RETRY -> "server error, retried"
+    SessionOutcome.FAILED -> "failed"
+    SessionOutcome.SWITCHED -> "switched to an earlier file"
+    else -> {
+        val ago = runCatching { java.time.Duration.between(java.time.Instant.parse(run.endedAt), java.time.Instant.now()).toMillis() }.getOrDefault(Long.MAX_VALUE)
+        if (ago < 2 * 60_000) "downloading" else "cut off"
+    }
 }

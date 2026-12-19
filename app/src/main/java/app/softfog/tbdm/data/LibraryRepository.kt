@@ -58,6 +58,8 @@ class LibraryRepository(
     private fun TorrentEntity.of(m: AccountLibrary) = if (account == null) copy(account = m.owner.id) else this
     private fun JournalEntity.of(m: AccountLibrary) =
         copy(id = AccountMarkers.journalId(m.owner.ordinal, id), account = account ?: m.owner.id)
+    private fun SessionEntity.of(m: AccountLibrary) =
+        copy(id = AccountMarkers.journalId(m.owner.ordinal, id), account = account ?: m.owner.id)
 
     /** The account that owns a torrent: the browsing one if it knows it, else the first that does. */
     private suspend fun ownerOf(torrentId: Long): AccountLibrary {
@@ -286,6 +288,14 @@ class LibraryRepository(
     val journal: Flow<List<JournalEntity>> = merged { m -> m.journal.map { l -> l.map { it.of(m) } } }
         .map { l -> l.sortedWith(compareByDescending<JournalEntity> { it.finishedAt }.thenByDescending { it.id }) }
 
+    /**
+     * Download sessions (D-141). [addSession] returns the id stored in the owning account's
+     * database, which [updateSession] takes back; the merged [sessions] carry account-marked ids.
+     */
+    suspend fun addSession(row: SessionEntity): Long = ownerOf(row.torrentId).let { m -> m.dao.addSession(row.copy(id = 0, account = m.owner.id)) }
+    suspend fun updateSession(row: SessionEntity) = ownerOf(row.torrentId).let { m -> m.dao.updateSession(row.copy(account = m.owner.id)) }
+    val sessions: Flow<List<SessionEntity>> = merged { m -> m.dao.sessions().map { l -> l.map { it.of(m) } } }
+
     suspend fun filesNow(): List<FileEntity> = all().flatMap { it.filesNow() }
     suspend fun fileByPath(path: String): FileEntity? = all().firstNotNullOfOrNull { it.fileByPath(path) }
     suspend fun file(torrentId: Long, fileId: Long): FileEntity? = ownerOf(torrentId).file(torrentId, fileId)
@@ -385,6 +395,7 @@ class LibraryRepository(
         override fun categories() = this@LibraryRepository.categories.map { l -> l.distinctBy { it.torrentKey } }
         override fun rules() = this@LibraryRepository.rules
         override fun journal() = this@LibraryRepository.journal
+        override fun sessions() = this@LibraryRepository.sessions
         override fun endpoints() = this@LibraryRepository.endpoints
         override fun saved() = this@LibraryRepository.saved
         override fun watched() = this@LibraryRepository.watched
@@ -398,6 +409,7 @@ class LibraryRepository(
         override suspend fun putCategories(rows: List<TorrentCategoryEntity>) = ro()
         override suspend fun putRules(rows: List<DestinationRuleEntity>) = ro()
         override suspend fun putJournal(rows: List<JournalEntity>) = ro()
+        override suspend fun putSessions(rows: List<SessionEntity>) = ro()
         override suspend fun putEndpoints(rows: List<EndpointEntity>) = ro()
         override suspend fun putSaved(rows: List<SavedFileEntity>) = ro()
         override suspend fun putWatched(rows: List<WatchedEntity>) = ro()
@@ -409,6 +421,7 @@ class LibraryRepository(
         override suspend fun dropCategories(rows: List<TorrentCategoryEntity>) = ro()
         override suspend fun dropRules(rows: List<DestinationRuleEntity>) = ro()
         override suspend fun dropJournal(rows: List<JournalEntity>) = ro()
+        override suspend fun dropSessions(rows: List<SessionEntity>) = ro()
         override suspend fun dropEndpoints(rows: List<EndpointEntity>) = ro()
         override suspend fun dropSaved(rows: List<SavedFileEntity>) = ro()
         override suspend fun dropWatched(rows: List<WatchedEntity>) = ro()
@@ -420,6 +433,7 @@ class LibraryRepository(
         override suspend fun clearCategories() = ro()
         override suspend fun clearRules() = ro()
         override suspend fun clearJournal() = ro()
+        override suspend fun clearSessions() = ro()
         override suspend fun clearEndpoints() = ro()
         override suspend fun clearSaved() = ro()
         override suspend fun clearWatched() = ro()

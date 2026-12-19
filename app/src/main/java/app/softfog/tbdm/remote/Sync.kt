@@ -11,6 +11,7 @@ import app.softfog.tbdm.data.MetaEntity
 import app.softfog.tbdm.data.MirrorDao
 import app.softfog.tbdm.data.QueueItemEntity
 import app.softfog.tbdm.data.SavedFileEntity
+import app.softfog.tbdm.data.SessionEntity
 import app.softfog.tbdm.data.TorrentCategoryEntity
 import app.softfog.tbdm.data.TorrentEntity
 import app.softfog.tbdm.data.TorrentRecordEntity
@@ -94,6 +95,8 @@ object Sync {
             { putRules(it) }, { dropRules(it) }, { clearRules() }),
         Spec("journal", Group.HISTORY, "download_journal", JournalEntity.serializer(), { it.id.toString() }, { it.journal() },
             { putJournal(it) }, { dropJournal(it) }, { clearJournal() }),
+        Spec("session", Group.HISTORY, "download_session", SessionEntity.serializer(), { it.id.toString() }, { it.sessions() },
+            { putSessions(it) }, { dropSessions(it) }, { clearSessions() }),
         Spec("endpoint", Group.SAVED, "endpoint", EndpointEntity.serializer(), { it.id }, { it.endpoints() },
             { putEndpoints(it) }, { dropEndpoints(it) }, { clearEndpoints() }),
         Spec("saved", Group.SAVED, "saved_file", SavedFileEntity.serializer(), { "${it.endpointId}/${it.relPath}" }, { it.saved() },
