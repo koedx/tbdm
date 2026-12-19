@@ -20,6 +20,11 @@ The Saved view (navigation bar, D-055) answers "where are my offline copies?". A
 ## Rows (D-140)
 - Each torrent under a place shows its folder line under its name: from the storage's ⌂ (`Download/torbox`), then the folders, wrapped, never cut; a tap shows the full path with Copy. A file in another folder than most of its torrent's (moved, relinked) shows its own line. The folder comes from the record's path, so it shows for a storage that isn't attached too.
 
+## Names (D-147)
+- Saved follows the Library's **Names: Clean · Raw** (`05-tree-ui.md`, D-133, the same `prefs view/cleanNames` and templates): with Clean, a torrent row shows its clean name with the facts left out starting line 1, and a file row its clean name, badging only what its torrent's row doesn't show (`SavedNames`, unit-tested). The choice stays in the Library's Sort menu; Saved has none of its own.
+- A file row never hides its name on disk: when the name shown differs from it (a clean name, or a smart rename, D-143), a line says "saved: <name on disk>", wrapping. The details sheet shows the name on disk.
+- Only names change. Places stay the root sections, and the folder lines show each record's real path, so Saved shows where files are, never where Tidy paths would put them; Tidy existing files… (`17-auto-sorting.md`) is where a move is reviewed. The filter still matches TorBox paths.
+
 ## Details sheet (D-143)
 - A tap on a file row (nothing selected) opens its details sheet: name, size, how and when it was saved, the folder line (full path, tap for Copy) and where it is in words. Actions: **Open** (`ACTION_VIEW` with the file's type: Android's default app for it, or its own picker when there is none), **Open with…** (always the chooser, `Intent.createChooser`), **Share** (`ACTION_SEND`), **Relink…** for a copy not found, **Forget**. Open and Share need the copy here: a card that's out, another device or an attached session's host says where to open it instead.
 - With records selected, the selection bar adds **Share** (`ACTION_SEND_MULTIPLE`) for the selected copies that are here.

@@ -81,7 +81,7 @@ object SettingsRegistry {
         "meta:library_categories" to "view preference, chosen on the view itself",
         "prefs:view/detailsSheet" to "view preference, chosen on the view itself (ⓘ in the Library's reach bar, D-129, D-130)",
         "prefs:view/location" to "view preference, chosen on the view itself (Location: Short · Full · Off in Completed's filter menu, D-138)",
-        "prefs:view/cleanNames" to "view preference, chosen on the view itself (Names: Clean · Raw in the Library's sort menu, D-133)",
+        "prefs:view/cleanNames" to "view preference, chosen on the view itself (Names: Clean · Raw in the Library's sort menu, D-133; Saved follows it, D-147)",
     )
 
     fun byId(id: String): SettingDef = all.first { it.id == id }
