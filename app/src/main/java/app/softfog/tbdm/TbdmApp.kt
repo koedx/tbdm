@@ -67,7 +67,7 @@ class TbdmApp : Application() {
                 aboutLibraries = R.raw.aboutlibraries,
                 changelogAsset = "changelog/CHANGELOG.md",
                 busy = busyHook,
-                updatedNote = "Downloads paused for the update resume when you open TBxDM.",
+                updatedNote = "Downloads paused for the update pick up where they stopped.",
                 // The updater's steps go into Diagnostics (filter "Update").
                 log = { line -> AppLog.i("Update") { line } },
             ),
@@ -160,7 +160,8 @@ class TbdmBusyHook(private val context: Context, private val graph: AppGraph) : 
     }
 
     /**
-     * Called on a real start of the app (in the foreground): resumes downloads paused for an update
+     * Called when Android reports the app was replaced (D-146), and on a real start of the app as
+     * the fallback; the flag makes the second call do nothing. Resumes downloads paused for an update
      * that went through (D-144). Only when this is a different build from the one that paused: a
      * flag left by an install that failed without telling the updater is cleared, never acted on,
      * so a later ordinary start never begins downloads the user didn't start.

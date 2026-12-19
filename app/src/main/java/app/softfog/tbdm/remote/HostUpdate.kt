@@ -31,6 +31,7 @@ data class HostUpdate(
                 UpdateState.Preparing -> "Getting ready to update"
                 is UpdateState.Downloading -> "Downloading the update" + if (state.total > 0) " · ${state.done * 100 / state.total}%" else ""
                 UpdateState.Installing -> "Tap Update on $host to finish"
+                UpdateState.InstallingSilently -> "Installing silently on $host (Shizuku); it restarts in a moment"
                 UpdateState.NeedsInstallPermission -> "Allow TBxDM to install apps on $host first (Install unknown apps)"
                 is UpdateState.Failed -> state.message
             }

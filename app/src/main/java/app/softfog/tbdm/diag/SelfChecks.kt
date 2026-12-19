@@ -178,7 +178,12 @@ class SelfChecks(private val context: Context, private val graph: AppGraph) {
         private suspend fun installUpdates(env: SelfCheckEnv): Outcome {
             // Whether TBxDM comes back by itself after an update, and how it did last time (D-117, SoftFog Core D-013).
             val reopen = runCatching { app.softfog.core.SoftFog.updater.reopenSupport().summary }.getOrNull()
-            fun with(s: String) = listOfNotNull(s, reopen).joinToString("\n")
+            // Silent installs through Shizuku (D-146, SoftFog Core D-014): on or off, and Shizuku's state.
+            val silent = runCatching {
+                val u = app.softfog.core.SoftFog.updater
+                if (u.store.current().shizuku) "Silent install with Shizuku: on · ${u.shizukuStatus().text}" else "Silent install with Shizuku: off (About → Updates)"
+            }.getOrNull()
+            fun with(s: String) = listOfNotNull(s, silent, reopen).joinToString("\n")
             return if (env.context.packageManager.canRequestPackageInstalls()) Outcome(CheckStatus.Pass, with("TBxDM may install its updates"))
             else Outcome(CheckStatus.Warn, with("Install unknown apps is off for TBxDM: an in-app update asks for it before it installs."), FixKind.UnknownSources)
         }
