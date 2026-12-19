@@ -760,3 +760,9 @@ What: 0.7.31, downloads start only when the user started them. The update's resu
 Why: User (2026-12-19): on app restart, transfers start or restart only if they were running before and the update process paused them; never start transfers the user didn't initiate. apd replaced the `apkdelta` command (apd 0.9.0 on apkdelta `main`).
 Self-check: no self-check: the rule acts once per start and writes its outcome to Diagnostics (filter "Update"); nothing on the device can drift from it. `ResumeRuleTest` covers the build comparison.
 Supersedes: nothing (refines D-060, D-061 and D-122's restart on attach).
+
+## D-145 · 2026-12-19
+What: 0.7.32. Each storage place (endpoint) header in Saved collapses: a chevron at the left (the torrent rows' glyphs), a tap anywhere on the header folds it with its torrents and files, its divider stays. Open at first; the fold is kept like the torrents' (`rememberSavedFolds`, key `p:<id>`). Rename / Remove… moved from the header's tap to a ⋮ (Place options) at its right, so a tap does one predictable thing. The header's counts stay visible when folded. Expand all / Collapse all still act on torrents only. A fold persists while filtering, so a folded place hides its matches until opened; its header still shows its match counts.
+Why: User's request 2026-12-19: each root storage header in Saved should be collapsible, with any UI changes (a toggle) that follow. Best practice used: one affordance for one action (chevron + whole-row tap, as in the rows below), the secondary actions behind a labelled ⋮, 48 dp+ targets, "Collapse"/"Expand" as the click label for screen readers.
+Self-check: no self-check: pure display state. No test: the fold is a map lookup in Compose, the same mechanism as the torrent folds. `SessionParity`: no new screen or table; remote Saved shares the view.
+Supersedes: D-063's "a tap on a place header opens Rename / Remove…".
