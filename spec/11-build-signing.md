@@ -14,11 +14,11 @@
 
 ## CI (GitHub Actions, `android.yml`, modelled on amvc's)
 - Unit tests, lint, a signed release APK, and an APK size report in the job summary.
-- Push to `main`: publishes a pre-release tagged `dev-<sha7>-run<N>` with `tbdm-<version>-<sha7>.apk`. The 10 newest are kept; older ones are deleted with their tags.
+- Push to `main`: publishes a pre-release tagged `dev-<sha7>-run<N>` with `tbdm-<version>-<sha7>.apk`. The 10 newest are kept; older ones are deleted with their tags. A second job, `patches`, then adds update patches from the 9 older builds to the new release (koedx/apkdelta's reusable `release-patches.yml`, D-148); a push that cancels it leaves that build without patches, and apd falls back.
 - Push to `main` also refreshes the pre-release `latest` (D-068): its one asset `tbdm.apk` is the same APK, so `https://github.com/koedx/tbdm/releases/download/latest/tbdm.apk` always downloads the newest build. The updater and apkdelta ignore it (tag and file name match neither).
 
 ## Install on the tablet
-- `apd upgrade tbdm` (koedx/apkdelta's `apd`, which replaced the `apkdelta` command; `apps/tbdm.toml`): picks the highest run number, fetches only what changed against the installed APK, verifies the release's SHA-256 digest, and installs over loopback adb. The repo is public, so apd needs no token for it.
+- `apd upgrade tbdm` (koedx/apkdelta's `apd`, which replaced the `apkdelta` command; `apps/tbdm.toml`): picks the highest run number, fetches the patch for the installed build when the release has one, else what changed or the full APK, verifies the release's SHA-256 digest, and installs over loopback adb. The repo is public, so apd needs no token for it.
 - Fallback without apd: `gh release download <tag> -R koedx/tbdm`, then `adb -s emulator-5554 install -r`.
 - Tag `v*`: publishes a normal release, which ObtainX can track.
 - Pull requests build unsigned.

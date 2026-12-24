@@ -778,3 +778,9 @@ What: 0.7.34. Saved follows the Library's Names: Clean · Raw (D-133): torrent r
 Why: User (2026-12-19) asked whether Saved should apply the Library's smart/tidy names and paths per endpoint, keeping endpoints as the root sections; approved the advice: same Clean · Raw names, real folders under each endpoint so the user sees what a tidy would move, smart rename stays a queue-time step.
 Self-check: no self-check: display only; no stored data, download or session behaviour changes. `SavedNamesTest` covers clean and raw names, badges relative to the torrent, and the name-on-disk line (clean names, smart renames). Settings: no new setting; `SettingsRegistry.internal`'s note for `view/cleanNames` says Saved follows it. `SessionParity`: no new screen, operation or table (Saved is already declared; the names are this device's view preference, as in the Library).
 Supersedes: nothing (extends D-133 to Saved).
+
+## D-148 · 2026-12-24
+What: `android.yml` gets a `patches` job that adds bsdiff update patches from the 9 older dev builds to each new dev release, through koedx/apkdelta's reusable workflow; the job never has the signing key. The APK size report compares with the previous release's APK instead of its first asset, which is the R8 mapping (69 MB).
+Why: Approved by the user (lgtm, 2026-12-24). A patch is 0.65 MB from the previous build and 1.0 MB from the oldest kept, where the range delta is 5.2 MB and the APK 5.4 MB (run 219).
+Self-check: no self-check: CI only, the app is unchanged. The in-app updater ignores the patches, because their names don't match `tbdm-*.apk`.
+Supersedes: nothing.
