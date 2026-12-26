@@ -1,6 +1,6 @@
 # UI conventions
 
-Standard Material 3 patterns ("bspp": best practice, standard patterns) for icons and placement, applied the same way on every screen (D-051). A screen breaks one only for a reason recorded in `decisions.md`.
+Standard Material 3 patterns ("bspp": best practice, standard patterns) for icons and placement, applied the same way on every screen (D-051). A screen breaks one only for a reason recorded in `decisions/`.
 
 - Top app bar: back arrow (←) at the top left of sub-screens; actions as icons at the top right; the overflow menu (⋮) always last.
 - A bottom navigation bar switches the four main views: Library, Transfers (N pending), History, Saved. Back from another view returns to Library. The mini-player (download strip: name, %, speed, time left, Pause/Resume) sits above it in Library and Transfers.
@@ -36,7 +36,7 @@ Glyphs are welcome where they make a screen quicker to scan or save space (glanc
 | Sorting folder fixed at the first download | `lock`, small, after the caption "auto" | breadcrumb (D-130) |
 | Sort order (the current one on the Sort button, each order in its menu) | `AZ`, `ZA`, `update` (newest), `history` (oldest), `sort` (largest), `sort` mirrored (smallest) | Library reach bar (D-130) |
 
-Partly saved is no longer a glyph: it reads as the filled ⊕ (D-128) and line 2's "of N" counts (D-123). Actions are not states: ⊕/⊖ (add to and remove from the queue; ⊕ as a filled primary disc when partly queued or saved, D-128), `filter_list` (the filter menu, D-123), the filter chip's check, sort arrows, + (Add torrent), `unarchive` (Restore from the Archive, D-100; never ⊕, which is Add to queue), `delete` (the Remove from TorBox dialog's icon).
+Partly saved is no longer a glyph: it reads as the filled ⊕ (D-128) and line 2's "of N" counts (D-123). Actions are not states: ⊕/⊖ (add to and remove from the queue; ⊕ as a filled primary disc when partly queued or saved, D-128), `filter_list` (the filter menu, D-123), the filter chip's check, sort arrows, + (Add torrent), `unarchive` (Restore from the Archive, D-100; never ⊕, which is Add to queue), `content_copy` (Copy magnet link or hash), `delete` (the Remove from TorBox dialog's icon).
 
 ## Filter menu and scrub handle (D-123)
 - Filter options live in a funnel (`filter_list`) menu at the end of a view's filter field or summary row, not in a chip row: checkable items under section titles, **Show** for filters that hide things and **Group** for layout (by category, by folder). The menu stays open while items change. While a Show item hides something, the funnel carries a dot and the view says "N hidden by filters · Show all". Library and Completed use it.
