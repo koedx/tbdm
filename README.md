@@ -20,4 +20,4 @@ Runs on Android 10 (API 29) and later. Builds are development builds, made and s
 
 ## Development
 Kotlin, Jetpack Compose and Material 3. APKs are built only in GitHub Actions.
-Design: [`spec/00-index.md`](spec/00-index.md) · decisions: [`spec/decisions.md`](spec/decisions.md) · open items: [`spec/status.md`](spec/status.md) · changes: [`CHANGELOG.md`](CHANGELOG.md).
+Design: [`spec/00-index.md`](spec/00-index.md) · decisions: [`spec/decisions/`](spec/decisions/) (older: [`spec/decisions.md`](spec/decisions.md)) · open items: [`spec/status.md`](spec/status.md) · changes: [`CHANGELOG.md`](CHANGELOG.md).

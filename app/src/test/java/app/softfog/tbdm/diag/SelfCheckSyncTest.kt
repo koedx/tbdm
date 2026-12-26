@@ -13,7 +13,7 @@ import java.time.Instant
  */
 class SelfCheckSyncTest {
     private fun spec(name: String): File =
-        listOf(File("../spec/$name"), File("spec/$name")).firstOrNull { it.isFile } ?: error("spec/$name not found from ${File(".").absolutePath}")
+        listOf(File("../spec/$name"), File("spec/$name")).firstOrNull { it.exists() } ?: error("spec/$name not found from ${File(".").absolutePath}")
 
     /** Rows of the check table: | `id` | section | title | D-001, D-002 | … */
     private fun table(): List<Pair<String, List<String>>> =
@@ -39,10 +39,12 @@ class SelfCheckSyncTest {
     }
 
     @Test fun coveredDecisionsExist() {
-        val decided = spec("decisions.md").readLines().mapNotNull { Regex("^## (D-\\d{3})").find(it)?.groupValues?.get(1) }.toSet()
+        val decided = spec("decisions.md").readLines().mapNotNull { Regex("^## (D-\\d{3})").find(it)?.groupValues?.get(1) }.toSet() +
+            // Since D-148, one file per decision, cited by its name.
+            spec("decisions").listFiles().orEmpty().map { it.nameWithoutExtension }
         SelfCheckCatalog.all.forEach { def ->
             assertTrue("${def.id} covers at least one decision", def.covers.isNotEmpty())
-            def.covers.forEach { d -> assertTrue("${def.id} covers $d, which isn't in decisions.md", d in decided) }
+            def.covers.forEach { d -> assertTrue("${def.id} covers $d, which isn't in spec/decisions/ or decisions.md", d in decided) }
         }
     }
 

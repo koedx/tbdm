@@ -2,6 +2,8 @@
 
 Append-only. Each entry: what, why, what it supersedes. Entries are never edited afterwards; a later entry supersedes an earlier one.
 
+Closed at D-148: newer decisions are one file each in [decisions/](decisions/).
+
 ## D-001 · 2026-11-27
 What: Build TBxDM, an Android (Kotlin + Compose) successor to tbx. Application id and root package `app.softfog.tbdm`; private repository `koedx/tbdm`; spec and workflow laid out like amvc (`CLAUDE.md` principles, `spec/` topic files, this log, `status.md`).
 Why: User choices; one workflow across the user's Android projects.

@@ -1,0 +1,8 @@
+---
+supersedes: []
+---
+# Copy magnet link and Copy hash for torrents in the Library
+What: 0.7.35. A torrent's expanded details sheet gets a copy icon (`content_copy`) whose menu has **Copy magnet link** and **Copy hash**; the selection bar's ⋮ has both for every torrent with a selected file, one per line, which the Add torrent sheet reads back. The magnet is the one the torrent was added with when TBxDM has it (it keeps its trackers), else one built from the info hash and name (`TorrentLinks`). Nothing is asked of TorBox, so both work offline. A torrent without a usable hash is counted in the label ("Copy 2 of 3 hashes"), and with none the item is disabled and says so. The decision log also moves to one file per decision in `spec/decisions/`, as the global workflow asks; `decisions.md` is closed at D-148.
+Why: User (2026-12-26): add a torrent from one TorBox account to another, by copying its hash. The magnet link came from Claude's advice, given before the build was started: it carries the name and any saved trackers. "Add to another account…" was offered and not asked for.
+Limits: a hash-only magnet relies on TorBox having the torrent cached or finding peers (UNVERIFIED in `status.md`); a private-tracker torrent likely needs its .torrent file.
+Self-check: no self-check: it reads cached rows and copies text, and `Copy.text` reports a failure on the spot. `TorrentLinksTest` covers the text, including reading it back through `TorrentInput`. `SessionParity`: no new screen, operation or table (an attached session copies from its mirror to this device's clipboard). No new setting.

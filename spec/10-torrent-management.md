@@ -20,6 +20,14 @@ Adding torrents, removing them from TorBox, and the Archive of removed torrents 
 - A record keeps its first-added date through removal, archive and restore, and when the same torrent is added again later by any route. Library rows, the info panel and Sort → Date added use the first-added date; the info panel adds "added again <date>" when TorBox's date for the current copy differs, and "first cached by TorBox".
 - The record also keeps the magnet the torrent was added with (only one carrying trackers), the `.torrent` file it was added from, or a magnet from TorBox (`mylist`'s `magnet` field or `exportdata`) when one is available.
 
+## Copy magnet link and hash
+- To add a torrent somewhere else, such as in another TorBox account: copy it here, switch account, paste it into Add torrent.
+- From a torrent's expanded details sheet (the copy icon opens a menu with **Copy magnet link** and **Copy hash**), or from the selection bar's ⋮ for every torrent with a selected file: one per line, in the form the Add sheet accepts. The selection stays.
+- The hash is TorBox's info hash, 40 lowercase hex characters. The magnet is the one in the torrent's record when there is one (it carries trackers), else `magnet:?xt=urn:btih:<hash>&dn=<name>`.
+- Both read the cached library, so they work offline and on an attached session (copied to this device).
+- A torrent without a usable hash is counted, not dropped silently: "Copy 2 of 3 hashes"; with none, the item is disabled and reads "(none known)".
+- A magnet without trackers works if TorBox has the torrent cached (UNVERIFIED) or can find peers. A torrent from a private tracker likely needs its `.torrent` file.
+
 ## Remove from TorBox
 - From a torrent's info panel (**Remove from TorBox…** chip), or for several torrents from the selection bar's ⋮ (**Remove N torrents from TorBox…**, offered only for torrents whose every file is selected).
 - A dialog names the torrent (or the count), its files and size, says that files already saved on this device stay where they are, and how many queued files leave the queue. A torrent downloading right now can't be removed until downloads are paused; the dialog says so and its button is disabled.

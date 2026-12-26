@@ -1,10 +1,10 @@
 # tbdm (TBxDM) — spec index
 
-Spec version: 0.5.36 · Revision date: 2026-12-24
+Spec version: 0.5.37 · Revision date: 2026-12-26
 
 The app tracks `APP_VERSION` (semantic) and `REVISION_DATE` (ISO date) as two separate constants and shows both together in the HUD, with the CI run number (D-078). The line above is the spec's own version, not the app's.
 
-Each topic file states the **current design only** and is edited in place. History lives in `decisions.md` (append-only). Anything not yet confirmed is marked UNVERIFIED where stated and listed in `status.md`.
+Each topic file states the **current design only** and is edited in place. History lives in `decisions/` (one file per decision, never edited; up to D-148 in `decisions.md`). Anything not yet confirmed is marked UNVERIFIED where stated and listed in `status.md`.
 
 TBxDM is the Android successor to tbx (fish function + Python Textual TUI). It browses your TorBox library as a tree, filters it with ranked fuzzy search, lets you mark files or folders into a reorderable queue, and downloads them one at a time with resume.
 
@@ -32,7 +32,8 @@ TBxDM is the Android successor to tbx (fish function + Python Textual TUI). It b
 | `21-self-check.md` | Self-check: the checks, what each covers, fixes, remote run, the co-evolution rule |
 | `22-settings.md` | Settings screen: sections and rows, setting scopes (session or device), the registry and its sync test, attached sessions |
 | `14-ui-conventions.md` | Standard icon, placement and feedback patterns used on every screen |
-| `decisions.md` | Append-only dated decision log |
+| `decisions/` | One file per decision since 2026-12-26, `<UTC>-<slug>.md`, never edited |
+| `decisions.md` | The older decisions, D-001 to D-148 (closed) |
 | `status.md` | UNVERIFIED claims and open questions |
 
 ## Phases
