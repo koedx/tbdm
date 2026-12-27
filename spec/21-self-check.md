@@ -3,7 +3,7 @@
 Diagnostics → **Self-check** finds the problems users actually hit and offers a fix where Android allows one (D-105). It runs on this device, or on a host from an attached device (`18-sessions.md`).
 
 ## Co-evolution rule
-The self-check is a feature that changes with the app. Every new decision either adds or updates a check, or says "no self-check" in its entry in `decisions.md`. Each check names the decisions it covers. The table below, the catalog in code (`diag/SelfCheckCatalog.kt`) and the implementations (`diag/SelfChecks.kt`) must list the same checks with the same decisions: the unit test `SelfCheckSyncTest` fails CI when they differ, or when a covered decision isn't in `decisions.md`.
+The self-check is a feature that changes with the app. Every new decision either adds or updates a check, or says "no self-check" in its file in `decisions/`. Each check names the decisions it covers. The table below, the catalog in code (`diag/SelfCheckCatalog.kt`) and the implementations (`diag/SelfChecks.kt`) must list the same checks with the same decisions: the unit test `SelfCheckSyncTest` fails CI when they differ, or when a covered decision isn't in `decisions/` or the closed `decisions.md`.
 
 ## Checks
 Statuses: OK (`check_circle`), Check (`warning`), Problem (`error`), Info (`info`), Skipped (in words); icons per `14-ui-conventions.md`, Glyphs (D-106), each with its word as the accessibility label. Copy report uses the words.

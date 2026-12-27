@@ -82,6 +82,8 @@ fun SelectionBar(vm: LibraryViewModel, filtering: Boolean) {
                             text = { Text("Collect into show…" + if (touched.size > 1) " (${touched.size} torrents)" else "") },
                             onClick = { more = false; collect = touched },
                         )
+                        // The selected files' torrents, one link or hash per line; the selection stays.
+                        if (touched.isNotEmpty()) CopyTorrentItems(vm, remember(torrents, touched) { torrents.orEmpty().filter { it.id in touched } }, onDone = { more = false })
                         // Whole torrents only (D-097): every file of each one selected.
                         val whole = files.groupBy { it.torrentId }.filter { (id, f) -> torrents.orEmpty().firstOrNull { it.id == id }?.fileCount == f.size }.keys
                         if (whole.isNotEmpty()) DropdownMenuItem(

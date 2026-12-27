@@ -793,6 +793,16 @@ private fun InfoPane(node: Node, vm: LibraryViewModel, defaultDestination: Strin
                 IconAction(R.drawable.ic_unfold_more, "Expand all below", onClick = { vm.expandAllBelow(node) })
                 IconAction(R.drawable.ic_unfold_less, "Collapse all below", onClick = { vm.collapseAllBelow(node) })
             }
+            // Copy magnet link / Copy hash: to add the torrent elsewhere, such as in another account.
+            if (node is Node.Torrent) Box {
+                var copying by remember(node.key) { mutableStateOf(false) }
+                val torrents by vm.torrents.collectAsStateWithLifecycle()
+                val torrent = remember(torrents, node.id) { torrents.orEmpty().filter { it.id == node.id } }
+                IconAction(R.drawable.ic_content_copy, "Copy magnet link or hash", onClick = { copying = true })
+                DropdownMenu(expanded = copying, onDismissRequest = { copying = false }) {
+                    CopyTorrentItems(vm, torrent, onDone = { copying = false })
+                }
+            }
             // Remove from TorBox (D-097): asks first, with Keep a copy in Archive ticked.
             if (node is Node.Torrent) IconAction(R.drawable.ic_delete, "Remove from TorBox…", onClick = { vm.askRemoveTorrents(listOf(node.id)) })
             if (which.isNotEmpty()) Text("Watched acts on$which", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp))
