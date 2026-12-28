@@ -40,14 +40,31 @@ object ReleaseName {
     private val NONE = Any()
 
     /** The parts of [raw], or null when it doesn't look like a release name (then it is shown as it is). Memoised. */
-    fun parse(raw: String): ReleaseInfo? {
-        val hit = cache[raw]
+    fun parse(raw: String): ReleaseInfo? = memo(raw) { doParse(withoutSite(raw)) }
+
+    /**
+     * The parts as read before 0.7.36, when a site's name in front counted as title or group. Only
+     * for paths decided then ([app.softfog.tbdm.data.TidyPaths.V1]), which must come out the same.
+     */
+    fun parseV1(raw: String): ReleaseInfo? = memo("\u0000$raw") { doParse(raw) }
+
+    private fun memo(key: String, parse: () -> ReleaseInfo?): ReleaseInfo? {
+        val hit = cache[key]
         if (hit != null) return hit as? ReleaseInfo
-        val r = runCatching { doParse(raw) }.getOrNull()
+        val r = runCatching(parse).getOrNull()
         if (cache.size > 20_000) cache.clear()
-        cache[raw] = r ?: NONE
+        cache[key] = r ?: NONE
         return r
     }
+
+    /** [raw]'s name without the site an uploader put in front: `www.UIndex.org    -    `, `[ Torrent911.com ] `. */
+    fun withoutSite(raw: String): String {
+        val name = raw.substringAfterLast('/')
+        val rest = SITE.replace(name, "")
+        return if (rest.count { it.isLetter() } >= 2) rest else name
+    }
+
+    private val SITE = Regex("""^\s*(?:www\.[A-Za-z0-9-]+\.[A-Za-z]{2,6}|[\[(]\s*(?:www\.)?[A-Za-z0-9-]+\.(?:com|org|net|to|cc|me|ws|info|io|xyz|site|lol|pro|se|nz|eu|ru)\s*[\])])[\s._-]*""", RegexOption.IGNORE_CASE)
 
     private val EXT = Regex("""\.(mkv|mp4|m4v|avi|ts|m2ts|wmv|mov|webm|mp3|m4a|m4b|flac|aac|ogg|opus|srt|ass|sub|idx|nfo|txt|jpg|png|epub|pdf|zip|rar|7z)$""", RegexOption.IGNORE_CASE)
     private val SXE = Regex("""\bS(\d{1,2})[ ._-]?E(\d{1,3})(?:(?:[ ._-]?E|-)(\d{1,3}))*""", RegexOption.IGNORE_CASE)

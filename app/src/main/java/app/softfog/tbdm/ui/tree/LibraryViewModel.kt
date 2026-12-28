@@ -510,16 +510,18 @@ class LibraryViewModel(
         val rules = repo.showRulesNow()
         val existing = rows.values.mapNotNullTo(LinkedHashSet()) { r -> r.show?.takeIf { it.isNotEmpty() }?.substringBefore('/') }
         val onDisk = repo.queueNow().filter { it.owner == null && (it.job == JobState.Completed || it.bytesOnDisk > 0) }.groupBy { it.torrentId }
+        val before = repo.placement(destination.value)
         val found = ArrayList<OrganizeTorrent>()
         for ((id, jobs) in onDisk) {
             val row = rows[keys[id] ?: "id:$id"]
             if (row?.category == Category.Shows.name && !row.show.isNullOrEmpty()) {
                 // In a show folder already: listed when tidying its paths (D-142) would move a file.
-                val place = row.showPlace ?: continue
-                if (row.tidy == true) continue
-                val plan = app.softfog.tbdm.data.TidyPaths.plan(repo.categoryFiles(id).map { it.path }, Category.Shows, place, names[id].orEmpty())
-                val now = app.softfog.tbdm.data.Resolved("", null, Category.Shows, show = place)
-                if (jobs.any { plan[it.path] != null && plan[it.path] != now.below(it.path) })
+                val stored = row.showPlace ?: continue
+                if (before.tidyRules(id) >= app.softfog.tbdm.data.TidyPaths.CURRENT) continue
+                val place = sf.redetect(stored, row.showSource, names[id].orEmpty(), repo.categoryFiles(id), rules, existing)
+                // Both sides worked out as the downloads are, renames included.
+                val after = repo.placement(destination.value, rows = mapOf(row.torrentKey to app.softfog.tbdm.data.ShowChoice.of(place).copy(tidy = true).applyTo(row, row.torrentKey, row.setAt)!!))
+                if (jobs.any { before.resolve(it, "/").file(it.path).path != after.resolve(it, "/").file(it.path).path })
                     found += OrganizeTorrent(id, names[id].orEmpty(), place, jobs.size, jobs.sumOf { if (it.job == JobState.Completed) it.size else it.bytesOnDisk }, tidyOnly = true)
                 continue
             }
@@ -1966,7 +1968,7 @@ class LibraryViewModel(
             // Sorting folders (D-066). A backup from before auto-sorting keeps its torrents' files unsorted.
             val keys = repo.torrentKeys()
             if (backup.version >= 4) {
-                repo.putCategories(backup.categories.map { app.softfog.tbdm.data.TorrentCategoryEntity(it.torrentKey, it.category, it.source, it.setAt, it.show, it.showFlat, it.showSource, it.showRule, it.tidy) })
+                repo.putCategories(backup.categories.map { app.softfog.tbdm.data.TorrentCategoryEntity(it.torrentKey, it.category, it.source, it.setAt, it.show, it.showFlat, it.showSource, it.showRule, it.tidy, it.tidyRules) })
                 if (backup.showRules.isNotEmpty() && repo.showRulesNow().isEmpty()) repo.setShowRules(backup.showRules)
                 if (backup.names.isNotEmpty()) repo.putFileNames(backup.names)
             } else {
@@ -2018,7 +2020,7 @@ class LibraryViewModel(
                 endpoints = eps.map { QueueBackup.Endpoint(it.id, it.name, it.volumeId, it.createdAt) },
                 saved = sv.map { QueueBackup.Saved(it.endpointId, it.relPath, it.torrentKey, it.path, it.torrentId, it.fileId, it.size, it.finishedAt, it.source) },
                 watched = w.map { QueueBackup.Watched(it.torrentKey, it.path, it.markedAt) },
-                categories = cats.map { QueueBackup.Category(it.torrentKey, it.category, it.source, it.setAt, it.show, it.showFlat, it.showSource, it.showRule, it.tidy) },
+                categories = cats.map { QueueBackup.Category(it.torrentKey, it.category, it.source, it.setAt, it.show, it.showFlat, it.showSource, it.showRule, it.tidy, it.tidyRules) },
                 showRules = showRules,
                 names = account.allFileNames(),
                 defaultFolder = d,

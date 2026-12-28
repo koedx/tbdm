@@ -8,6 +8,10 @@ starts with its highlights; changes land in Unreleased with the commit that make
 ## [Unreleased]
 
 ### Highlights
+- Shows are tidier on disk: every episode goes to Show › Season 01 › file, also from packs with several seasons, a "Complete Series", or a folder per season inside. Before, one tag missing from the episode names was enough to keep the pack's long folder
+- A website in front of a torrent's name ("www.UIndex.org - …") is no longer taken for the show's name, in folders or in clean names
+- Subtitles are named after their episode (Show.S02E01.2_English.srt), so players find them and two episodes' subtitles no longer clash in a season folder
+- Files already downloaded stay where they are. Library ⋮ → Tidy existing files… lists the ones the new rules would move
 - Copy a torrent's magnet link or hash from the Library: open its details and tap the copy icon, or select torrents and use ⋮ (several copy one per line). Paste them into Add torrent to add them to another account
 - Saved follows the Library's Names choice: with Clean names, torrents and files show their clean names and the facts left out, as in the Library, and a file's name on disk is on its own line ("saved: …"), also after a smart rename. Places stay the sections and folder lines still show where each file really is
 - Seamless updates: a download interrupted by an update picks up at the same file and byte as soon as the new version is installed, without opening the app. With Shizuku running, About → Updates → "Install silently with Shizuku" installs updates without Android's confirmation, and apd now pauses downloads for its installs too

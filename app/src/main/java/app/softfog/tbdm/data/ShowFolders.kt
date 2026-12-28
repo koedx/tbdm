@@ -1,5 +1,6 @@
 package app.softfog.tbdm.data
 
+import app.softfog.tbdm.ui.names.ReleaseInfo
 import app.softfog.tbdm.ui.names.ReleaseName
 
 /**
@@ -54,21 +55,53 @@ object ShowFolders {
     /**
      * Where a torrent of category Shows goes, or null when its name gives no show (it then keeps
      * its own folder under `Shows/`, as before show folders). [existing] are the show folders
-     * already in use, so a new one joins a folder of the same title.
+     * already in use, so a new one joins a folder of the same title. [legacy] reads names as before
+     * 0.7.36, for torrents whose files are already on disk under what it gave.
      */
-    fun detect(torrentName: String, files: List<Categorizer.Entry>, rules: List<ShowRule>, existing: Collection<String> = emptyList()): ShowPlace? {
+    fun detect(torrentName: String, files: List<Categorizer.Entry>, rules: List<ShowRule>, existing: Collection<String> = emptyList(), legacy: Boolean = false): ShowPlace? {
+        val parse: (String) -> ReleaseInfo? = if (legacy) ReleaseName::parseV1 else ReleaseName::parse
         val names = names(torrentName, files)
         val single = single(names, files)
-        for (rule in rules) byRule(rule, names, single)?.let { return it }
+        for (rule in rules) byRule(rule, names, single, parse)?.let { return it }
         for (n in names) {
-            val r = ReleaseName.parse(n) ?: continue
+            val r = parse(n) ?: continue
             if (r.season == null && r.episodes.isEmpty()) continue
             if (LETTERS.findAll(r.title).count() < 2) continue
-            val t = tokens(emptyMap(), n)
+            val t = tokens(emptyMap(), n, parse)
             val folder = render(DEFAULT_TEMPLATE, t) ?: continue
             return place(join(folder, existing), single, t["season"], null, "parsed \"${r.title}\"" + (r.year?.let { " ($it)" } ?: "") + " from $n")
         }
-        return null
+        return if (legacy) null else fromEpisodes(files, existing)
+    }
+
+    /**
+     * The show every episode of a pack names, when the torrent's own name gives no season
+     * ("Breaking Bad Complete Series" holding `Breaking Bad S01E01.mkv` …); null unless they all agree.
+     */
+    private fun fromEpisodes(files: List<Categorizer.Entry>, existing: Collection<String>): ShowPlace? {
+        val names = mainVideos(files).map { it.path.substringAfterLast('/') }
+        if (names.size < 2) return null
+        val folders = names.map { n ->
+            val r = ReleaseName.parse(n) ?: return null
+            if (r.season == null || r.episodes.isEmpty() || LETTERS.findAll(r.title).count() < 2) return null
+            render(DEFAULT_TEMPLATE, tokens(emptyMap(), n)) ?: return null
+        }
+        if (folders.map(::key).distinct().size != 1) return null
+        // Episode years can differ from the show's; one all names share is the show's.
+        val folder = folders.distinct().singleOrNull() ?: YEAR_END.replace(folders.first(), "")
+        return ShowPlace(join(folder, existing), false, null, "every episode's name says \"$folder\"")
+    }
+
+    /**
+     * The show folder for tidying a torrent already in [stored]: a folder detected with a site's
+     * name in it ("www UIndex org - Slow Horses") gives way to what the name says now; any other
+     * stays as it is, and so does one the user chose or a show rule gave.
+     */
+    fun redetect(stored: ShowPlace, source: String?, torrentName: String, files: List<Categorizer.Entry>, rules: List<ShowRule>, existing: Collection<String>): ShowPlace {
+        if (source != SOURCE_AUTO || stored.rule != null) return stored
+        val then = detect(torrentName, files, emptyList(), legacy = true) ?: return stored
+        val now = detect(torrentName, files, rules, existing) ?: return stored
+        return if (key(then.show) == key(stored.show) && key(now.show) != key(stored.show)) now else stored
     }
 
     /** The names a show is read from: the torrent's, then its main video's when it has one. */
@@ -79,11 +112,11 @@ object ShowFolders {
     private fun single(names: List<String>, files: List<Categorizer.Entry>): Boolean =
         mainVideos(files).size == 1 && names.any { n -> ReleaseName.parse(n)?.episodes?.isNotEmpty() == true }
 
-    private fun byRule(rule: ShowRule, names: List<String>, single: Boolean): ShowPlace? {
+    private fun byRule(rule: ShowRule, names: List<String>, single: Boolean, parse: (String) -> ReleaseInfo? = ReleaseName::parse): ShowPlace? {
         val regex = compile(rule.pattern) ?: return null
         for (n in names) {
             val groups = match(regex, rule.pattern, n) ?: continue
-            val t = tokens(groups, n)
+            val t = tokens(groups, n, parse)
             val folder = render(rule.template, t) ?: continue
             return place(folder, single, t["season"], rule.id, "smart folder ${rule.id}: \"${rule.pattern}\"")
         }
@@ -178,10 +211,10 @@ object ShowFolders {
      * underscores), then `title`, `year` and `season` from the release-name parser where the
      * pattern has none.
      */
-    fun tokens(groups: Map<String, String>, name: String): Map<String, String> {
+    fun tokens(groups: Map<String, String>, name: String, parse: (String) -> ReleaseInfo? = ReleaseName::parse): Map<String, String> {
         val out = LinkedHashMap<String, String>()
         groups.forEach { (k, v) -> tidy(v).takeIf { it.isNotEmpty() }?.let { out[k] = it } }
-        val r = ReleaseName.parse(name)
+        val r = parse(name)
         if (r != null) {
             out.putIfAbsent("title", r.title)
             r.year?.let { out.putIfAbsent("year", it.toString()) }
@@ -247,7 +280,7 @@ data class ShowChoice(
         if (folder == null) return old?.copy(show = null, showFlat = false, showSource = null, showRule = null)
         val base = old ?: TorrentCategoryEntity(key, Category.Shows.name, ShowFolders.SOURCE_AUTO, now)
         val shows = if (base.category == Category.Shows.name) base else base.copy(category = Category.Shows.name, source = ShowFolders.SOURCE_USER, setAt = now)
-        return shows.copy(show = folder, showFlat = folder.isNotEmpty() && flat, showSource = ShowFolders.SOURCE_USER, showRule = rule.takeIf { folder.isNotEmpty() }, tidy = tidy ?: shows.tidy)
+        return shows.copy(show = folder, showFlat = folder.isNotEmpty() && flat, showSource = ShowFolders.SOURCE_USER, showRule = rule.takeIf { folder.isNotEmpty() }, tidy = tidy ?: shows.tidy, tidyRules = if (tidy == true) TidyPaths.CURRENT else shows.tidyRules)
     }
 
     companion object {

@@ -307,6 +307,11 @@ data class TorrentCategoryEntity(
      * download, tidied only if nothing of the torrent has started).
      */
     val tidy: Boolean? = null,
+    /**
+     * Which tidy rules its paths were decided with (schema 14): [TidyPaths.V1] … [TidyPaths.CURRENT].
+     * Null on a tidied row from before 0.7.36 means [TidyPaths.V1]; its files stay found there.
+     */
+    val tidyRules: Int? = null,
 ) {
     /** The decided show folder: null while undecided, else a place (null place for "none"). */
     val showPlace: ShowPlace? get() = show?.takeIf { it.isNotEmpty() }?.let { ShowPlace(it, showFlat, showRule) }
@@ -688,10 +693,10 @@ interface LibraryDao {
 @Database(
     entities = [TorrentEntity::class, FileEntity::class, MetaEntity::class, QueueItemEntity::class, DestinationRuleEntity::class, JournalEntity::class,
         EndpointEntity::class, SavedFileEntity::class, WatchedEntity::class, TorrentCategoryEntity::class, TorrentRecordEntity::class, SessionEntity::class, FileNameEntity::class],
-    version = 13,
+    version = 14,
     exportSchema = true,
     // Schema JSON lives in app/schemas/ (committed; CI warns when one isn't); each new version adds an automatic migration here.
-    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5), AutoMigration(from = 5, to = 6), AutoMigration(from = 6, to = 7), AutoMigration(from = 7, to = 8), AutoMigration(from = 8, to = 9), AutoMigration(from = 9, to = 10), AutoMigration(from = 10, to = 11), AutoMigration(from = 11, to = 12), AutoMigration(from = 12, to = 13)],
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5), AutoMigration(from = 5, to = 6), AutoMigration(from = 6, to = 7), AutoMigration(from = 7, to = 8), AutoMigration(from = 8, to = 9), AutoMigration(from = 9, to = 10), AutoMigration(from = 10, to = 11), AutoMigration(from = 11, to = 12), AutoMigration(from = 12, to = 13), AutoMigration(from = 13, to = 14)],
 )
 abstract class LibraryDb : RoomDatabase() {
     abstract fun dao(): LibraryDao
