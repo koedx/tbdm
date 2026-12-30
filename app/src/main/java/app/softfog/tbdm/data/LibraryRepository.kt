@@ -415,6 +415,7 @@ class LibraryRepository(
     suspend fun forgetArchived(key: String) = active.forgetArchived(key)
     suspend fun putArchived(rows: List<TorrentRecordEntity>) = active.putArchived(rows)
     fun archiveFile(): java.io.File = active.archiveFile()
+    fun archiveFiles(destination: String): List<java.io.File> = active.archiveFiles(destination)
     suspend fun archiveFileOffer(): ArchiveFileDoc? = active.archiveFileOffer()
     suspend fun rewriteArchiveFile() = active.rewriteArchiveFile()
 

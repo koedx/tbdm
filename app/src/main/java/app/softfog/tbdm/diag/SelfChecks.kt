@@ -25,6 +25,7 @@ import app.softfog.tbdm.power.PowerMonitor
 import app.softfog.tbdm.remote.Discovery
 import app.softfog.tbdm.remote.PROTOCOL
 import app.softfog.tbdm.remote.Peer
+import app.softfog.tbdm.storage.BackupFolder
 import app.softfog.tbdm.storage.SafBackend
 import app.softfog.tbdm.storage.VolumeCheck
 import app.softfog.tbdm.storage.Volumes
@@ -52,7 +53,7 @@ class SelfCheckEnv(
     /** What a long check is doing now, for the screen. */
     val step: (String) -> Unit = {},
 ) {
-    /** Internal storage's TBxDM root (D-067), where the backup and archive file always live. */
+    /** Internal storage's TBxDM root (D-067), whose backup folder always holds a copy of the backup and archive file. */
     val internalRoot: File get() = File(SafBackend.primaryRoot, TBXDM_ROOT)
 
     /** The default download folder and every folder a rule points to. */
@@ -105,7 +106,7 @@ class SelfChecks(private val context: Context, private val graph: AppGraph) {
                     "Removed $removed of ${found.size} leftover file(s)."
                 }
             }
-            FixKind.RewriteArchive -> env.repo?.let { it.rewriteArchiveFile(); "Rewrote ${it.archiveFile().path}." } ?: "No TorBox account."
+            FixKind.RewriteArchive -> env.repo?.let { it.rewriteArchiveFile(); "Rewrote ${it.archiveFiles(env.destination).joinToString(" and ") { f -> f.path }}." } ?: "No TorBox account."
             else -> "${kind.label} opens on the device itself."
         }
         AppLog.i("SelfCheck") { "Fix ${kind.name}: $text" }
@@ -267,7 +268,7 @@ class SelfChecks(private val context: Context, private val graph: AppGraph) {
             fun worse(s: CheckStatus) { if (s.ordinal > worst.ordinal && s != CheckStatus.Info && s != CheckStatus.Skipped) worst = s }
             val jobs = repo.queueNow().size
             val name = QueueBackup.fileName(repo.accountId)
-            val files = listOf(File(env.internalRoot, name), File(env.destination, name)).distinctBy { it.absoluteFile.normalize().path }
+            val files = BackupFolder.copies(env.internalRoot, File(env.destination), name)
             var backupFix = false
             if (jobs == 0 && repo.savedNow().isEmpty()) lines += "Queue backup: nothing to back up yet"
             else for (f in files) {
@@ -281,16 +282,20 @@ class SelfChecks(private val context: Context, private val graph: AppGraph) {
             }
             var archiveFix = false
             val archived = repo.archive.first()
-            val af = repo.archiveFile()
-            val doc = if (af.isFile) runCatching { ArchiveFileDoc.JSON.decodeFromString(ArchiveFileDoc.serializer(), af.readText()) }.getOrNull() else null
-            when {
-                archived.isEmpty() && (doc?.torrents?.size ?: 0) > 0 -> lines += "Archive file holds ${doc!!.torrents.size} torrent(s) the app's Archive doesn't; the Library offers to import them"
-                archived.isEmpty() -> lines += "Archive: empty"
+            val copies = repo.archiveFiles(env.destination)
+            fun read(f: File) = if (f.isFile) ArchiveFileDoc.decode(runCatching { f.readText() }.getOrDefault("")) else null
+            val offered = if (archived.isEmpty()) repo.archiveFileOffer() else null
+            if (offered != null) lines += "Archive file holds ${offered.torrents.size} torrent(s) the app's Archive doesn't; the Library offers to import them"
+            else if (archived.isEmpty()) lines += "Archive: empty"
+            else for (af in copies) { val doc = read(af); when {
                 !af.isFile -> { lines += "problem: ${af.path} is missing (${archived.size} archived)"; worse(CheckStatus.Fail); archiveFix = true }
                 doc == null -> { lines += "problem: ${af.path} can't be read"; worse(CheckStatus.Fail); archiveFix = true }
                 doc.torrents.size != archived.size -> { lines += "check: ${af.path}: ${doc.torrents.size} entries, the Archive has ${archived.size}"; worse(CheckStatus.Warn); archiveFix = true }
                 else -> lines += "ok: ${af.path}: ${archived.size} archived"
-            }
+            } }
+            // Files from before the backup folder go with the next write; one that stays is named.
+            val old = files.map { BackupFolder.oldPlace(it, QueueBackup.oldFileName(repo.accountId)) } + copies.map { BackupFolder.oldPlace(it, ArchiveFileDoc.oldFileName(repo.accountId)) }
+            old.filter { it.isFile }.forEach { lines += "note: ${it.path} is from before 0.7.42; it goes when the backup is written next" }
             val fix = when {
                 backupFix -> FixKind.WriteBackup
                 archiveFix -> FixKind.RewriteArchive
@@ -308,7 +313,7 @@ class SelfChecks(private val context: Context, private val graph: AppGraph) {
                 File(dir, VolumeCheck.DIR).takeIf { it.exists() }?.let { d -> d.listFiles()?.let(found::addAll); found += d }
                 dir.walkTopDown().maxDepth(MAX_DEPTH).filter { it.isFile && it.name.endsWith(".tmp") }.forEach { f ->
                     val target = File(f.path.removeSuffix(".tmp"))
-                    val ours = f.name.startsWith(".tbdm-queue-") || f.name.startsWith("tbdm-archive-") || f.name.endsWith(Sidecar.SUFFIX + ".tmp")
+                    val ours = f.parentFile?.name == BackupFolder.DIR || f.name.startsWith(".tbdm-queue-") || f.name.startsWith("tbdm-archive-") || f.name.endsWith(Sidecar.SUFFIX + ".tmp")
                     // A sidecar's .tmp is the only copy while its sidecar is missing: never removed then.
                     if (ours && target.exists() && now - f.lastModified() > STALE_MS) found += f
                 }
