@@ -81,7 +81,8 @@ object ArchiveFiles {
 data class ArchiveFile(val path: String, val size: Long)
 
 /**
- * `tbdm-archive-<account>.json` in internal storage's `Download/torbox` (D-099): every archived
+ * `.tbdm/archive-<account>.json` in internal storage's `Download/torbox`, and in the default download
+ * folder when that is elsewhere (D-099, [app.softfog.tbdm.storage.BackupFolder]): every archived
  * torrent, readable by a person, written after each change so the Archive survives a reinstall
  * or cleared app data. TBxDM offers to import it when its own Archive is empty.
  */
@@ -121,7 +122,12 @@ data class ArchiveFileDoc(
     }
 
     companion object {
-        fun fileName(accountId: Long?) = "tbdm-archive-${accountId ?: "local"}.json"
+        fun fileName(accountId: Long?) = "archive-${accountId ?: "local"}.json"
+
+        /** Its name in the download folder itself, before 0.7.42. */
+        fun oldFileName(accountId: Long?) = "tbdm-${fileName(accountId)}"
+
+        fun decode(text: String): ArchiveFileDoc? = runCatching { JSON.decodeFromString(serializer(), text) }.getOrNull()
 
         fun of(accountId: Long?, writtenAt: String, records: List<TorrentRecordEntity>) = ArchiveFileDoc(
             accountId = accountId,

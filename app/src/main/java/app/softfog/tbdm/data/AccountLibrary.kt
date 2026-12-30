@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import app.softfog.tbdm.storage.BackupFolder
 import app.softfog.tbdm.storage.Volumes
 import okhttp3.OkHttpClient
 import java.time.Instant
@@ -571,16 +572,23 @@ class AccountLibrary(
         writeArchiveFile()
     }
 
-    /** The archive file in internal storage's Download/torbox (D-099). */
-    fun archiveFile(): java.io.File =
-        java.io.File(java.io.File(app.softfog.tbdm.storage.SafBackend.primaryRoot, app.softfog.tbdm.ui.common.TBXDM_ROOT), ArchiveFileDoc.fileName(profile.accountId))
+    private val internalRoot get() = java.io.File(app.softfog.tbdm.storage.SafBackend.primaryRoot, app.softfog.tbdm.ui.common.TBXDM_ROOT)
 
-    /** The archive file's contents, when this profile's Archive is empty and the file holds entries (offered for import). */
-    suspend fun archiveFileOffer(): ArchiveFileDoc? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+    /** The archive file in internal storage (D-099); [archiveFiles] lists its copies. */
+    fun archiveFile(): java.io.File = BackupFolder.copies(internalRoot, internalRoot, ArchiveFileDoc.fileName(profile.accountId)).first()
+
+    /** Every copy of the archive file, internal storage's first, for the default download folder [destination]. */
+    fun archiveFiles(destination: String): List<java.io.File> =
+        BackupFolder.copies(internalRoot, java.io.File(destination), ArchiveFileDoc.fileName(profile.accountId))
+
+    /** The newest archive file's contents, when this profile's Archive is empty and the file holds entries (offered for import). */
+    suspend fun archiveFileOffer(): ArchiveFileDoc? = withContext(Dispatchers.IO) {
         if (dao.recordsNow().any { it.archived }) return@withContext null
-        val f = archiveFile()
-        if (!f.isFile) return@withContext null
-        runCatching { ArchiveFileDoc.JSON.decodeFromString(ArchiveFileDoc.serializer(), f.readText()) }.getOrNull()?.takeIf { it.torrents.isNotEmpty() }
+        // Each storage's own root too: after a reinstall the default starts on internal storage.
+        val roots = runCatching { Volumes.mounted(context) }.getOrDefault(emptyList()).map { java.io.File(it.root, app.softfog.tbdm.ui.common.TBXDM_ROOT) }
+        val copies = archiveFiles(profiles.destination.first()) + roots.map { java.io.File(java.io.File(it, BackupFolder.DIR), ArchiveFileDoc.fileName(profile.accountId)) }
+        val files = copies.flatMap { listOf(it, BackupFolder.oldPlace(it, ArchiveFileDoc.oldFileName(profile.accountId))) }
+        BackupFolder.newest(files, ArchiveFileDoc::decode) { it.writtenAt }?.second?.takeIf { it.torrents.isNotEmpty() }
     }
 
     private val archiveLock = kotlinx.coroutines.sync.Mutex()
@@ -588,24 +596,43 @@ class AccountLibrary(
     /** Rewrites the archive file from the database now (self-check's fix, D-105). */
     suspend fun rewriteArchiveFile() = writeArchiveFile()
 
-    /** Rewrites the archive file atomically (temp + fsync + rename); logged, never fatal. */
-    private suspend fun writeArchiveFile() = archiveLock.withLock {
-        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            val target = archiveFile()
+    /**
+     * Keeps the archive file's copies in place: at start and when the default download folder changes
+     * to [destination], a copy that is missing, unreadable or still at its old place is written again,
+     * and the one in the [previous] default folder goes.
+     */
+    suspend fun keepArchiveFiles(previous: String?, destination: String) {
+        val files = archiveFiles(destination)
+        val missing = withContext(Dispatchers.IO) {
+            files.any { f -> BackupFolder.oldPlace(f, ArchiveFileDoc.oldFileName(profile.accountId)).isFile || !f.isFile || ArchiveFileDoc.decode(f.readText()) == null }
+        }
+        // An empty Archive writes nothing here: a file from before a reinstall may still be offered.
+        if (missing && dao.recordsNow().any { it.archived }) writeArchiveFile(destination)
+        if (previous == null) return
+        withContext(Dispatchers.IO) {
+            if (files.first().isFile) (archiveFiles(previous) - files.toSet()).filter { it.isFile }.forEach { old ->
+                runCatching { BackupFolder.remove(storage.backendFor(old), old) }
+                    .onFailure { e -> app.softfog.tbdm.log.AppLog.e("Torrents", e) { "Couldn't remove the old archive file ${old.path}: ${e.message}" } }
+            }
+        }
+    }
+
+    private val storage by lazy { app.softfog.tbdm.storage.SafBackend.router(context) }
+
+    /** Rewrites every copy of the archive file atomically (temp + fsync + rename); logged, never fatal. */
+    private suspend fun writeArchiveFile(destination: String? = null) = archiveLock.withLock {
+        withContext(Dispatchers.IO) {
+            val oldName = ArchiveFileDoc.oldFileName(profile.accountId)
+            val files = archiveFiles(destination ?: profiles.destination.first())
             val records = dao.recordsNow()
-            runCatching {
-                // Nothing archived and no file yet: nothing to write (no empty files left behind).
-                // An existing file is rewritten even when empty, so it never offers torrents
-                // that were restored or deleted from the Archive since.
-                if (records.none { it.archived } && !target.exists()) return@runCatching
-                target.parentFile?.mkdirs()
-                val tmp = java.io.File(target.parentFile, target.name + ".tmp")
-                java.io.FileOutputStream(tmp).use { out ->
-                    out.write(ArchiveFileDoc.JSON.encodeToString(ArchiveFileDoc.serializer(), ArchiveFileDoc.of(profile.accountId, nowUtc(), records)).toByteArray())
-                    out.fd.sync()
-                }
-                if (!tmp.renameTo(target)) { target.delete(); check(tmp.renameTo(target)) { "rename failed" } }
-            }.onFailure { e -> app.softfog.tbdm.log.AppLog.e("Torrents", e) { "Archive file not written: ${e.message}" } }
+            // Nothing archived and no file yet: nothing to write (no empty files left behind).
+            // An existing file is rewritten even when empty, so it never offers torrents
+            // that were restored or deleted from the Archive since.
+            if (records.none { it.archived } && files.none { it.exists() || BackupFolder.oldPlace(it, oldName).exists() }) return@withContext
+            val text = ArchiveFileDoc.JSON.encodeToString(ArchiveFileDoc.serializer(), ArchiveFileDoc.of(profile.accountId, nowUtc(), records))
+            for (file in files) runCatching { BackupFolder.write(storage.backendFor(file), file, text, oldName) }
+                .onSuccess { w -> w.removedOld?.let { old -> app.softfog.tbdm.log.AppLog.i("Torrents") { "The archive file is now ${file.path}; removed ${old.path}" } } }
+                .onFailure { e -> app.softfog.tbdm.log.AppLog.e("Torrents", e) { "Archive file ${file.path} not written: ${e.message}" } }
         }
     }
 

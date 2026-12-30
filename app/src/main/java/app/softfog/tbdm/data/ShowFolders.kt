@@ -259,7 +259,7 @@ object ShowFolders {
     }
 
     /** Letters and digits as they are; anything else escaped with a backslash, which ICU and the JVM read alike. */
-    internal fun escape(word: String): String = buildString { word.forEach { c -> if (c.isLetterOrDigit()) append(c) else append('\\').append(c) } }
+    private fun escape(word: String): String = buildString { word.forEach { c -> if (c.isLetterOrDigit()) append(c) else append('\\').append(c) } }
 
     /** The show title the parser finds in [name], for the Collect sheet's first guess. */
     fun guessTitle(name: String): String? = ReleaseName.parse(name)?.title

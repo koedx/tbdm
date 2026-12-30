@@ -62,7 +62,8 @@ class JobStateTest {
         val extra = b.encode().replaceFirst("{", "{\"future\": 1,")
         assertEquals(b, QueueBackup.decode(extra))
         assertNull(QueueBackup.decode("not json"))
-        assertEquals(".tbdm-queue-7.json", QueueBackup.fileName(7))
+        assertEquals("queue-7.json", QueueBackup.fileName(7))
+        assertEquals(".tbdm-queue-7.json", QueueBackup.oldFileName(7))
     }
 
     @Test fun `skipped for now lasts one run`() {
