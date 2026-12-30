@@ -180,7 +180,7 @@ fun QueueScreen(vm: LibraryViewModel, onBack: () -> Unit, onNavigate: (Dest) -> 
                         // The version opens About (D-130).
                         app.softfog.tbdm.ui.common.VersionLabel(prefix = " · ")
                     }
-                    AppNavBar(Dest.Transfers, pending.size, onNavigate)
+                    AppNavBar(Dest.Transfers, pending.size, onNavigate, onAdd = { onNavigate(Dest.Library); vm.manage.openAdd() })
                 }
             }
         },
@@ -434,36 +434,44 @@ private fun CompletedReachBar(vm: LibraryViewModel, completed: List<QueueItemEnt
     val viewPrefs = (androidx.compose.ui.platform.LocalContext.current.applicationContext as app.softfog.tbdm.TbdmApp).graph.viewPrefs
     val location by viewPrefs.location.collectAsStateWithLifecycle()
     HorizontalDivider()
-    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    val pill = app.softfog.tbdm.ui.common.LocalBars.current.pill
+    Row(
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = if (pill) 16.dp else 4.dp, top = if (pill) 8.dp else 0.dp, bottom = if (pill) 8.dp else 0.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (pill) 8.dp else 0.dp), verticalAlignment = Alignment.CenterVertically,
+    ) {
         Text(
             "${completed.size} file(s) · ${formatBytes(completed.sumOf { it.size })}",
             style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f),
         )
         TextButton(onClick = { vm.clearCompleted() }) { Text("Clear completed") }
         // Sort (D-090): the Library's pattern.
-        CompletedSortAction(vm)
+        app.softfog.tbdm.ui.common.BarSlot { CompletedSortAction(vm) }
         // Expand all / Collapse all (D-119) while Completed shows folders or sections.
         if (fold.allFolders.value.isNotEmpty() || fold.allSections.value.isNotEmpty()) {
             val open = (fold.allFolders.value - fold.folders.value).isNotEmpty() || (fold.allSections.value - fold.sections.value).isNotEmpty()
-            app.softfog.tbdm.ui.common.ExpandAllAction(
-                open,
-                onExpandAll = { fold.folders.value = emptySet(); fold.sections.value = emptySet() },
-                onCollapseAll = { fold.folders.value = fold.allFolders.value; fold.sections.value = fold.allSections.value },
-            )
+            app.softfog.tbdm.ui.common.BarSlot {
+                app.softfog.tbdm.ui.common.ExpandAllAction(
+                    open,
+                    onExpandAll = { fold.folders.value = emptySet(); fold.sections.value = emptySet() },
+                    onCollapseAll = { fold.folders.value = fold.allFolders.value; fold.sections.value = fold.allSections.value },
+                )
+            }
         }
         // The filter menu (D-123), as in the Library: Folders and Categories group the list.
-        app.softfog.tbdm.ui.common.FilterMenuButton(
-            listOf(
-                app.softfog.tbdm.ui.common.MenuSection("Group", listOf(
-                    app.softfog.tbdm.ui.common.MenuToggle("By folder", view.folders, filter = false) { vm.setCompletedView(view.copy(folders = it)) },
-                    app.softfog.tbdm.ui.common.MenuToggle("By category", view.categories, filter = false) { vm.setCompletedView(view.copy(categories = it)) },
-                )),
-                // Location line (D-138): one choice of three, this device's own.
-                app.softfog.tbdm.ui.common.MenuSection("Location", app.softfog.tbdm.ui.common.LocationMode.entries.map { m ->
-                    app.softfog.tbdm.ui.common.MenuToggle(m.label, location == m, filter = false) { viewPrefs.setLocation(m) }
-                }),
-            ),
-        )
+        app.softfog.tbdm.ui.common.BarSlot {
+            app.softfog.tbdm.ui.common.FilterMenuButton(
+                listOf(
+                    app.softfog.tbdm.ui.common.MenuSection("Group", listOf(
+                        app.softfog.tbdm.ui.common.MenuToggle("By folder", view.folders, filter = false) { vm.setCompletedView(view.copy(folders = it)) },
+                        app.softfog.tbdm.ui.common.MenuToggle("By category", view.categories, filter = false) { vm.setCompletedView(view.copy(categories = it)) },
+                    )),
+                    // Location line (D-138): one choice of three, this device's own.
+                    app.softfog.tbdm.ui.common.MenuSection("Location", app.softfog.tbdm.ui.common.LocationMode.entries.map { m ->
+                        app.softfog.tbdm.ui.common.MenuToggle(m.label, location == m, filter = false) { viewPrefs.setLocation(m) }
+                    }),
+                ),
+            )
+        }
     }
 }
 

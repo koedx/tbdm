@@ -9,7 +9,7 @@ import kotlinx.coroutines.flow.asStateFlow
 /**
  * View preferences, this device's own: whether the Library's details sheet shows (D-129),
  * how names show (D-133: Clean or Raw from the sort menu, the templates from Settings → Name
- * display) and how Completed shows each file's location (D-138). They stay as the user left them until changed again.
+ * display), how Completed shows each file's location (D-138) and the bar style. They stay as the user left them until changed again.
  */
 class ViewPrefs(context: Context) {
     private val prefs = context.getSharedPreferences("view", Context.MODE_PRIVATE)
@@ -52,6 +52,16 @@ class ViewPrefs(context: Context) {
         _location.value = mode
     }
 
+    private val _bars = MutableStateFlow(Bars(BarStyle.of(prefs.getString(KEY_BARS, null)), prefs.getBoolean(KEY_BAR_NAMES, false)))
+
+    /** The look of the bars at the bottom (Settings → Display → Bar style). */
+    val bars: StateFlow<Bars> = _bars.asStateFlow()
+
+    fun setBars(b: Bars) {
+        prefs.edit { putString(KEY_BARS, b.style.name); putBoolean(KEY_BAR_NAMES, b.allNames) }
+        _bars.value = b
+    }
+
     private fun readTemplates() = app.softfog.tbdm.ui.names.NameTemplates(
         prefs.getString(KEY_TORRENT, null) ?: app.softfog.tbdm.ui.names.NameTemplates.DEFAULT_TORRENT,
         prefs.getString(KEY_FILE, null) ?: app.softfog.tbdm.ui.names.NameTemplates.DEFAULT_FILE,
@@ -63,6 +73,8 @@ class ViewPrefs(context: Context) {
         const val KEY_TORRENT = "nameTorrent"
         const val KEY_FILE = "nameFile"
         const val KEY_LOCATION = "location"
+        const val KEY_BARS = "barStyle"
+        const val KEY_BAR_NAMES = "barNames"
     }
 }
 

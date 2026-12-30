@@ -62,6 +62,7 @@ object SettingsRegistry {
         SettingDef("storageAccess", SettingSection.Storage, SettingScope.Session, "Storage access"),
         SettingDef("storageVolumes", SettingSection.Storage, SettingScope.Session, "Storage volumes"),
         SettingDef("nameDisplay", SettingSection.Display, SettingScope.Device, "Name display", listOf("prefs:view/nameTorrent", "prefs:view/nameFile")),
+        SettingDef("barStyle", SettingSection.Display, SettingScope.Device, "Bar style", listOf("prefs:view/barStyle", "prefs:view/barNames")),
         SettingDef("drawerSwipe", SettingSection.Gestures, SettingScope.Device, "Open the menu by swiping from the edge", listOf("prefs:gestures/drawerSwipe")),
         SettingDef("swipeActions", SettingSection.Gestures, SettingScope.Device, "Swipe actions on jobs", listOf("prefs:gestures/swipeRight", "prefs:gestures/swipeLeft", "prefs:gestures/swipeCompleted")),
         SettingDef("notifications", SettingSection.Notifications, SettingScope.Device, "Notifications"),

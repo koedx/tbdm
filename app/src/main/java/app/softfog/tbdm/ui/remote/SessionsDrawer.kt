@@ -51,9 +51,13 @@ val LocalOpenDrawer = staticCompositionLocalOf<(() -> Unit)?> { null }
 /** How many devices are attached to this device's session, for the badge on ☰. */
 val LocalAttachedCount = staticCompositionLocalOf { 0 }
 
-/** ☰ at the top left of the main views (D-077), badged with the number of devices attached here. */
+/**
+ * ☰ at the top left of the main views (D-077), badged with the number of devices attached here.
+ * In the pill bar style it stands beside the pill instead ([inBar]), and not at the top.
+ */
 @Composable
-fun DrawerButton() {
+fun DrawerButton(inBar: Boolean = false) {
+    if (app.softfog.tbdm.ui.common.LocalBars.current.pill != inBar) return
     val open = LocalOpenDrawer.current ?: return
     val n = LocalAttachedCount.current
     if (n == 0) IconAction(R.drawable.ic_menu, "Menu", onClick = open)

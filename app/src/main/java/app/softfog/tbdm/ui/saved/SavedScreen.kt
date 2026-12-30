@@ -123,6 +123,7 @@ fun SavedScreen(vm: LibraryViewModel, destination: String, onNavigate: (Dest) ->
     // best match first while filtering, else A to Z (D-125).
     val places = remember(endpoints, mounted, byPlace, ranks) { SavedFilter.orderPlaces(endpoints, mounted.keys, byPlace, ranks) }
 
+    val filterBar = remember { app.softfog.tbdm.ui.common.ReachFilterState() }
     Scaffold(
         topBar = {
             Column {
@@ -160,36 +161,20 @@ fun SavedScreen(vm: LibraryViewModel, destination: String, onNavigate: (Dest) ->
             Surface(tonalElevation = 3.dp, modifier = Modifier.imePadding()) {
                 Column(Modifier.fillMaxWidth()) {
                     // The reach bar (D-126): the filter and Expand all, in thumb reach; it rides up above the keyboard.
-                    androidx.compose.material3.TextField(
-                        value = query,
-                        onValueChange = { query = it },
-                        placeholder = { Text("Filter (fzf syntax)") },
-                        singleLine = true,
-                        leadingIcon = { Icon(painterResource(R.drawable.ic_search), contentDescription = null) },
-                        supportingText = ranks?.let { r -> { Text("${r.size} matching files · selecting affects only these") } },
-                        trailingIcon = {
-                            Row {
-                                if (query.isNotEmpty()) IconAction(R.drawable.ic_close, "Clear filter", onClick = { query = "" })
-                                IconAction(R.drawable.ic_help_outline, "Filter syntax help", onClick = { help = true })
-                                // Expand all / Collapse all (D-119): every torrent under every place.
-                                if (records.isNotEmpty()) app.softfog.tbdm.ui.common.ExpandAllAction(
+                    app.softfog.tbdm.ui.common.ReachFilterBar(
+                        query, { query = it }, filterBar,
+                        supporting = ranks?.let { r -> { Text("${r.size} matching files · selecting affects only these") } },
+                        actions = listOfNotNull<@Composable () -> Unit>(
+                            { IconAction(R.drawable.ic_help_outline, "Filter syntax help", onClick = { help = true }) },
+                            // Expand all / Collapse all (D-119): every torrent under every place.
+                            if (records.isNotEmpty()) ({
+                                app.softfog.tbdm.ui.common.ExpandAllAction(
                                     shownRecords.any { open["t:${it.endpointId}:${it.torrentKey}"] ?: (ranks != null) },
                                     onExpandAll = { records.forEach { open["t:${it.endpointId}:${it.torrentKey}"] = true } },
                                     onCollapseAll = { records.forEach { open["t:${it.endpointId}:${it.torrentKey}"] = false } },
                                 )
-                            }
-                        },
-                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                            autoCorrectEnabled = false, imeAction = androidx.compose.ui.text.input.ImeAction.Search,
+                            }) else null,
                         ),
-                        // The search bar shape (D-125), in the reach bar (D-126).
-                        shape = androidx.compose.foundation.shape.RoundedCornerShape(28.dp),
-                        colors = androidx.compose.material3.TextFieldDefaults.colors(
-                            focusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
-                            unfocusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
-                            disabledIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
-                        ),
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
                     )
                     if (help) app.softfog.tbdm.ui.tree.FilterHelpSheet(onTry = { query = it; help = false }, onDismiss = { help = false })
                     if (selected.isNotEmpty()) SavedSelectionBar(
@@ -205,10 +190,13 @@ fun SavedScreen(vm: LibraryViewModel, destination: String, onNavigate: (Dest) ->
                             app.softfog.tbdm.storage.OpenFile.share(shareContext, here)
                         }),
                     )
+                    // While the pill style's field is typed into, it stands right above the keyboard.
+                    if (!filterBar.typing) {
                     DownloadStrip(vm, onStart = startDownloads, onOpenQueue = { onNavigate(Dest.Transfers) }, onOpenLog = onOpenLog)
                     // The footer line with the version, as on every core view (D-146).
                     app.softfog.tbdm.ui.common.FooterLine("${records.size} files · ${formatBytes(records.sumOf { it.size })}")
-                    AppNavBar(Dest.Saved, queue.count { it.job.pending }, onNavigate)
+                    AppNavBar(Dest.Saved, queue.count { it.job.pending }, onNavigate, onAdd = { onNavigate(Dest.Library); vm.manage.openAdd() })
+                    }
                 }
             }
         },
