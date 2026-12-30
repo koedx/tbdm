@@ -173,10 +173,17 @@ class LibraryRepository(
      * isn't attached follow the default folder from now on ([DownloadAgain]). Returns those files.
      */
     suspend fun enqueueToDownload(items: List<QueueItemEntity>, defaultDestination: String): List<DownloadAgain.Released> {
-        val released = releaseDetached(items, defaultDestination)
-        enqueue(items)
+        val real = items.map { it.copy(path = realPath(it)) }
+        val released = releaseDetached(real, defaultDestination)
+        enqueue(real)
         return released
     }
+
+    /** TorBox's own path of a job's file ([TreePaths.real]). */
+    suspend fun realPath(item: QueueItemEntity): String = if (item.owner != null) item.path else TreePaths.real(item.path, file(item.torrentId, item.fileId)?.path)
+
+    /** [AccountLibrary.correctPaths] for every account. */
+    suspend fun correctPaths(moving: Set<Long> = emptySet()): Int = queueLock.withLock { all().sumOf { it.correctPaths(moving) } }
 
     /** The rule change of [enqueueToDownload] alone, for a job already in the queue. */
     suspend fun releaseDetached(items: List<QueueItemEntity>, defaultDestination: String): List<DownloadAgain.Released> {

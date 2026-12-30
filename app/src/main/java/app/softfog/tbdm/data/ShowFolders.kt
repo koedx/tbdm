@@ -288,10 +288,13 @@ data class ShowChoice(
     val tidy: Boolean? = null,
     /** Restore original names: the torrent keeps its sorting and show folder, and TorBox's folders and names below it. */
     val restore: Boolean = false,
+    /** Tidy existing files… for a torrent that is no show: only its paths are tidied. */
+    val pathsOnly: Boolean = false,
 ) {
     /** [old] with this choice; a collected torrent's category becomes Shows. Null when nothing is left to store. */
     fun applyTo(old: TorrentCategoryEntity?, key: String, now: String): TorrentCategoryEntity? {
         if (restore) return old?.copy(showFlat = false, tidy = false, tidyRules = null)
+        if (pathsOnly) return old?.copy(tidy = true, tidyRules = TidyPaths.CURRENT)
         if (folder == null) return old?.copy(show = null, showFlat = false, showSource = null, showRule = null)
         val base = old ?: TorrentCategoryEntity(key, Category.Shows.name, ShowFolders.SOURCE_AUTO, now)
         val shows = if (base.category == Category.Shows.name) base else base.copy(category = Category.Shows.name, source = ShowFolders.SOURCE_USER, setAt = now)
@@ -301,6 +304,7 @@ data class ShowChoice(
     companion object {
         val Automatic = ShowChoice(null)
         val NoShow = ShowChoice("")
+        val PathsOnly = ShowChoice(null, tidy = true, pathsOnly = true)
         val Restore = ShowChoice(null, restore = true)
         fun of(place: ShowPlace) = ShowChoice(place.folder, place.flat, place.rule)
     }

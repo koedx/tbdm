@@ -47,6 +47,10 @@ object Breadcrumb {
         }
     }
 
+    /** The folder on disk that holds all of [files] (paths below the destination): what a folder's or torrent's row stands for. */
+    fun commonFolder(files: List<String>): String? =
+        files.map { it.split('/').dropLast(1) }.reduceOrNull { a, b -> a.zip(b).takeWhile { (x, y) -> x == y }.map { it.first } }?.joinToString("/")
+
     data class Crumbs(
         val groups: List<Group>,
         /** The full path on the device, for the long-press popup and Copy. */
@@ -91,8 +95,13 @@ object Breadcrumb {
         showEmpty: String = "",
         /** A single episode in its season folder: TorBox's torrent folder is left out (D-137). */
         flat: Boolean = false,
-        /** The file's tidied path below the show or sorting folder (D-142), which replaces TorBox's names. */
+        /**
+         * The item's path on disk below the show or sorting folder, when known: it replaces
+         * [itemPath], whose first folder is the torrent's display name and may not be on disk.
+         */
         tidied: String? = null,
+        /** Whether that path is tidied or renamed (D-142), for the caption. */
+        retold: Boolean = tidied != null && tidied != itemPath.substringAfter('/'),
     ): Crumbs {
         val at = SavedPaths.locate(base, primaryRoot)
         val storage = when (at?.volumeId) { null -> StorageKind.Device; SavedPaths.PRIMARY -> StorageKind.Internal; else -> StorageKind.Card }
@@ -115,7 +124,7 @@ object Breadcrumb {
             Group(Kind.Destination, head, destinationCaption, home = home),
             if (sortFolder != null || sortable) Group(Kind.Sorting, listOfNotNull(sortFolder), sortCaption, locked = sortLocked && sortFolder != null) else null,
             show?.let { Group(Kind.Show, it, showCaption, locked = showLocked && it.isNotEmpty(), empty = showEmpty) },
-            Group(Kind.TorBox, torbox, if (tidied != null && tidied != itemPath.substringAfter('/')) "from TorBox, tidied" else "from TorBox"),
+            Group(Kind.TorBox, torbox, if (retold) "from TorBox, tidied" else "from TorBox"),
         ).filterNot { it.kind == Kind.TorBox && it.pieces.isEmpty() }
         val full = listOfNotNull(base.trimEnd('/'), sortFolder, show?.joinToString("/")?.takeIf { it.isNotEmpty() }, torbox.joinToString("/").takeIf { it.isNotEmpty() }).joinToString("/")
         return Crumbs(groups, full, storage)

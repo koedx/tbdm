@@ -729,7 +729,8 @@ private fun InfoPane(node: Node, vm: LibraryViewModel, defaultDestination: Strin
             showEmpty = showReason.second,
             showLocked = showInfo?.stored?.showSource == app.softfog.tbdm.data.ShowFolders.SOURCE_AUTO,
             flat = inShows && showInfo?.place?.flat == true,
-            tidied = showInfo?.tidy?.get(node.path),
+            tidied = showInfo?.below?.let { b -> if (node is Node.File) b[node.path] else Breadcrumb.commonFolder(files.mapNotNull { b[it.path] }) },
+            retold = showInfo?.retold == true,
         )
         val storageAway = app.softfog.tbdm.data.SavedPaths.locate(resolved.base, app.softfog.tbdm.storage.SafBackend.primaryRoot.path)
             ?.volumeId?.let { it != app.softfog.tbdm.data.SavedPaths.PRIMARY && it !in mounted } ?: false

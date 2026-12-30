@@ -36,10 +36,11 @@ class GuestSender(private val context: Context, private val graph: AppGraph) {
                 AppLog.e("Private", e) { "Couldn't get a link for ${p.path}" }
                 return "Couldn't get a download link for ${p.path.substringAfterLast('/')}: ${Redact.text(e.message ?: e.javaClass.simpleName)}. Nothing was sent."
             }
-            val name = TreePaths.of(p.torrentName, p.path)
+            // TorBox's own path: the display name would become a folder on the host.
+            val name = repo.file(p.torrentId, p.fileId)?.path ?: TreePaths.of(p.torrentName, p.path)
             jobs += if (bundle != null) {
                 val id = PrivateBlob.newId()
-                val manifest = PrivateBlob.Manifest(p.torrentName, p.path, p.torrentId, p.fileId, p.size, profile.id, now)
+                val manifest = PrivateBlob.Manifest(p.torrentName, name, p.torrentId, p.fileId, p.size, profile.id, now)
                 GuestJob(
                     p.torrentId, p.fileId, p.size, true, link,
                     key = Base64.getEncoder().encodeToString(PrivateBlob.dataKey(bundle, id)),
