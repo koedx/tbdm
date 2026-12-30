@@ -48,13 +48,17 @@ jobs:
               bad=1
             fi
           done
-          version=$(sed -nE 's/^val appVersion = "([^"]+)"/\1/p' app/build.gradle.kts)
+          version=$(python3 softfog/tools/release_notes.py version --dir changelog | cut -d' ' -f1)
           if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" = refs/heads/main ] \
              && gh release view "v$version" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "::error::v$version is already a stable release: bump appVersion in app/build.gradle.kts first (apkdelta docs/design.md, Release conventions)."
+            echo "::error::v$version is already a stable release: add the next version's changelog/X.Y.Z.md first (apkdelta docs/design.md, Release conventions)."
             bad=1
           fi
           exit $bad
+
+      # The newest notes file is the app's version (softfog spec 04-changelog.md); a bad one fails here.
+      - name: Check the release notes files
+        run: python3 softfog/tools/release_notes.py check --dir changelog
 
       # A merge usually puts on main exactly the files its pull request was tested with. Passing checks
       # leave a marker artifact named after the git tree (every file, the workflow and the softfog
@@ -140,7 +144,7 @@ jobs:
       - name: Name and verify APK
         id: apk
         run: |
-          version=$(sed -nE 's/^val appVersion = "([^"]+)"/\1/p' app/build.gradle.kts)
+          version=$(python3 softfog/tools/release_notes.py version --dir changelog | cut -d' ' -f1)
           src=$(ls app/build/outputs/apk/release/*.apk | head -n1)
           name="tbdm-${version}-${GITHUB_SHA::7}.apk"
           mkdir -p dist && cp -v "$src" "dist/$name"
@@ -271,7 +275,7 @@ jobs:
           # The mapping's name never matches tbdm-*.apk.
           map="dist/mapping-run${GITHUB_RUN_NUMBER}.txt"
           cp dist/mapping.txt "$map" 2>/dev/null || map=""
-          # Release notes (softfog spec 04-changelog.md): Unreleased highlights from CHANGELOG.md, then the
+          # Release notes (softfog spec 04-changelog.md): this version's changelog/X.Y.Z.md, then the
           # commits since the previous dev build, newest first; the in-app updater shows them as What's new.
           prev=$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=30" \
             --jq '[.[] | select(.tag_name | test("^dev-[0-9a-f]+-run[0-9]+$")) | select(.tag_name != "'"$tag"'")] | sort_by(.tag_name | capture("-run(?<n>[0-9]+)$").n | tonumber) | last | .tag_name // empty' 2>/dev/null || true)
@@ -282,7 +286,7 @@ jobs:
               --jq '.commits[] | "\(.sha) \(.commit.message | split("\n")[0])"' 2>/dev/null | tac || true)
           fi
           echo "Notes: commits since ${prev:-no earlier dev build}"
-          notes=$(python3 softfog/tools/release_notes.py dev --changelog CHANGELOG.md --version "${{ steps.apk.outputs.version }}" <<< "$commits")
+          notes=$(python3 softfog/tools/release_notes.py dev --dir changelog --version "${{ steps.apk.outputs.version }}" <<< "$commits")
           notes+=$'\n'"Development build of ${GITHUB_SHA::7} (v${{ steps.apk.outputs.version }}), workflow run ${GITHUB_RUN_NUMBER}. Install or update in the app (☰ → version → About) or with: apd upgrade tbdm"
           printf '%s\n' "$notes"
           if gh release view "$tag" >/dev/null 2>&1; then   # a re-run of the same run
@@ -320,10 +324,10 @@ jobs:
           map="dist/mapping-${GITHUB_REF_NAME}.txt"
           cp dist/mapping.txt "$map" 2>/dev/null || map=""
           if [ "v${{ steps.apk.outputs.version }}" != "$GITHUB_REF_NAME" ]; then
-            echo "::error::Tag $GITHUB_REF_NAME doesn't match appVersion ${{ steps.apk.outputs.version }}"; exit 1
+            echo "::error::Tag $GITHUB_REF_NAME doesn't match the newest notes file, ${{ steps.apk.outputs.version }}"; exit 1
           fi
-          # A stable release needs its CHANGELOG.md section with highlights (softfog spec 04-changelog.md).
-          notes=$(python3 softfog/tools/release_notes.py stable --changelog CHANGELOG.md --version "${{ steps.apk.outputs.version }}")
+          # A stable release's notes are its changelog/X.Y.Z.md (softfog spec 04-changelog.md).
+          notes=$(python3 softfog/tools/release_notes.py stable --dir changelog --version "${{ steps.apk.outputs.version }}")
           gh release create "${GITHUB_REF_NAME}" "dist/${{ steps.apk.outputs.name }}" $map \
             --verify-tag --latest --title "tbdm ${{ steps.apk.outputs.version }}" --notes "$notes"
 
