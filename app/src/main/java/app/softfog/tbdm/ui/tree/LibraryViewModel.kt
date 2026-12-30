@@ -145,10 +145,14 @@ data class DestAsk(
     /** Organize Shows (D-139): remove the folders the moves leave empty. */
     val tidy: Boolean = false,
 ) {
+    /** Restore original names. */
+    val restores: Boolean get() = shows?.values?.any { it.restore } == true
+
     /** Where the files go, in words, for the messages. */
     val target: String get() = when {
         shows != null -> shows.values.firstOrNull()?.folder.let { f ->
             when {
+                restores -> "its original folders and names"
                 f == null -> "the detected show folder"
                 f.isEmpty() -> "no show folder"
                 else -> "the show folder ${f.substringBefore('/')}"
@@ -428,6 +432,8 @@ class LibraryViewModel(
         val stored: app.softfog.tbdm.data.TorrentCategoryEntity?, val category: Category, val place: app.softfog.tbdm.data.ShowPlace?, val started: Boolean = true,
         /** Tidy paths (D-142): each file's tree path to its path below the destination; null when not tidied. */
         val tidy: Map<String, String>? = null,
+        /** Some file's folders or name differ from TorBox's, so Restore original names has something to do. */
+        val retold: Boolean = false,
     )
 
     suspend fun showInfo(torrentId: Long): ShowInfo = withContext(Dispatchers.IO) {
@@ -436,6 +442,7 @@ class LibraryViewModel(
         ShowInfo(
             repo.categoriesNow().firstOrNull { it.torrentKey == p.key(torrentId) }, p.category(torrentId), p.show(torrentId), repo.hasStarted(torrentId),
             p.tidy(torrentId)?.mapKeys { app.softfog.tbdm.data.TreePaths.of(name, it.key) },
+            retold = p.tidy(torrentId)?.any { it.key != it.value } == true || p.renamed(torrentId).any { it.key != it.value } || p.show(torrentId)?.flat == true,
         )
     }
 
@@ -497,6 +504,21 @@ class LibraryViewModel(
     /** Not part of a show ([app.softfog.tbdm.data.ShowChoice.NoShow]) or Automatic for the torrents (D-137). */
     fun chooseShow(torrentIds: Collection<Long>, choice: app.softfog.tbdm.data.ShowChoice) {
         viewModelScope.launch { ask(showAsk(torrentIds.associateWith { choice }, null)) }
+    }
+
+    /**
+     * Restore original names: the torrent keeps its sorting and show folder, and its files get
+     * TorBox's folders and names back below it. Finished and started files ask Move them / Leave them.
+     */
+    fun restoreNames(torrentId: Long) { viewModelScope.launch { ask(restoreAsk(torrentId)) } }
+
+    /** The host's session controller: an attached device's Restore original names, answered there. */
+    fun restoreFromSession(a: app.softfog.tbdm.remote.Act.RestoreNames) { viewModelScope.launch { applyDestination(restoreAsk(a.torrent), a.move) } }
+
+    private suspend fun restoreAsk(torrentId: Long): DestAsk {
+        // Nothing downloaded yet: its places are decided now, so the choice has a row to be kept in.
+        if (remote == null) repo.freezeCategory(torrentId, destination.value)
+        return showAsk(mapOf(torrentId to app.softfog.tbdm.data.ShowChoice.Restore), null, tidy = true)
     }
 
     /** Removes a smart show folder; torrents it placed keep their folder (D-137). */
@@ -594,7 +616,7 @@ class LibraryViewModel(
         val now = java.time.Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS).toString()
         val rows = shows.mapNotNull { (id, c) -> val k = keys[id] ?: "id:$id"; c.applyTo(stored[k], k, now)?.let { k to it } }.toMap()
         val before = repo.resolver(destination.value)
-        val next = repo.resolver(destination.value, rows = rows)
+        val next = repo.resolver(destination.value, rows = rows, plainNames = shows.filterValues { it.restore }.keys.mapTo(HashSet()) { keys[it] ?: "id:$it" })
         val moves = withContext(Dispatchers.IO) {
             repo.queueNow().filter { it.torrentId in shows.keys && (it.job == JobState.Completed || it.bytesOnDisk > 0) }.mapNotNull { item ->
                 val was = before(item)
@@ -1627,6 +1649,9 @@ class LibraryViewModel(
     private suspend fun moveFiles(moves: List<PlannedMove>): Pair<Int, List<String>> {
         val failures = ArrayList<String>()
         var moved = 0
+        // Where the files belong now, for each show folder's list of original names.
+        val resolve = repo.resolver(destination.value)
+        val keys = repo.torrentKeys()
         moves.forEachIndexed { i, m ->
             val name = m.item.path.substringAfterLast('/')
             _moveState.value = MoveState(i + 1, moves.size, name, 0, m.from.length())
@@ -1638,6 +1663,16 @@ class LibraryViewModel(
                     // NonCancellable: the file is already at its new place; its record must follow even if the move is cancelled now.
                     val followed = withContext(kotlinx.coroutines.NonCancellable) { runCatching { repo.followMove(m.from, m.to) } }
                     followed.exceptionOrNull()?.let { e -> AppLog.e("Move") { "Saved record didn't follow ${m.to.path}: ${e.message}" } }
+                    if (m.item.job == JobState.Completed) withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
+                        runCatching {
+                            val r = resolve(m.item)
+                            val list = app.softfog.tbdm.data.TidyManifest.fileFor(r)
+                            if (r.file(m.item.path).path == m.to.path) app.softfog.tbdm.data.TidyManifest.entry(
+                                r, m.item.path, keys[m.item.torrentId] ?: "id:${m.item.torrentId}", m.item.size, app.softfog.tbdm.data.Fingerprint.of(m.to),
+                                java.time.Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS).toString(), always = list.isFile,
+                            )?.let { app.softfog.tbdm.data.TidyManifest.append(storage.backendFor(list), list, it) }
+                        }.onFailure { e -> AppLog.e("Move", e) { "Couldn't add ${m.to.path} to the list of original names" } }
+                    }
                     if (followed.getOrNull() == true) AppLog.i("Move") { "Saved record follows to ${m.to.path}" }
                 }
                 MoveResult.NothingToMove -> moved++
@@ -1660,7 +1695,8 @@ class LibraryViewModel(
     fun cancelMove() { if (!act(app.softfog.tbdm.remote.Act.CancelMove)) moveJob?.cancel() }
 
     private fun applyDestination(ask: DestAsk, move: Boolean) {
-        if (ask.shows != null) { if (act(app.softfog.tbdm.remote.Act.SetShows(ask.shows, ask.showRules, ask.label, move, tidy = ask.tidy))) return }
+        if (ask.restores) { if (act(app.softfog.tbdm.remote.Act.RestoreNames(ask.torrentId, ask.label, move))) return }
+        else if (ask.shows != null) { if (act(app.softfog.tbdm.remote.Act.SetShows(ask.shows, ask.showRules, ask.label, move, tidy = ask.tidy))) return }
         else if (act(app.softfog.tbdm.remote.Act.SetDestination(ask.torrentId, ask.relPath, ask.label, ask.newDestination, ask.category, move, bringInside = ask.inside.isNotEmpty()))) return
         moveJob = viewModelScope.launch {
             if (move) _moveState.value = MoveState(0, ask.moves.size, "", 0, 0)
@@ -2007,7 +2043,7 @@ class LibraryViewModel(
             repo.enqueue(backup.jobs.map { QueueItemEntity(it.torrentId, it.fileId, 0, it.path, it.size, it.state, it.reason) })
             // Saved copies and Watched marks (D-063), merged: records already here stay.
             repo.insertEndpoints(backup.endpoints.map { app.softfog.tbdm.data.EndpointEntity(it.id, it.name, it.volumeId, named = true, createdAt = it.createdAt) })
-            repo.addSavedIfAbsent(backup.saved.map { app.softfog.tbdm.data.SavedFileEntity(it.endpointId, it.relPath, it.torrentKey, it.path, it.torrentId, it.fileId, it.size, it.finishedAt, it.source) })
+            repo.addSavedIfAbsent(backup.saved.map { app.softfog.tbdm.data.SavedFileEntity(it.endpointId, it.relPath, it.torrentKey, it.path, it.torrentId, it.fileId, it.size, it.finishedAt, it.source, it.fingerprint) })
             repo.addWatched(backup.watched.map { app.softfog.tbdm.data.WatchedEntity(it.torrentKey, it.path, it.markedAt) })
             // Sorting folders (D-066). A backup from before auto-sorting keeps its torrents' files unsorted.
             val keys = repo.torrentKeys()
@@ -2062,7 +2098,7 @@ class LibraryViewModel(
                 jobs = q.filter { it.owner == null }.map { QueueBackup.Job(it.torrentId, it.fileId, it.path, it.size, it.state, it.reason) },
                 rules = rules.map { QueueBackup.Rule(it.torrentId, it.relPath, it.destination) },
                 endpoints = eps.map { QueueBackup.Endpoint(it.id, it.name, it.volumeId, it.createdAt) },
-                saved = sv.map { QueueBackup.Saved(it.endpointId, it.relPath, it.torrentKey, it.path, it.torrentId, it.fileId, it.size, it.finishedAt, it.source) },
+                saved = sv.map { QueueBackup.Saved(it.endpointId, it.relPath, it.torrentKey, it.path, it.torrentId, it.fileId, it.size, it.finishedAt, it.source, it.fingerprint) },
                 watched = w.map { QueueBackup.Watched(it.torrentKey, it.path, it.markedAt) },
                 categories = cats.map { QueueBackup.Category(it.torrentKey, it.category, it.source, it.setAt, it.show, it.showFlat, it.showSource, it.showRule, it.tidy, it.tidyRules) },
                 showRules = showRules,

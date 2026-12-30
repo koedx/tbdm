@@ -9,6 +9,7 @@ import app.softfog.tbdm.data.QueueItemEntity
 import app.softfog.tbdm.data.SessionEntity
 import app.softfog.tbdm.data.SessionOutcome
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -88,6 +89,7 @@ class DownloadRunner(
     private val net: NetworkMonitor? = null,
     /** The retry settings, read when needed so changes apply at once (D-104). */
     private val retry: () -> RetryPolicy = { RetryPolicy() },
+    private val storage: app.softfog.tbdm.storage.StorageRouter = app.softfog.tbdm.storage.StorageRouter.plain,
 ) {
 
     private val _state = MutableStateFlow(RunState())
@@ -103,6 +105,16 @@ class DownloadRunner(
 
     /** Asks a wait (a retry, a hold, the wait for skipped files) to end now. */
     private val retryNowSignal = MutableStateFlow(0)
+
+    /** A finished file TBxDM tidied or renamed is added to its folder's `tidy-names.txt`. */
+    private suspend fun listOriginal(repo: LibraryRepository, item: QueueItemEntity, placed: app.softfog.tbdm.data.Resolved, target: File) = withContext(Dispatchers.IO) {
+        val entry = app.softfog.tbdm.data.TidyManifest.entry(
+            placed, item.path, repo.torrentKeys()[item.torrentId] ?: "id:${item.torrentId}", item.size, runCatching { app.softfog.tbdm.data.Fingerprint.of(target) }.getOrNull(),
+            java.time.Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS).toString(),
+        ) ?: return@withContext
+        val list = app.softfog.tbdm.data.TidyManifest.fileFor(placed)
+        app.softfog.tbdm.data.TidyManifest.append(storage.backendFor(list), list, entry)
+    }
 
     /** Retry now (D-104): ends the current wait at once, and skipped files may go again. */
     fun retryNow() {
@@ -277,6 +289,7 @@ class DownloadRunner(
                         if (!guest) runCatching {
                             repo.recordSaved(item.torrentId, item.fileId, item.path, item.size, target, if (done is FileResult.Done) "download" else "found")
                         }.onFailure { e -> AppLog.e("Run", e) { "Couldn't record the saved copy" } }
+                        if (placed != null) runCatching { listOriginal(repo, item, placed, target) }.onFailure { e -> AppLog.e("Run", e) { "Couldn't add the file to the list of original names" } }
                         // Downloads (not files found already complete) go into the journal (D-059).
                         if (done is FileResult.Done) lastSession?.let { s ->
                             runCatching { repo.addJournal(s.entry(item, where)) }.onFailure { e -> AppLog.e("Run", e) { "Couldn't write the journal entry" } }

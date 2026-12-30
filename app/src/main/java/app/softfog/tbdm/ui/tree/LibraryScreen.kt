@@ -803,6 +803,8 @@ private fun InfoPane(node: Node, vm: LibraryViewModel, defaultDestination: Strin
                     CopyTorrentItems(vm, torrent, onDone = { copying = false })
                 }
             }
+            // Restore original names: only while something of the torrent is tidied or renamed.
+            if (node is Node.Torrent && showInfo?.retold == true) IconAction(R.drawable.ic_undo, "Restore original names…", onClick = { vm.restoreNames(node.id) })
             // Remove from TorBox (D-097): asks first, with Keep a copy in Archive ticked.
             if (node is Node.Torrent) IconAction(R.drawable.ic_delete, "Remove from TorBox…", onClick = { vm.askRemoveTorrents(listOf(node.id)) })
             if (which.isNotEmpty()) Text("Watched acts on$which", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp))

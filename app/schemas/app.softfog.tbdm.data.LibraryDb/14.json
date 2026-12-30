@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 14,
-    "identityHash": "e23fb77ea01817119cd7d82657e38e74",
+    "identityHash": "c0a14737636d535f94388b793d9f56c2",
     "entities": [
       {
         "tableName": "torrent",
@@ -73,7 +73,7 @@
       },
       {
         "tableName": "file",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`torrentId` INTEGER NOT NULL, `fileId` INTEGER NOT NULL, `path` TEXT NOT NULL, `shortName` TEXT NOT NULL, `size` INTEGER NOT NULL, `mimetype` TEXT, PRIMARY KEY(`torrentId`, `fileId`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`torrentId` INTEGER NOT NULL, `fileId` INTEGER NOT NULL, `path` TEXT NOT NULL, `shortName` TEXT NOT NULL, `size` INTEGER NOT NULL, `mimetype` TEXT, `osHash` TEXT, PRIMARY KEY(`torrentId`, `fileId`))",
         "fields": [
           {
             "fieldPath": "torrentId",
@@ -108,6 +108,11 @@
           {
             "fieldPath": "mimetype",
             "columnName": "mimetype",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "osHash",
+            "columnName": "osHash",
             "affinity": "TEXT"
           }
         ],
@@ -441,7 +446,7 @@
       },
       {
         "tableName": "saved_file",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`endpointId` TEXT NOT NULL, `relPath` TEXT NOT NULL, `torrentKey` TEXT NOT NULL, `path` TEXT NOT NULL, `torrentId` INTEGER NOT NULL, `fileId` INTEGER NOT NULL, `size` INTEGER NOT NULL, `finishedAt` TEXT NOT NULL, `source` TEXT NOT NULL, PRIMARY KEY(`endpointId`, `relPath`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`endpointId` TEXT NOT NULL, `relPath` TEXT NOT NULL, `torrentKey` TEXT NOT NULL, `path` TEXT NOT NULL, `torrentId` INTEGER NOT NULL, `fileId` INTEGER NOT NULL, `size` INTEGER NOT NULL, `finishedAt` TEXT NOT NULL, `source` TEXT NOT NULL, `fingerprint` TEXT, PRIMARY KEY(`endpointId`, `relPath`))",
         "fields": [
           {
             "fieldPath": "endpointId",
@@ -496,6 +501,11 @@
             "columnName": "source",
             "affinity": "TEXT",
             "notNull": true
+          },
+          {
+            "fieldPath": "fingerprint",
+            "columnName": "fingerprint",
+            "affinity": "TEXT"
           }
         ],
         "primaryKey": {
@@ -858,7 +868,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'e23fb77ea01817119cd7d82657e38e74')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'c0a14737636d535f94388b793d9f56c2')"
     ]
   }
 }

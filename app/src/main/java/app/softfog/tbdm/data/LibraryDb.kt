@@ -56,6 +56,8 @@ data class FileEntity(
     val shortName: String,
     val size: Long,
     val mimetype: String?,
+    /** TorBox's `opensubtitles_hash` (schema 14), given for videos: recognises the file on disk ([Fingerprint]). */
+    val osHash: String? = null,
 )
 
 /**
@@ -259,6 +261,8 @@ data class SavedFileEntity(
     /** UTC, ISO-8601 with Z. */
     val finishedAt: String,
     val source: String,
+    /** [Fingerprint] of the copy (schema 14), so Relink finds it under another name; null until its file was read. */
+    val fingerprint: String? = null,
 )
 
 /**
@@ -427,6 +431,18 @@ interface LibraryDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun putFileNames(rows: List<FileNameEntity>)
+
+    /** Restore original names: the torrent's new names go; its decision row stays. */
+    @Query("DELETE FROM file_name WHERE torrentKey = :key AND path != ''")
+    suspend fun forgetFileNames(key: String)
+
+    /** Fills in a saved copy's fingerprint, if the record is still that copy's. */
+    @Query("UPDATE saved_file SET fingerprint = :fingerprint WHERE endpointId = :endpointId AND relPath = :relPath AND size = :size")
+    suspend fun setFingerprint(endpointId: String, relPath: String, size: Long, fingerprint: String)
+
+    /** All at once, so watchers of the records are told once. */
+    @Transaction
+    suspend fun setFingerprints(found: Map<SavedFileEntity, String>) = found.forEach { (r, f) -> setFingerprint(r.endpointId, r.relPath, r.size, f) }
 
     @Query("SELECT * FROM file_name")
     suspend fun allFileNames(): List<FileNameEntity>

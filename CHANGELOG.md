@@ -8,7 +8,10 @@ starts with its highlights; changes land in Unreleased with the commit that make
 ## [Unreleased]
 
 ### Highlights
-- Shows are tidier on disk: every episode goes to Show › Season 01 › file, also from packs with several seasons, a "Complete Series", or a folder per season inside. Before, one tag missing from the episode names was enough to keep the pack's long folder
+- Shows are tidier on disk, and no tag is lost: every episode goes to Show › Season 01 [1080p WEB-DL x265] › file, also from packs with several seasons or a folder per season inside. Tags that every episode repeats are written once, on the season folder; a tag only one episode has stays in its name
+- Smart rename puts the show, season and episode in front and keeps the rest of the old name word for word. It no longer asks when there is nothing it can rename
+- Every tidied or renamed file is listed with its original name in tidy-names.txt, in the show's folder (or Movies). ↶ Restore original names… in a torrent's details puts the originals back
+- Relink finds files you renamed or moved outside TBxDM: when no name matches, it compares their content, without reading whole videos
 - A website in front of a torrent's name ("www.UIndex.org - …") is no longer taken for the show's name, in folders or in clean names
 - Subtitles are named after their episode (Show.S02E01.2_English.srt), so players find them and two episodes' subtitles no longer clash in a season folder
 - Files already downloaded stay where they are. Library ⋮ → Tidy existing files… lists the ones the new rules would move

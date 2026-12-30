@@ -62,6 +62,8 @@ data class QueueBackup(
         val size: Long,
         val finishedAt: String,
         val source: String,
+        /** Its content's fingerprint; absent before version 8. */
+        val fingerprint: String? = null,
     )
 
     @Serializable

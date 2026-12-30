@@ -94,6 +94,8 @@ object SessionParity {
         "collectIntoShow" to asks("setShows"),
         "chooseShow" to asks("setShows"),
         "forgetShowRule" to asks("setShows"),
+        "restoreNames" to asks("restoreNames"),
+        "restoreFromSession" to controller(),
         "applyShowsFromSession" to controller(),
         "organizeScan" to read(),
         "organize" to asks("setShows"),

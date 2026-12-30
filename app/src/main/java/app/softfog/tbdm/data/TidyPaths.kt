@@ -20,8 +20,9 @@ import app.softfog.tbdm.ui.names.ReleaseName
  * - `Sample`, `Extras`, `Featurettes` and similar folders always stay.
  * - A step that would put two files at the same path is left out for that torrent.
  *
- * Those are [V1]'s rules. Since [V2], a show whose episode names carry their season and episode is
- * laid out by [TidyShows] instead; everything else still follows the rules above.
+ * Those are [V1]'s rules. Since [V2], a show whose episodes' seasons are known is
+ * laid out by [TidyShows] instead; everything else still follows the rules above, unless a word of
+ * a file's old path would be lost: then the torrent keeps its folders.
  */
 object TidyPaths {
     /** The rules of 0.7.29 to 0.7.39. Frozen: files on disk are found by working these out again, so never change them. */
@@ -42,10 +43,13 @@ object TidyPaths {
         val untidied = rawPaths.associateWith { if (flat && it.contains('/')) it.substringAfter('/') else it }
         var paths: Map<String, List<String>> = untidied.mapValues { (_, p) -> p.split('/').filter { it.isNotEmpty() } }
         // Each step applies only if no two files then meet; otherwise the torrent keeps the step before.
-        if (inShows && !flat) paths = unique(pack(paths, show!!, torrentName)) ?: paths
+        if (inShows && !flat && rules < V2) paths = unique(pack(paths, show!!, torrentName)) ?: paths
         paths = unique(oneFileFolders(paths)) ?: paths
         if (category == Category.Shows || category == Category.Movies) paths = unique(subtitles(paths)) ?: paths
-        return paths.mapValues { it.value.joinToString("/") }
+        val tidy = paths.mapValues { it.value.joinToString("/") }
+        // Since [V2] a torrent whose files would lose a word of their folders keeps those folders.
+        if (rules >= V2 && tidy.any { (raw, p) -> TidyShows.lost(raw.split('/').filter { it.isNotEmpty() }, listOfNotNull(show?.folder, p).joinToString("/"), false).isNotEmpty() }) return rawPaths.associateWith { it }
+        return tidy
     }
 
     private fun unique(paths: Map<String, List<String>>): Map<String, List<String>>? =
@@ -113,7 +117,7 @@ object TidyPaths {
     internal fun isExtraName(folder: String) = folder.lowercase() in EXTRAS
     private fun isExtra(p: List<String>) = p.dropLast(1).any { isExtraName(it) } || norm(p.last()).contains("sample")
 
-    private val SUB_FOLDERS = setOf("subs", "sub", "srt", "subtitles", "subtitle")
+    internal val SUB_FOLDERS = setOf("subs", "sub", "srt", "subtitles", "subtitle")
     private val SUBTITLES = setOf("srt", "ass", "ssa", "sub", "idx", "vtt", "sup")
     private val EXTRAS = setOf("sample", "samples", "extras", "extra", "featurettes", "featurette", "trailers", "bonus", "behind the scenes", "deleted scenes", "specials", "other", "interviews", "scenes", "shorts")
 }

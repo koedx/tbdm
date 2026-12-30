@@ -251,6 +251,7 @@ class AppGraph(app: Application) {
         power,
         network,
         retry = { retrySettings.policy.value },
+        storage = storage,
     )
 
     /** Sessions (spec 18-sessions.md): known devices and hosting settings, the host side, and the open remote session. */

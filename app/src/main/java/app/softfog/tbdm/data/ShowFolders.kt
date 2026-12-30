@@ -69,27 +69,27 @@ object ShowFolders {
             if (LETTERS.findAll(r.title).count() < 2) continue
             val t = tokens(emptyMap(), n, parse)
             val folder = render(DEFAULT_TEMPLATE, t) ?: continue
-            return place(join(folder, existing), single, t["season"], null, "parsed \"${r.title}\"" + (r.year?.let { " ($it)" } ?: "") + " from $n")
+            // The file's own name is what players read, so its season decides over the torrent's.
+            val season = (if (legacy) null else names.last().let(parse)?.takeIf { it.episodes.isNotEmpty() }?.season?.toString()) ?: t["season"]
+            return place(join(folder, existing), single, season, null, "parsed \"${r.title}\"" + (r.year?.let { " ($it)" } ?: "") + " from $n")
         }
         return if (legacy) null else fromEpisodes(files, existing)
     }
 
     /**
      * The show every episode of a pack names, when the torrent's own name gives no season
-     * ("Breaking Bad Complete Series" holding `Breaking Bad S01E01.mkv` …); null unless they all agree.
+     * ("Breaking Bad Complete Series" holding `Breaking Bad S01E01.mkv` …); null unless they agree.
      */
     private fun fromEpisodes(files: List<Categorizer.Entry>, existing: Collection<String>): ShowPlace? {
+        // Videos that name no episode (an uploader's clip) don't count, unless they are the most.
         val names = mainVideos(files).map { it.path.substringAfterLast('/') }
-        if (names.size < 2) return null
-        val folders = names.map { n ->
-            val r = ReleaseName.parse(n) ?: return null
-            if (r.season == null || r.episodes.isEmpty() || LETTERS.findAll(r.title).count() < 2) return null
-            render(DEFAULT_TEMPLATE, tokens(emptyMap(), n)) ?: return null
-        }
+        val named = names.filter { n -> ReleaseName.parse(n)?.let { r -> r.season != null && r.episodes.isNotEmpty() && LETTERS.findAll(r.title).count() >= 2 } == true }
+        if (named.size < 2 || named.size * 2 < names.size) return null
+        val folders = named.map { n -> render(DEFAULT_TEMPLATE, tokens(emptyMap(), n)) ?: return null }
         if (folders.map(::key).distinct().size != 1) return null
         // Episode years can differ from the show's; one all names share is the show's.
         val folder = folders.distinct().singleOrNull() ?: YEAR_END.replace(folders.first(), "")
-        return ShowPlace(join(folder, existing), false, null, "every episode's name says \"$folder\"")
+        return ShowPlace(join(folder, existing), false, null, "the episodes' names say \"$folder\"")
     }
 
     /**
@@ -274,9 +274,12 @@ data class ShowChoice(
     val folder: String?, val flat: Boolean = false, val rule: Long? = null,
     /** Tidy paths (D-142): true from Tidy existing files…; null keeps the torrent's own. */
     val tidy: Boolean? = null,
+    /** Restore original names: the torrent keeps its sorting and show folder, and TorBox's folders and names below it. */
+    val restore: Boolean = false,
 ) {
     /** [old] with this choice; a collected torrent's category becomes Shows. Null when nothing is left to store. */
     fun applyTo(old: TorrentCategoryEntity?, key: String, now: String): TorrentCategoryEntity? {
+        if (restore) return old?.copy(showFlat = false, tidy = false, tidyRules = null)
         if (folder == null) return old?.copy(show = null, showFlat = false, showSource = null, showRule = null)
         val base = old ?: TorrentCategoryEntity(key, Category.Shows.name, ShowFolders.SOURCE_AUTO, now)
         val shows = if (base.category == Category.Shows.name) base else base.copy(category = Category.Shows.name, source = ShowFolders.SOURCE_USER, setAt = now)
@@ -286,6 +289,7 @@ data class ShowChoice(
     companion object {
         val Automatic = ShowChoice(null)
         val NoShow = ShowChoice("")
+        val Restore = ShowChoice(null, restore = true)
         fun of(place: ShowPlace) = ShowChoice(place.folder, place.flat, place.rule)
     }
 }

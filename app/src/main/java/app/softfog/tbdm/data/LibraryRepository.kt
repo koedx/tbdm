@@ -260,8 +260,9 @@ class LibraryRepository(
         defaultDestination: String,
         rules: List<DestinationRuleEntity>? = null,
         rows: Map<String, TorrentCategoryEntity>? = null,
+        plainNames: Set<String> = emptySet(),
     ): suspend (QueueItemEntity) -> Resolved {
-        val p = placement(defaultDestination, rules, rows)
+        val p = placement(defaultDestination, rules, rows, plainNames)
         return { item -> p.resolve(item, defaultDestination) }
     }
 
@@ -270,12 +271,14 @@ class LibraryRepository(
         defaultDestination: String,
         rules: List<DestinationRuleEntity>? = null,
         rows: Map<String, TorrentCategoryEntity>? = null,
+        /** Torrent keys to work out as if smart rename had stored no names. */
+        plainNames: Set<String> = emptySet(),
     ): Placement {
         all().forEach { it.seed(defaultDestination) }
         return Placement(
             RuleIndex(rules ?: rulesNow()), torrentNames(), torrentKeys(),
             categoriesNow().associateBy { it.torrentKey } + rows.orEmpty(),
-            autoSortNow(), showFoldersNow(), showRulesNow(), ::detect, ::categoryFiles, ::hasStarted, ::fileNames,
+            autoSortNow(), showFoldersNow(), showRulesNow(), ::detect, ::categoryFiles, ::hasStarted, { k -> if (k in plainNames) emptyMap() else fileNames(k) },
         )
     }
 
@@ -379,6 +382,7 @@ class LibraryRepository(
         return r
     }
 
+    suspend fun setFingerprints(found: Map<SavedFileEntity, String>) = all().forEach { it.setFingerprints(found) }
     suspend fun putSaved(rows: List<SavedFileEntity>) = rows.groupBy { ownerOf(it.torrentId) }.forEach { (m, r) -> m.putSaved(r) }
     suspend fun addSavedIfAbsent(rows: List<SavedFileEntity>) = rows.groupBy { ownerOf(it.torrentId) }.forEach { (m, r) -> m.addSavedIfAbsent(r) }
     suspend fun forgetSaved(rows: List<SavedFileEntity>) = all().forEach { it.forgetSaved(rows) }

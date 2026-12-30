@@ -40,13 +40,13 @@ object ReleaseName {
     private val NONE = Any()
 
     /** The parts of [raw], or null when it doesn't look like a release name (then it is shown as it is). Memoised. */
-    fun parse(raw: String): ReleaseInfo? = memo(raw) { doParse(withoutSite(raw)) }
+    fun parse(raw: String): ReleaseInfo? = memo(raw) { doParse(withoutSite(raw), false) }
 
     /**
      * The parts as read before 0.7.40, when a site's name in front counted as title or group. Only
      * for paths decided then ([app.softfog.tbdm.data.TidyPaths.V1]), which must come out the same.
      */
-    fun parseV1(raw: String): ReleaseInfo? = memo("\u0000$raw") { doParse(raw) }
+    fun parseV1(raw: String): ReleaseInfo? = memo("\u0000$raw") { doParse(raw, true) }
 
     private fun memo(key: String, parse: () -> ReleaseInfo?): ReleaseInfo? {
         val hit = cache[key]
@@ -64,10 +64,20 @@ object ReleaseName {
         return if (rest.count { it.isLetter() } >= 2) rest else name
     }
 
+    /** Whether [word] alone is a release fact: a resolution, source, codec, HDR, audio or edition, or `10bit`, `6CH`. */
+    fun isFact(word: String): Boolean =
+        listOf(RES, SOURCE, CODEC, HDR, AUDIO, EDITION, BITS).any { it.find(word)?.range?.first == 0 }
+
+    private val BITS = Regex("""^(?:\d{1,2}[ .-]?bit|\dch)\b""", RegexOption.IGNORE_CASE)
+
     private val SITE = Regex("""^\s*(?:www\.[A-Za-z0-9-]+\.[A-Za-z]{2,6}|[\[(]\s*(?:www\.)?[A-Za-z0-9-]+\.(?:com|org|net|to|cc|me|ws|info|io|xyz|site|lol|pro|se|nz|eu|ru)\s*[\])])[\s._-]*""", RegexOption.IGNORE_CASE)
 
     private val EXT = Regex("""\.(mkv|mp4|m4v|avi|ts|m2ts|wmv|mov|webm|mp3|m4a|m4b|flac|aac|ogg|opus|srt|ass|sub|idx|nfo|txt|jpg|png|epub|pdf|zip|rar|7z)$""", RegexOption.IGNORE_CASE)
     private val SXE = Regex("""\bS(\d{1,2})[ ._-]?E(\d{1,3})(?:(?:[ ._-]?E|-)(\d{1,3}))*""", RegexOption.IGNORE_CASE)
+    /** As [SXE] and [SEASONS], also after an underscore, which `\b` takes for a letter (`Show_S01E01_Title`). */
+    private val SXE2 = Regex("""(?<![A-Za-z0-9])S(\d{1,2})[ ._-]?E(\d{1,3})(?:(?:[ ._-]?E|-)(\d{1,3}))*""", RegexOption.IGNORE_CASE)
+    private val SEASONS2 = Regex("""(?<![A-Za-z0-9])S(\d{1,2})(?:[ ._-]?-[ ._-]?S?(\d{1,2}))?(?![A-Za-z0-9])""", RegexOption.IGNORE_CASE)
+    private val COMPLETE_END = Regex("""[\s,-]*\b(?:the\s+)?complete(?:\s+(?:tv\s+)?(?:series|collection|show|seasons?))?[\s,-]*$""", RegexOption.IGNORE_CASE)
     private val NXN = Regex("""\b(\d{1,2})x(\d{2,3})\b""", RegexOption.IGNORE_CASE)
     private val SEASONS = Regex("""\bS(\d{1,2})(?:[ ._-]?-[ ._-]?S?(\d{1,2}))?\b""", RegexOption.IGNORE_CASE)
     private val SEASON_WORD = Regex("""\bSeasons?[ ._-]?(\d{1,2})(?:[ ._-]?(?:-|to)[ ._-]?(\d{1,2}))?\b""", RegexOption.IGNORE_CASE)
@@ -81,15 +91,15 @@ object ReleaseName {
     private val GROUP_END = Regex("""-([A-Za-z0-9]{2,20})(?:\[[^\]]*\])?$""")
     private val GROUP_START = Regex("""^\[([^\]]{2,30})\]""")
 
-    private fun doParse(raw: String): ReleaseInfo? {
+    private fun doParse(raw: String, v1: Boolean): ReleaseInfo? {
         val ext = EXT.find(raw)?.groupValues?.get(1)?.lowercase()
         var s = raw.substringAfterLast('/').let { if (ext != null) it.dropLast(ext.length + 1) else it }
         val groupStart = GROUP_START.find(s)?.groupValues?.get(1)
         if (groupStart != null) s = s.removePrefix("[$groupStart]").trim()
 
-        val sxe = SXE.find(s)
+        val sxe = (if (v1) SXE else SXE2).find(s)
         val nxn = if (sxe == null) NXN.find(s) else null
-        val seasons = if (sxe == null && nxn == null) SEASONS.find(s) ?: SEASON_WORD.find(s) else null
+        val seasons = if (sxe == null && nxn == null) (if (v1) SEASONS else SEASONS2).find(s) ?: SEASON_WORD.find(s) else null
         var season: Int? = null
         var seasonTo: Int? = null
         var episodes = emptyList<Int>()
@@ -116,12 +126,14 @@ object ReleaseName {
 
         // The title ends where the first fact starts; the year counts only there or after it.
         val facts = listOfNotNull(sxe, nxn, seasons, resM, sourceM, codecM, hdrM, editionM)
-        val firstFact = facts.minOfOrNull { it.range.first } ?: s.length
+        // "Kingdom Complete Series, Season 1,2,3 S01-S03": the words before the season range count too.
+        val word = if (v1 || seasons == null) null else SEASON_WORD.find(s)
+        val firstFact = listOfNotNull(facts.minOfOrNull { it.range.first }, word?.range?.first).minOrNull() ?: s.length
         val yearM = YEAR.findAll(s).lastOrNull { it.range.first <= firstFact + 1 && it.range.first > 0 }
             ?: YEAR.findAll(s).firstOrNull { it.range.first > 0 && it.range.first > firstFact }
         val titleEnd = minOf(firstFact, yearM?.range?.first ?: Int.MAX_VALUE)
         if (season == null && episodes.isEmpty() && resolution == null && source == null && yearM == null) return null
-        val title = clean(s.substring(0, titleEnd.coerceAtMost(s.length)))
+        val title = clean(s.substring(0, titleEnd.coerceAtMost(s.length))).let { t -> if (v1 || seasons == null) t else COMPLETE_END.replace(t, "").ifEmpty { t } }
         if (title.isEmpty()) return null
 
         val episodeTitle = if (sxe != null || nxn != null) {
