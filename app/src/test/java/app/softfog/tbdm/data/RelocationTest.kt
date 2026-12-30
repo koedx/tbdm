@@ -74,4 +74,23 @@ class RelocationTest {
         override val relPath = this@asLike.relPath
         override val destination = this@asLike.destination
     }
+
+    @Test fun `only a new target or files to move need the write test`() {
+        val none = Relocation.Plan(emptyList(), emptyList(), emptyMap(), emptyMap(), 2)
+        val move = Relocation.Plan(emptyList(), listOf(Relocation.Move(Relocation.Job(QueueItemEntity(1, 1, 0, "a", 1), "a", Resolved("/x", null)), java.io.File("/x/a"), java.io.File("/y/a"))), emptyMap(), emptyMap(), 1)
+        assertEquals(false, Relocation.needsWriteTest(FOLLOW_DEFAULT, false, none))
+        assertEquals(true, Relocation.needsWriteTest(FOLLOW_DEFAULT, true, none))
+        assertEquals(true, Relocation.needsWriteTest(FOLLOW_DEFAULT, false, move))
+        assertEquals(true, Relocation.needsWriteTest("/storage/BBBB-2222/TV", false, none))
+    }
+
+    @Test fun `a storage check that hangs ends with its message`() {
+        val stuck = java.util.concurrent.CountDownLatch(1)
+        kotlinx.coroutines.runBlocking {
+            assertEquals("late", app.softfog.tbdm.ui.tree.checkWithin(100, "late") { stuck.await(); null })
+            assertEquals(null, app.softfog.tbdm.ui.tree.checkWithin(5_000, "late") { null })
+            assertEquals("no", app.softfog.tbdm.ui.tree.checkWithin(5_000, "late") { error("no") })
+        }
+        stuck.countDown()
+    }
 }
