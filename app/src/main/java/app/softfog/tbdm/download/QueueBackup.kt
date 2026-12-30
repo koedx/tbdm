@@ -4,7 +4,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 /**
- * `.tbdm-queue-<account>.json` in the default destination and, when that isn't on internal storage,
+ * `.tbdm/queue-<account>.json` ([app.softfog.tbdm.storage.BackupFolder]) in the default destination and, when that isn't on internal storage,
  * also in internal storage's Download/torbox (D-032, D-039, D-071): the whole job list,
  * destination rules, (since version 3, D-063) storage endpoints, saved copies and Watched marks, and
  * (since version 4, D-066) sorting folders, (since version 5, D-137) show folders and smart show folders,
@@ -88,7 +88,10 @@ data class QueueBackup(
         private val JSON = Json { ignoreUnknownKeys = true; prettyPrint = true; encodeDefaults = true }
 
         /** One file per account, so two profiles never overwrite each other's backup. */
-        fun fileName(accountId: Long?) = ".tbdm-queue-${accountId ?: "unchecked"}.json"
+        fun fileName(accountId: Long?) = "queue-${accountId ?: "unchecked"}.json"
+
+        /** Its name in the download folder itself, before 0.7.42. */
+        fun oldFileName(accountId: Long?) = ".tbdm-${fileName(accountId)}"
 
         fun decode(text: String): QueueBackup? = runCatching { JSON.decodeFromString(serializer(), text) }.getOrNull()
     }

@@ -22,6 +22,7 @@ import app.softfog.tbdm.data.DestinationRuleEntity
 import app.softfog.tbdm.data.DiskFacts
 import app.softfog.tbdm.data.RuleIndex
 import app.softfog.tbdm.data.volumeKey
+import app.softfog.tbdm.storage.BackupFolder
 import app.softfog.tbdm.storage.FileMover
 import app.softfog.tbdm.remote.toRunState
 import app.softfog.tbdm.storage.MoveResult
@@ -1968,12 +1969,11 @@ class LibraryViewModel(
     private val reportedBackupErrors = HashSet<String>()
 
     /** Each account keeps its own backup file, named by its TorBox account id (D-118). */
-    private fun backupFile(dest: String = destination.value, accountId: Long? = repo.accountId) = File(dest, QueueBackup.fileName(accountId))
+    private fun backupFile(dest: String = destination.value, accountId: Long? = repo.accountId) = File(File(dest, BackupFolder.DIR), QueueBackup.fileName(accountId))
 
     /** Where the backup is written: internal storage's Download/torbox, and the default folder when it is elsewhere (D-071). */
     private fun backupFiles(dest: String, accountId: Long? = repo.accountId): List<File> =
-        listOf(backupFile(File(app.softfog.tbdm.storage.SafBackend.primaryRoot, app.softfog.tbdm.ui.common.TBXDM_ROOT).path, accountId), backupFile(dest, accountId))
-            .distinctBy { it.absoluteFile.normalize().path }
+        BackupFolder.copies(File(app.softfog.tbdm.storage.SafBackend.primaryRoot, app.softfog.tbdm.ui.common.TBXDM_ROOT), File(dest), QueueBackup.fileName(accountId))
 
     /** Jobs found in the queue backup when this profile's queue is empty (D-032). */
     private val _restore = MutableStateFlow<QueueBackup?>(null)
@@ -2002,11 +2002,10 @@ class LibraryViewModel(
                 runCatching { volumes() }.getOrDefault(emptyList()).map { backupFile(File(it.root, app.softfog.tbdm.ui.common.TBXDM_ROOT).path) })
                 .distinctBy { it.path }
             // The newest copy wins: the one on internal storage (D-071) and the one in the default are the same when both exist.
-            val found = candidates.filter { it.isFile }
-                .mapNotNull { f -> runCatching { QueueBackup.decode(f.readText()) }.getOrNull()?.let { f to it } }
-                .maxByOrNull { it.second.writtenAt }
+            // Each folder's file from before the backup folder (0.7.42) counts too.
+            val found = BackupFolder.newest(candidates.flatMap { listOf(it, BackupFolder.oldPlace(it, QueueBackup.oldFileName(repo.accountId))) }, QueueBackup::decode) { it.writtenAt }
             // The default folder the backup was written with (older backups: the folder it was found in).
-            _restoreDir.value = found?.let { (f, b) -> b.defaultFolder ?: f.parentFile?.path }
+            _restoreDir.value = found?.let { (f, b) -> b.defaultFolder ?: (if (f.parentFile?.name == BackupFolder.DIR) f.parentFile?.parentFile else f.parentFile)?.path }
                 ?.takeIf { File(it).absoluteFile.normalize().path != File(dest).absoluteFile.normalize().path }
             found?.second
                 ?.let { b -> b.copy(jobs = if (emptyQueue) b.jobs else emptyList(), saved = if (emptyMarks) b.saved else emptyList(), watched = if (emptyMarks) b.watched else emptyList()) }
@@ -2075,7 +2074,19 @@ class LibraryViewModel(
     private suspend fun backupQueue() {
         restoreChecked.first { it }
         // One backup per account, each with its own jobs and records (D-118).
-        repo.members.collectLatest { ms -> kotlinx.coroutines.coroutineScope { ms.forEach { m -> launch { backupAccount(m) } } } }
+        repo.members.collectLatest { ms -> kotlinx.coroutines.coroutineScope { ms.forEach { m -> launch { backupAccount(m) }; launch { keepArchive(m) } } } }
+    }
+
+    /** The archive file's copies: written again at start when one is missing, and moved along when the default download folder changes. */
+    private suspend fun keepArchive(account: app.softfog.tbdm.data.AccountLibrary) {
+        var previous: String? = null
+        destinationFlow.distinctUntilChanged().collect { d ->
+            runCatching { account.keepArchiveFiles(previous, d) }.onFailure { e ->
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                AppLog.e("Backup", e) { "Couldn't check the archive file's copies" }
+            }
+            previous = d
+        }
     }
 
     @OptIn(FlowPreview::class)
@@ -2109,11 +2120,9 @@ class LibraryViewModel(
                 // Internal storage first, so a card that is out never leaves the queue without a backup (D-071).
                 val failed = files.mapNotNull { file ->
                     runCatching {
-                        val backend = storage.backendFor(file)
-                        file.parentFile?.let(backend::mkdirs)
-                        backend.writeAtomically(file, backup.encode())?.let { why ->
-                            AppLog.i("Backup") { "Wrote ${file.path} in place: the rename was refused ($why)" }
-                        }
+                        val w = BackupFolder.write(storage.backendFor(file), file, backup.encode(), QueueBackup.oldFileName(account.accountId))
+                        w.inPlace?.let { why -> AppLog.i("Backup") { "Wrote ${file.path} in place: the rename was refused ($why)" } }
+                        w.removedOld?.let { old -> AppLog.i("Backup") { "The queue backup is now ${file.path}; removed ${old.path}" } }
                     }.exceptionOrNull()?.let { e ->
                         AppLog.e("Backup", e) { "Couldn't write the queue backup ${file.path}" }
                         file to e
@@ -2126,7 +2135,7 @@ class LibraryViewModel(
                 }
                 // No copy left behind at an old default (no cruft).
                 (written - files.toSet()).filter { it.isFile }.forEach { old ->
-                    runCatching { storage.backendFor(old).delete(old) }
+                    runCatching { BackupFolder.remove(storage.backendFor(old), old) }
                         .onSuccess { AppLog.i("Backup") { "Removed the old queue backup ${old.path}" } }
                         .onFailure { e -> AppLog.e("Backup", e) { "Couldn't remove the old queue backup ${old.path}" } }
                 }
