@@ -124,7 +124,7 @@ fun HistoryScreen(vm: LibraryViewModel, onNavigate: (Dest) -> Unit, onOpenLog: (
                     DownloadStrip(vm, onStart = startDownloads, onOpenQueue = { onNavigate(Dest.Transfers) }, onOpenLog = onOpenLog)
                     // The footer line with the version, as on every core view (D-146).
                     app.softfog.tbdm.ui.common.FooterLine()
-                    AppNavBar(Dest.History, queue.count { it.job.pending }, onNavigate)
+                    AppNavBar(Dest.History, queue.count { it.job.pending }, onNavigate, onAdd = { onNavigate(Dest.Library); vm.manage.openAdd() })
                 }
             }
         },

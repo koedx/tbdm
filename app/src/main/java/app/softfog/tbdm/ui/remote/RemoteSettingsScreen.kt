@@ -97,6 +97,9 @@ fun RemoteSettingsScreen(
     val cleanNames by graph.viewPrefs.cleanNames.collectAsStateWithLifecycle()
     val nameTemplates by graph.viewPrefs.templates.collectAsStateWithLifecycle()
     if (namesDialog) app.softfog.tbdm.ui.names.NameDisplayDialog(nameTemplates, emptyList(), onSave = graph.viewPrefs::setTemplates, onDismiss = { namesDialog = false })
+    var barsDialog by remember { mutableStateOf(false) }
+    val bars by graph.viewPrefs.bars.collectAsStateWithLifecycle()
+    if (barsDialog) app.softfog.tbdm.ui.common.BarStyleDialog(bars, onChange = graph.viewPrefs::setBars, onDismiss = { barsDialog = false })
 
     val send: (String, String) -> Unit = { id, value ->
         saving += id
@@ -196,6 +199,7 @@ fun RemoteSettingsScreen(
                             { graph.gestures.set(gestures.copy(drawerSwipe = !gestures.drawerSwipe)) }
                         "swipeActions" -> gestures.summary to { swipeDialog = true }
                         "nameDisplay" -> app.softfog.tbdm.ui.names.nameDisplaySummary(cleanNames, nameTemplates) to { namesDialog = true }
+                        "barStyle" -> bars.summary to { barsDialog = true }
                         "about" -> "${AppInfo.HUD} · this device, not $host" to onOpenAbout
                         else -> "Open it from Settings outside the session" to {}
                     }

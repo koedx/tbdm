@@ -47,8 +47,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.Composable
@@ -153,6 +151,8 @@ fun LibraryScreen(
         }
     }
 
+    val bars = app.softfog.tbdm.ui.common.LocalBars.current
+    val filterBar = remember { app.softfog.tbdm.ui.common.ReachFilterState() }
     Scaffold(
         topBar = {
             Column {
@@ -167,8 +167,8 @@ fun LibraryScreen(
                     actions = {
                         // Battery saver (D-096): first, so its state is always in view.
                         app.softfog.tbdm.ui.power.SaverAction(vm::say)
-                        // Add torrent (D-126): rare, so in the top bar (and the drawer), not a floating button over the list.
-                        if (tab == 0) IconAction(R.drawable.ic_add, "Add torrent", onClick = { vm.manage.openAdd() })
+                        // Add torrent (D-126): rare, so in the top bar (and the drawer), not a floating button over the list. In the pill style it stands beside the pill.
+                        if (tab == 0 && !bars.pill) IconAction(R.drawable.ic_add, "Add torrent", onClick = { vm.manage.openAdd() })
                         if (refresh is RefreshState.Running) {
                             Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp) }
                         } else {
@@ -271,15 +271,11 @@ fun LibraryScreen(
                     val anyOpen by vm.anyExpanded.collectAsStateWithLifecycle()
                     var help by remember { mutableStateOf(false) }
                     // The filter: search icon, then clear and the syntax help (ⓘ) at the end (spec 06-filter.md).
-                    // The filter as Material's search bar shape: filled, fully rounded, no outline (D-125).
-                    androidx.compose.material3.TextField(
-                        value = query,
-                        onValueChange = vm::setQuery,
-                        placeholder = { Text("Filter (fzf syntax)") },
-                        singleLine = true,
-                        leadingIcon = { Icon(painterResource(R.drawable.ic_search), contentDescription = null) },
-                        // Matches while filtering, and what the filter menu hides (D-123): never hidden silently.
-                        supportingText = if (matchCount != null || hiddenCount > 0) {
+                    // Its look follows the bar style: one search bar (D-125), or round buttons.
+                    val compact = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 600
+                    app.softfog.tbdm.ui.common.ReachFilterBar(
+                        query, vm::setQuery, filterBar,
+                        supporting = if (matchCount != null || hiddenCount > 0) {
                             {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
@@ -296,57 +292,47 @@ fun LibraryScreen(
                                 }
                             }
                         } else null,
-                        trailingIcon = {
-                            Row {
-                                if (query.isNotEmpty()) IconAction(R.drawable.ic_close, "Clear filter", onClick = { vm.setQuery("") })
-                                // The filter menu (D-123): Hide saved and Hide watched, and grouping by category;
-                                // the syntax help last. Sort and Expand all sit beside it, in thumb reach (D-126).
-                                // Sort (D-130): the button shows the current order's glyph; six entries, one tap each.
-                                app.softfog.tbdm.ui.common.SortMenuButton(
-                                    app.softfog.tbdm.ui.common.librarySortOptions(sort.field, sort.descending, vm::setSort),
-                                    extra = { close -> app.softfog.tbdm.ui.names.NamesMenuRows(cleanNames, onPick = { viewPrefs.setCleanNames(it); close() }) },
-                                )
-                                // On a phone, Expand all goes into the funnel menu to make room for ⓘ (D-130).
-                                val compact = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 600
-                                if (tab == 0 && !compact) app.softfog.tbdm.ui.common.ExpandAllAction(anyOpen, onExpandAll = vm::expandAll, onCollapseAll = vm::collapseAll)
-                                app.softfog.tbdm.ui.common.FilterMenuButton(
-                                    listOfNotNull(
-                                        // Each facet Any · Only · Hide (D-131), from one registry.
-                                        app.softfog.tbdm.ui.common.MenuSection("Show", LibraryFacet.entries.filter { !it.quality }.map<LibraryFacet, app.softfog.tbdm.ui.common.MenuEntry> { f ->
-                                            app.softfog.tbdm.ui.common.MenuFacet(f.label, f.note, facets.mode(f)) { m -> vm.setFacet(f, m) }
-                                        }),
-                                        // Quality from the release name (D-133).
-                                        app.softfog.tbdm.ui.common.MenuSection("Quality", LibraryFacet.entries.filter { it.quality }.map<LibraryFacet, app.softfog.tbdm.ui.common.MenuEntry> { f ->
-                                            app.softfog.tbdm.ui.common.MenuFacet(f.label, f.note, facets.mode(f)) { m -> vm.setFacet(f, m) }
-                                        } + listOfNotNull(
-                                            if (facets.active) app.softfog.tbdm.ui.common.MenuAction("Show all") { vm.clearFacets() } else null,
-                                        )),
-                                        app.softfog.tbdm.ui.common.MenuSection("Group", listOf(
-                                            app.softfog.tbdm.ui.common.MenuToggle("By category", byCategory, filter = false, onChange = vm::setLibraryCategories),
-                                        )),
-                                        app.softfog.tbdm.ui.common.MenuSection("View", listOfNotNull(
-                                            if (tab == 0 && compact) app.softfog.tbdm.ui.common.MenuAction(if (anyOpen) "Collapse all" else "Expand all") { if (anyOpen) vm.collapseAll() else vm.expandAll() } else null,
-                                            app.softfog.tbdm.ui.common.MenuAction("Filter syntax help") { help = true },
-                                        )),
-                                    ),
-                                )
-                                // Details on or off (D-129), in the reach bar beside the sheet it opens (D-130).
-                                app.softfog.tbdm.ui.common.TooltipToggle(
-                                    R.drawable.ic_info, if (detailsOn) "Hide details" else "Show details", checked = detailsOn,
-                                    onCheckedChange = { on -> viewPrefs.setDetails(on); if (on) detailsExpanded = false },
-                                )
-                            }
-                        },
-                        keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search),
-                        shape = androidx.compose.foundation.shape.RoundedCornerShape(28.dp),
-                        colors = androidx.compose.material3.TextFieldDefaults.colors(
-                            focusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
-                            unfocusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
-                            disabledIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
+                        actions = listOfNotNull<@Composable () -> Unit>(
+                            // The filter menu (D-123): Hide saved and Hide watched, and grouping by category;
+                            // the syntax help last. Sort and Expand all sit beside it, in thumb reach (D-126).
+                            // Sort (D-130): the button shows the current order's glyph; six entries, one tap each.
+                            { app.softfog.tbdm.ui.common.SortMenuButton(
+                                app.softfog.tbdm.ui.common.librarySortOptions(sort.field, sort.descending, vm::setSort),
+                                extra = { close -> app.softfog.tbdm.ui.names.NamesMenuRows(cleanNames, onPick = { viewPrefs.setCleanNames(it); close() }) },
+                            ) },
+                            // On a phone, Expand all goes into the funnel menu to make room for ⓘ (D-130).
+                            if (tab == 0 && !compact) ({ app.softfog.tbdm.ui.common.ExpandAllAction(anyOpen, onExpandAll = vm::expandAll, onCollapseAll = vm::collapseAll) }) else null,
+                            { app.softfog.tbdm.ui.common.FilterMenuButton(
+                                listOfNotNull(
+                                    // Each facet Any · Only · Hide (D-131), from one registry.
+                                    app.softfog.tbdm.ui.common.MenuSection("Show", LibraryFacet.entries.filter { !it.quality }.map<LibraryFacet, app.softfog.tbdm.ui.common.MenuEntry> { f ->
+                                        app.softfog.tbdm.ui.common.MenuFacet(f.label, f.note, facets.mode(f)) { m -> vm.setFacet(f, m) }
+                                    }),
+                                    // Quality from the release name (D-133).
+                                    app.softfog.tbdm.ui.common.MenuSection("Quality", LibraryFacet.entries.filter { it.quality }.map<LibraryFacet, app.softfog.tbdm.ui.common.MenuEntry> { f ->
+                                        app.softfog.tbdm.ui.common.MenuFacet(f.label, f.note, facets.mode(f)) { m -> vm.setFacet(f, m) }
+                                    } + listOfNotNull(
+                                        if (facets.active) app.softfog.tbdm.ui.common.MenuAction("Show all") { vm.clearFacets() } else null,
+                                    )),
+                                    app.softfog.tbdm.ui.common.MenuSection("Group", listOf(
+                                        app.softfog.tbdm.ui.common.MenuToggle("By category", byCategory, filter = false, onChange = vm::setLibraryCategories),
+                                    )),
+                                    app.softfog.tbdm.ui.common.MenuSection("View", listOfNotNull(
+                                        if (tab == 0 && compact) app.softfog.tbdm.ui.common.MenuAction(if (anyOpen) "Collapse all" else "Expand all") { if (anyOpen) vm.collapseAll() else vm.expandAll() } else null,
+                                        app.softfog.tbdm.ui.common.MenuAction("Filter syntax help") { help = true },
+                                    )),
+                                ),
+                            ) },
+                            // Details on or off (D-129), in the reach bar beside the sheet it opens (D-130).
+                            { app.softfog.tbdm.ui.common.TooltipToggle(
+                                R.drawable.ic_info, if (detailsOn) "Hide details" else "Show details", checked = detailsOn,
+                                onCheckedChange = { on -> viewPrefs.setDetails(on); if (on) detailsExpanded = false },
+                            ) },
                         ),
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
                     )
                     if (help) FilterHelpSheet(onTry = { vm.setQuery(it); help = false }, onDismiss = { help = false })
+                    // While the pill style's field is typed into, it stands right above the keyboard.
+                    if (!filterBar.typing) {
                     // Free space on the storage the downloads use (D-138).
                     StorageLine(vm)
                     MoveStrip(vm)
@@ -381,7 +367,8 @@ fun LibraryScreen(
                         // The version opens About (D-130).
                         app.softfog.tbdm.ui.common.VersionLabel(prefix = "  │  ")
                     }
-                    AppNavBar(Dest.Library, queue.count { it.job.pending }, onNavigate)
+                    AppNavBar(Dest.Library, queue.count { it.job.pending }, onNavigate, onAdd = { tab = 0; vm.manage.openAdd() })
+                    }
                 }
             }
         },

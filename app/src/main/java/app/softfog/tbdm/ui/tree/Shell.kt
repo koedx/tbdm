@@ -34,9 +34,13 @@ enum class Dest(val label: String, val icon: Int) {
     Saved("Saved", R.drawable.ic_offline_pin),
 }
 
-/** Material navigation bar: four destinations, icon + label, the current one highlighted. */
+/**
+ * The four destinations, the current one highlighted: Material's navigation bar with icon and
+ * label, or the pill (Settings → Display → Bar style). [onAdd] is the pill's + (Add torrent).
+ */
 @Composable
-fun AppNavBar(current: Dest, transfers: Int, onSelect: (Dest) -> Unit) {
+fun AppNavBar(current: Dest, transfers: Int, onSelect: (Dest) -> Unit, onAdd: () -> Unit) {
+    if (app.softfog.tbdm.ui.common.LocalBars.current.pill) return PillNavBar(current, transfers, onSelect, onAdd)
     NavigationBar {
         Dest.entries.forEach { d ->
             NavigationBarItem(

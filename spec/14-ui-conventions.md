@@ -56,6 +56,17 @@ Partly saved is no longer a glyph: it reads as the filled ⊕ (D-128) and line 2
 - **Names and paths wrap (D-140)**: a file name, folder or path is never cut with an ellipsis; it wraps (paths between folders). A file's name and where it is are basic facts the user shouldn't have to dig for. Counts and labels in one-line bars may still be cut.
 - **Gauges (D-140)**: every bar that measures something (download and move progress, storage use) is `Meter`: 4 dp, rounded, surfaceVariant track, inset to the 16 dp text keyline, so stacked gauges share a left edge.
 
+## Bar style (20261230T2158Z-pill-bar-style)
+Settings → Display → **Bar style** chooses the look of the bars at the bottom, this device's own (`LocalBars`): **Standard** (default) is Material's navigation bar and the search bar with its actions inside, as described above. **Pill** shows the same views and actions this way:
+- **Navigation** (`PillNavBar`): the four views in a pill; ☰ (with its badge) stands as a round button at its left and + (Add torrent) at its right, on every view. Both leave the top bar, so neither is there twice. + opens the Library with the Add sheet.
+- One highlight slides from the last view to the current one in 300 ms; with animations off in Android it jumps. Transfers has the number still to download as a badge, and "Transfers, 5 to download" for screen readers.
+- **Names**: on the current view only, or on all (switch in the same dialog) from 580 dp of width; under 400 dp none. Larger text needs as much more width (`PillNames`).
+- **Reach bar** (`ReachFilterBar`, one component for Library and Saved in both styles): round buttons; Search grows into the field and takes the keyboard. While typing, the field has the row to itself and stands right above the keyboard: the lines, download strip and navigation under it make room. When typing ends, a field with text stays beside the buttons, so a filter that hides rows is never out of sight; an empty one becomes the button again. × and Back empty and close it.
+- Completed's reach bar has its Sort, Expand all and funnel as round buttons too.
+- Pill and buttons stand on the bar, not over the list (D-126). Their colour (`pillColor`) is apart from the bar's in light and dark.
+
+A new action in a bottom bar goes through these components, so that it shows in both styles.
+
 ## Feedback (D-140)
 No silent actions: every action shows that it worked or why it didn't. **Copy** goes through `Copy.text`: on Android 12L and lower a short toast says what was copied ("Copied 412 log lines"); on Android 13 and later Android shows its own confirmation and a second one would duplicate it (Android's copy-and-paste guidance). A failed copy (too large for the clipboard) says so and points to Share. `CopyRuleTest` keeps screens from writing to the clipboard directly.
 
