@@ -66,10 +66,10 @@ class SavedTest {
         File(root, ".trash").mkdirs()
         File(root, ".trash/E2.mkv").writeBytes(ByteArray(4))
         File(root, "E1.mkv").writeBytes(ByteArray(9))
-        assertEquals(File(root, "TV/Show/S01/E1.mkv"), SavedPaths.find(root, "E1.mkv", 3))
-        assertNull(SavedPaths.find(root, "E2.mkv", 4))
-        assertNull(SavedPaths.find(root, "E1.mkv", 7))
-        assertNull(SavedPaths.find(root, "E1.mkv", 3, maxDepth = 2))
+        assertEquals(File(root, "TV/Show/S01/E1.mkv"), SavedPaths.find(root, listOf("E1.mkv"), 3))
+        assertNull(SavedPaths.find(root, listOf("E2.mkv"), 4))
+        assertNull(SavedPaths.find(root, listOf("E1.mkv"), 7))
+        assertNull(SavedPaths.find(root, listOf("E1.mkv"), 3, maxDepth = 2))
     }
 
     // ---- moves keep records linked (D-086)

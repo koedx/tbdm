@@ -25,8 +25,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 /**
- * Smart rename's review (D-143), after queueing a torrent whose episode names lack the facts its
- * folders hold: old → new for each file, ticked when safe (a missing number or two files meeting
+ * Smart rename's review (D-143), after queueing a torrent whose file names don't say which
+ * episode of which show they are: old → new for each file, ticked when safe (a missing number or two files meeting
  * start unticked and say why). Rename stores the ticked names, Keep names stores the choice, and
  * neither is asked again for that torrent; Not now asks next time. Nothing is on disk yet.
  */
@@ -41,7 +41,7 @@ fun RenameDialog(vm: LibraryViewModel) {
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    "${a.torrentName}: these names lack the show, season or episode their folders hold. New names keep every fact (resolution, source, …), so the folder that held them can go.",
+                    "${a.torrentName}: these names don't say which episode of the show they are. New names start with it and keep the rest of the old name; tidy-names.txt lists the originals.",
                     style = MaterialTheme.typography.bodySmall,
                 )
                 LazyColumn(Modifier.heightIn(max = 360.dp)) {

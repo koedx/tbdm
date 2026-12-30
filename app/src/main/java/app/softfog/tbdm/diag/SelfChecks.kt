@@ -11,6 +11,7 @@ import app.softfog.tbdm.AppInfo
 import app.softfog.tbdm.api.Redact
 import app.softfog.tbdm.data.ArchiveFileDoc
 import app.softfog.tbdm.data.FOLLOW_DEFAULT
+import app.softfog.tbdm.data.volumeKey
 import app.softfog.tbdm.data.JobState
 import app.softfog.tbdm.data.LibraryRepository
 import app.softfog.tbdm.data.Profile
@@ -32,6 +33,7 @@ import app.softfog.tbdm.ui.common.TBXDM_ROOT
 import app.softfog.tbdm.ui.tree.computePreflight
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
@@ -47,6 +49,8 @@ class SelfCheckEnv(
     val repo: LibraryRepository?,
     val destination: String,
     val running: Boolean,
+    /** What a long check is doing now, for the screen. */
+    val step: (String) -> Unit = {},
 ) {
     /** Internal storage's TBxDM root (D-067), where the backup and archive file always live. */
     val internalRoot: File get() = File(SafBackend.primaryRoot, TBXDM_ROOT)
@@ -66,17 +70,23 @@ class SelfCheckEnv(
  */
 class SelfChecks(private val context: Context, private val graph: AppGraph) {
 
-    suspend fun run(): List<CheckResult> = withContext(Dispatchers.IO) {
-        val env = env()
-        val results = SelfCheckCatalog.all.map { def ->
+    /**
+     * Runs every check in the catalog's order, or only the check [only]. [onStart] names each check as
+     * it begins, [onStep] says what a long one is doing, [onResult] gives each result as it is found.
+     */
+    suspend fun run(only: String? = null, onStart: (String) -> Unit = {}, onStep: (String) -> Unit = {}, onResult: (CheckResult) -> Unit = {}): List<CheckResult> = withContext(Dispatchers.IO) {
+        val env = env(onStep)
+        val results = SelfCheckCatalog.all.filter { only == null || it.id == only }.map { def ->
+            ensureActive()
+            onStart(def.id)
             val impl = IMPLS[def.id]
             val o = if (impl == null) Outcome(CheckStatus.Skipped, "Not built in this version") else runCatching { impl(env) }.getOrElse { e ->
                 AppLog.e("SelfCheck", e) { "Check ${def.id} failed to run" }
                 Outcome(CheckStatus.Fail, "The check itself failed: ${e.javaClass.simpleName}: ${Redact.text(e.message ?: "")}")
             }
-            CheckResult(def.id, def.section, def.title, o.status, Redact.text(o.detail), o.fix, def.covers)
+            CheckResult(def.id, def.section, def.title, o.status, Redact.text(o.detail), o.fix, def.covers).also(onResult)
         }
-        AppLog.i("SelfCheck") { "Ran ${results.size} checks: " + results.groupingBy { it.status.word }.eachCount().entries.joinToString(", ") { "${it.value} ${it.key}" } }
+        if (only == null) AppLog.i("SelfCheck") { "Ran ${results.size} checks: " + results.groupingBy { it.status.word }.eachCount().entries.joinToString(", ") { "${it.value} ${it.key}" } }
         results.filter { it.status == CheckStatus.Fail || it.status == CheckStatus.Warn }.forEach { r ->
             AppLog.i("SelfCheck") { "${r.status.word}: ${r.title}: ${r.detail.lineSequence().first()}" }
         }
@@ -102,9 +112,9 @@ class SelfChecks(private val context: Context, private val graph: AppGraph) {
         text
     }
 
-    private suspend fun env(): SelfCheckEnv {
+    private suspend fun env(step: (String) -> Unit = {}): SelfCheckEnv {
         val profile = graph.profiles.current()
-        return SelfCheckEnv(context, graph, profile, profile?.let { graph.library(it) }, graph.profiles.destination.first(), graph.downloads.state.value.running)
+        return SelfCheckEnv(context, graph, profile, profile?.let { graph.library(it) }, graph.profiles.destination.first(), graph.downloads.state.value.running, step)
     }
 
     companion object {
@@ -181,7 +191,7 @@ class SelfChecks(private val context: Context, private val graph: AppGraph) {
             // Silent installs through Shizuku (D-146, SoftFog Core D-014): on or off, and Shizuku's state.
             val silent = runCatching {
                 val u = app.softfog.core.SoftFog.updater
-                if (u.store.current().shizuku) "Silent install with Shizuku: on · ${u.shizukuStatus().text}" else "Silent install with Shizuku: off (About → Updates)"
+                if (u.store.current().shizuku) "Silent install with Shizuku: on · ${u.shizukuStatus().text}" else "Silent install with Shizuku: off (Settings → About)"
             }.getOrNull()
             fun with(s: String) = listOfNotNull(s, silent, reopen).joinToString("\n")
             return if (env.context.packageManager.canRequestPackageInstalls()) Outcome(CheckStatus.Pass, with("TBxDM may install its updates"))
@@ -194,16 +204,29 @@ class SelfChecks(private val context: Context, private val graph: AppGraph) {
             val used = env.folders()
             val removable = Volumes.mounted(env.context).filter { it.removable }.map { File(it.root, TBXDM_ROOT) }
                 .filter { r -> used.none { it.isUnder(r) || r.isUnder(it) } }
-            for (folder in used + removable) {
+            // Folders files are still to be saved to. A rule may also only remember where finished files are (D-070).
+            val awaited = env.repo?.let { r -> val resolve = r.resolver(env.destination); r.queueNow().filter { it.job.pending && it.owner == null }.map { volumeKey(resolve(it).base) } }.orEmpty().groupingBy { it }.eachCount()
+            val all = used + removable
+            for ((i, folder) in all.withIndex()) {
+                env.step("Testing folder ${i + 1} of ${all.size}: ${folder.path}")
                 val inUse = folder in used
-                var at: File? = folder
-                while (at != null && !at.isDirectory) at = at.parentFile
-                if (at == null) { lines += "problem: ${folder.path}: no part of this path exists (card out?)"; if (inUse) worst = CheckStatus.Fail; continue }
+                val at = StorageAccess.nearestFolder(folder.path, File::isDirectory)
+                if (at == null) {
+                    val waiting = awaited[volumeKey(folder.path)] ?: 0
+                    val isDefault = folder.path == File(env.destination).path
+                    lines += when {
+                        isDefault -> "problem: ${folder.path}: the default download folder's storage isn't attached"
+                        waiting > 0 -> "problem: ${folder.path}: not attached, and $waiting waiting job(s) go to that storage. Put it back, or use Move to… in Transfers"
+                        else -> "note: ${folder.path}: not attached; no waiting job goes there"
+                    }
+                    if (isDefault || waiting > 0) worst = CheckStatus.Fail
+                    continue
+                }
                 val steps = VolumeCheck.run(at, env.graph.storage.backendFor(at))
                 val failed = steps.filter { !it.passed }
                 val where = if (at == folder) folder.path else "${folder.path} (tested at ${at.path})"
                 val free = StorageAccess.freeBytes(folder.path)?.let { " · ${formatBytes(it)} free" } ?: ""
-                lines += if (failed.isEmpty()) "ok: $where: write, read, rename, delete ok$free"
+                lines += if (failed.isEmpty()) "ok: $where: write, read, rename, delete ok$free" + (steps.firstNotNullOfOrNull { it.note }?.let { ". $it" } ?: "")
                 else "${if (inUse) "problem:" else "note:"} $where: ${failed.joinToString("; ") { "${it.name}: ${it.detail}" }}" + if (inUse) "" else " (not used for downloads)"
                 if (failed.isNotEmpty() && inUse) worst = CheckStatus.Fail
             }
@@ -211,6 +234,7 @@ class SelfChecks(private val context: Context, private val graph: AppGraph) {
                 val p = computePreflight(repo, env.destination)
                 if (p.total > 0) {
                     lines += if (p.fits) "Space: the queue needs ${formatBytes(p.total)}; enough free"
+                    else if (!p.attached) "Space: ${formatBytes(p.need)} goes to ${p.where}, which isn't attached"
                     else "Space: ${formatBytes(p.need)} needed at ${p.where}, ${p.free?.let(::formatBytes) ?: "?"} free"
                     if (!p.fits && worst == CheckStatus.Pass) worst = CheckStatus.Warn
                 }
@@ -329,9 +353,11 @@ class SelfChecks(private val context: Context, private val graph: AppGraph) {
             // Tidy paths (D-142): torrents decided tidy, and those that keep TorBox's folders.
             val tidy = rows.count { it.tidy == true }
             val kept = rows.count { it.tidy == false }
+            val older = rows.count { it.tidy == true && it.category == app.softfog.tbdm.data.Category.Shows.name && (it.tidyRules ?: app.softfog.tbdm.data.TidyPaths.V1) < app.softfog.tbdm.data.TidyPaths.CURRENT }
             val text = "Show folders ${if (on) "on" else "off"} · ${shows.size} show folder(s) in use, $singles single episode(s) in season folders · ${rules.size} show rule(s)" +
-                "\nTidy paths: $tidy torrent(s) tidied, $kept keep TorBox's folders (started before 0.7.29)" +
+                "\nTidy paths: $tidy torrent(s) tidied" + (if (older > 0) ", $older of them by the rules from before 0.7.41 (Tidy existing files… updates them)" else "") + ", $kept keep TorBox's folders (started before 0.7.29)" +
                 "\nSmart rename: ${repo.smartRenameNow()} · ${repo.fileNameCount()} file(s) renamed" +
+                "\nSaved files with a fingerprint, so Relink finds them under another name: ${repo.savedNow().let { s -> "${s.count { it.fingerprint != null }} of ${s.size}" }}" +
                 (if (outside > 0) "\n$outside Shows torrent(s) keep their own folder (Tidy existing files… in the Library's ⋮ can bring them in)" else "") +
                 if (broken.isEmpty()) "" else "\nNot usable (skipped when sorting; fix or forget them in Collect into show…):\n" + broken.joinToString("\n")
             return Outcome(if (broken.isEmpty()) CheckStatus.Pass else CheckStatus.Warn, text)
@@ -357,6 +383,7 @@ class SelfChecks(private val context: Context, private val graph: AppGraph) {
                 NetworkMonitor.Status.Online -> lines.add(0, "Online")
             }
             val p = env.profile ?: return Outcome(CheckStatus.Skipped, (lines + "No account to ask TorBox with").joinToString("\n"))
+            env.step("Asking TorBox (up to 20 s)")
             val t0 = System.nanoTime()
             val me = withTimeoutOrNull(20_000) { runCatching { env.graph.api(env.graph.profiles.apiKey(p)).me() } }
             val ms = (System.nanoTime() - t0) / 1_000_000
@@ -407,12 +434,19 @@ class SelfChecks(private val context: Context, private val graph: AppGraph) {
             if (!peers.hosting.value) return Outcome(CheckStatus.Info, "Hosting is off · $paired paired device(s) may attach here · $hosts remembered host(s)")
             val host = env.graph.host
             val lans = Discovery(env.context).lans()
+            // A phone sharing its internet (Bluetooth or Wi-Fi tethering) isn't on a network of its own in Android's list.
+            val shared = if (lans.isEmpty()) Discovery.sharedAddresses() else emptyList()
+            val attached = host.attached.value.size
             val lines = mutableListOf<String>()
             lines += if (host.listening.value) "Listening on port ${peers.port.value} (protocol $PROTOCOL)" else "Not listening on port ${peers.port.value}" + (host.problem.value?.let { ": $it" } ?: "")
-            lines += if (lans.isEmpty()) "No local network (Bluetooth tethering, Wi-Fi or Ethernet)" else "Addresses: " + lans.joinToString { "${it.address} (${it.name})" }
-            lines += "$paired paired device(s), ${host.attached.value.size} attached now"
+            lines += when {
+                lans.isNotEmpty() -> "Addresses: " + lans.joinToString { "${it.address} (${it.name})" }
+                shared.isNotEmpty() -> "Addresses: " + shared.joinToString()
+                else -> "No local network found (Bluetooth tethering, Wi-Fi or Ethernet)"
+            }
+            lines += "$paired paired device(s), $attached attached now"
             return Outcome(
-                when { !host.listening.value -> CheckStatus.Fail; lans.isEmpty() -> CheckStatus.Warn; else -> CheckStatus.Pass },
+                when { !host.listening.value -> CheckStatus.Fail; lans.isEmpty() && shared.isEmpty() && attached == 0 -> CheckStatus.Warn; else -> CheckStatus.Pass },
                 lines.joinToString("\n"),
             )
         }

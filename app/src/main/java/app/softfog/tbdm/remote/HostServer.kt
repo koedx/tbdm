@@ -12,6 +12,7 @@ import android.content.Context
 import app.softfog.tbdm.AppGraph
 import app.softfog.tbdm.AppInfo
 import app.softfog.tbdm.data.JobState
+import app.softfog.tbdm.data.DownloadAgain
 import app.softfog.tbdm.data.LibraryRepository
 import app.softfog.tbdm.data.tag
 import app.softfog.tbdm.data.QueueItemEntity
@@ -37,6 +38,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import app.softfog.core.update.ShizukuStatus
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -47,6 +49,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -136,7 +139,7 @@ class HostServer(private val context: Context, private val graph: AppGraph, priv
                 .combine(graph.power.saver) { i, saver -> i.copy(saver = saver) }
                 .combine(batteryFlow()) { i, b -> i.copy(battery = b.first, charging = b.second) }
                 .combine(settingsFlow()) { i, s -> i.copy(settings = s) }
-                .combine(graph.profiles.destination.map { storageChoices() }) { i, st -> i.copy(storages = st) }
+                .combine(storagesFlow()) { i, st -> i.copy(storages = st) }
                 .combine(updateFlow()) { i, u -> i.copy(update = u) }
                 // The accounts, without keys, for an attached device's account switcher (D-118).
                 .combine(graph.profiles.profiles) { i, ps -> i.copy(accounts = ps.map { it.tag() }) }
@@ -149,17 +152,23 @@ class HostServer(private val context: Context, private val graph: AppGraph, priv
     /** The host's updater for attached devices (D-116), sent in `info`. */
     private fun updateFlow(): Flow<HostUpdate> {
         val updater = app.softfog.core.SoftFog.updater
-        return combine(updater.state, updater.offer, store.deviceName) { st, offer, name ->
-            HostUpdate.of(st, offer.available?.tag, offer.available?.label, name)
+        return combine(updater.state, updater.offer, store.deviceName, updater.store.data, shizukuFlow()) { st, offer, name, data, shizuku ->
+            HostUpdate.of(st, offer.available?.tag, offer.available?.label, name, data.shizuku, shizuku)
         }.distinctUntilChanged()
     }
 
+    /** Shizuku's state here, read again every minute while a device is attached: Shizuku doesn't announce it. */
+    private fun shizukuFlow(): Flow<ShizukuStatus?> = combine(infoTick, flow { while (true) { emit(Unit); delay(60_000) } }) { _, _ -> shizukuNow() }
+        .distinctUntilChanged()
+
+    private fun shizukuNow(): ShizukuStatus? = runCatching { app.softfog.core.SoftFog.updater.shizukuStatus() }.getOrNull()
+
     /**
      * An attached Owner checks for, starts or cancels this device's update (D-116). The updater
-     * runs as if started here (busy hook, delta, SHA-256); Android then needs a tap on this
-     * device's screen to confirm, which no session can give.
+     * runs as if started here (busy hook, delta, SHA-256). Unless Shizuku installs it silently,
+     * Android then needs a tap on this device's screen to confirm, which no session can give.
      */
-    private fun update(c: Conn, r: Req): Reply {
+    private suspend fun update(c: Conn, r: Req): Reply {
         val updater = app.softfog.core.SoftFog.updater
         val host = store.deviceName.value
         val text = r.text.orEmpty()
@@ -182,7 +191,7 @@ class HostServer(private val context: Context, private val graph: AppGraph, priv
                     else -> {
                         updater.install(rel)
                         changed(c, "started the update to ${rel.label}")
-                        Reply(r.id, true, "Updating $host to ${rel.label}. When Android asks, tap Update on $host")
+                        Reply(r.id, true, HostUpdate.started(rel.label, host, updater.store.current().shizuku, shizukuNow()))
                     }
                 }
             }
@@ -203,8 +212,15 @@ class HostServer(private val context: Context, private val graph: AppGraph, priv
                 "downloadLocation" to dest,
             )
         }.combine(showFolders) { m, shows -> m + ("showFolders" to SettingValues.onOff(shows)) }
+            .combine(app.softfog.core.SoftFog.updater.store.data) { m, u -> m + ("silentInstall" to SettingValues.onOff(u.shizuku)) }
         return local.combine(infoTick) { m, _ -> m + ("diagnostics" to SettingValues.logLevel(AppLog.level)) }
             .map { m -> m.filterKeys { id -> SettingsRegistry.all.any { it.id == id && it.remote } } }
+    }
+
+    /** The host's storages, read again when the default folder, the queue's jobs or the attached devices change: a card may have gone in or out since. */
+    private fun storagesFlow(): Flow<List<StorageChoice>> {
+        val jobs = repo.flatMapLatest { it?.queue ?: flowOf(emptyList()) }.map { q -> q.map { it.torrentId to it.fileId } }.distinctUntilChanged()
+        return combine(graph.profiles.destination, jobs, _attached) { _, _, _ -> }.map { storageChoices() }
     }
 
     /** Each mounted storage's `Download/torbox`, with its free space: the remote Download location choices (D-109). */
@@ -228,6 +244,20 @@ class HostServer(private val context: Context, private val graph: AppGraph, priv
             "autoSort" -> SettingValues.parseOnOff(r.text)?.let { repo.setAutoSort(it); SettingValues.onOff(it) } ?: return bad
             "showFolders" -> SettingValues.parseOnOff(r.text)?.let { repo.setShowFolders(it); SettingValues.onOff(it) } ?: return bad
             "batterySaver" -> SettingValues.parseOnOff(r.text)?.let { graph.power.setSaver(it); SettingValues.onOff(it) } ?: return bad
+            "silentInstall" -> SettingValues.parseOnOff(r.text)?.let { on ->
+                val updater = app.softfog.core.SoftFog.updater
+                updater.setShizuku(on).join()
+                val now = shizukuNow()
+                // Shizuku's own dialog opens on this device; the row follows once it is answered.
+                if (on && now == ShizukuStatus.NoPermission) scope?.launch { runCatching { updater.requestShizuku() }; infoTick.update { n -> n + 1 } }
+                infoTick.update { n -> n + 1 }
+                when {
+                    !on -> "off"
+                    now == null || now == ShizukuStatus.Ready -> "on"
+                    now == ShizukuStatus.NoPermission -> "on, but TBxDM isn't allowed in Shizuku yet. Allow it on ${store.deviceName.value}"
+                    else -> "on, but ${HostUpdate.shizukuText(now)}; until then Android asks as usual"
+                }
+            } ?: return bad
             "diagnostics" -> SettingValues.parseLogLevel(r.text)?.let { AppLog.level = it; infoTick.update { n -> n + 1 }; "log detail ${it.label}" } ?: return bad
             "downloadLocation" -> {
                 val target = r.text?.takeIf { t -> storageChoices().any { it.path == t } } ?: return bad
@@ -261,7 +291,7 @@ class HostServer(private val context: Context, private val graph: AppGraph, priv
             val probe = java.io.File(dir, ".tbdm-probe-${System.currentTimeMillis()}")
             backend.writeAtomically(probe, "tbdm")
             backend.delete(probe)
-        }.onFailure { return "Can't write to $target on ${store.deviceName.value}: ${it.message ?: it.javaClass.simpleName}" }
+        }.onFailure { return "Can't write to $target on ${store.deviceName.value}: ${it.message ?: it.javaClass.simpleName}" + (graph.storage.grantHint(dir, store.deviceName.value)?.let { h -> ". $h" } ?: "") }
         graph.profiles.setDestination(target)
         AppLog.i("Destination") { "Default download folder set to $target from another device" }
         return null
@@ -551,7 +581,7 @@ class HostServer(private val context: Context, private val graph: AppGraph, priv
             Op.START -> {
                 if (graph.downloads.state.value.running) return Reply(r.id, true, "Already downloading")
                 val p = computePreflight(repo, graph.profiles.destination.first())
-                if (!p.fits) return Reply(r.id, false, "Not enough space on ${p.where}: needs ${formatBytes(p.need)}, ${p.free?.let(::formatBytes) ?: "?"} free")
+                if (!p.fits) return Reply(r.id, false, p.problem)
                 if (p.large && !r.confirm) return Reply(r.id, false, ask = "Download ${formatBytes(p.total)} on ${store.deviceName.value}? ${p.free?.let { formatBytes(it) + " free" } ?: ""}".trim())
                 DownloadService.start(context)
                 changed(c, "started downloads")
@@ -611,9 +641,10 @@ class HostServer(private val context: Context, private val graph: AppGraph, priv
                 val wanted = r.files.orEmpty().toSet()
                 val have = repo.queueNow().mapTo(HashSet()) { it.torrentId to it.fileId }
                 val add = repo.filesNow().filter { it.torrentId == tid && it.fileId in wanted && (tid to it.fileId) !in have }.sortedBy { it.path }
-                repo.enqueue(add.map { QueueItemEntity(it.torrentId, it.fileId, 0, it.path, it.size) })
+                val default = graph.profiles.destination.first()
+                val moved = DownloadAgain.message(repo.enqueueToDownload(add.map { QueueItemEntity(it.torrentId, it.fileId, 0, it.path, it.size) }, default), default)
                 if (add.isNotEmpty()) changed(c, "queued ${add.size} file(s) (${formatBytes(add.sumOf { it.size })})")
-                Reply(r.id, true, if (add.isEmpty()) "Already queued" else "Queued ${add.size} file(s) on ${store.deviceName.value}")
+                Reply(r.id, true, if (add.isEmpty()) "Already queued" else listOfNotNull("Queued ${add.size} file(s) on ${store.deviceName.value}", moved).joinToString(". "))
             }
             Op.REFRESH -> {
                 val res = repo.refresh(bypassCache = false) { _, _ -> }
@@ -649,7 +680,8 @@ class HostServer(private val context: Context, private val graph: AppGraph, priv
                     fix == null || !fix.headless -> "That fix opens on ${store.deviceName.value} itself"
                     else -> checks.fix(fix).also { changed(c, "applied the self-check fix ${fix.label}") }
                 }
-                Reply(r.id, true, said, checks = checks.run())
+                // One check at a time ([Req.setting]) lets the device show each result as it is found.
+                Reply(r.id, true, said, checks = checks.run(only = r.setting))
             }
             Op.SETTING -> setSetting(c, r, repo)
             Op.ACT -> {

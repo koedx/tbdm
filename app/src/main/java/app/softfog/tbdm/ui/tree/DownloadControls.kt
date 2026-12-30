@@ -95,11 +95,11 @@ fun rememberDownloadStarter(vm: LibraryViewModel, snackbar: SnackbarHostState): 
     preflight?.let { p ->
         AlertDialog(
             onDismissRequest = { preflight = null },
-            title = { Text(if (p.fits) "This run needs ${formatBytes(p.total)}" else "Not enough space") },
+            title = { Text(if (p.fits) "This run needs ${formatBytes(p.total)}" else if (!p.attached) "Storage not attached" else "Not enough space") },
             text = {
                 Text(
-                    if (p.fits) "The queue needs ${formatBytes(p.total)} more in total; the most on one storage volume is ${formatBytes(p.need)}, with ${p.free?.let(::formatBytes) ?: "unknown"} free at ${p.where}."
-                    else "The queue needs ${formatBytes(p.need)} at ${p.where}, but only ${p.free?.let(::formatBytes) ?: "unknown"} is free there (keeping 64 MiB spare). Remove items, change their destination or free space first.",
+                    p.problem
+                        ?: "The queue needs ${formatBytes(p.total)} more in total; the most on one storage volume is ${formatBytes(p.need)}, with ${p.free?.let(::formatBytes) ?: "unknown"} free at ${p.where}.",
                 )
             },
             confirmButton = {
@@ -358,7 +358,7 @@ fun RelocateDialog(vm: LibraryViewModel) {
                         modifier = Modifier.padding(top = 4.dp),
                     )
                 }
-                Text("Space and write access are checked before anything changes.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
+                Text(if (app.softfog.tbdm.data.Relocation.needsWriteTest(a.target, a.newDefault != null, plan)) "Space and write access are checked before anything changes." else "Free space is checked before anything changes.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
                 a.problem?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp)) }
             }
         },

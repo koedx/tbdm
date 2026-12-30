@@ -4,10 +4,12 @@ import android.content.Context
 import app.softfog.tbdm.api.TorBoxApi
 import app.softfog.tbdm.api.TorrentDto
 import app.softfog.tbdm.api.parseTorBoxTime
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import app.softfog.tbdm.storage.Volumes
 import okhttp3.OkHttpClient
 import java.time.Instant
@@ -87,7 +89,7 @@ class AccountLibrary(
         val before = dao.torrentIds().toSet()
         val list = api.allTorrents(bypassCache = bypassCache, onPage = onProgress)
         val torrents = list.map { it.toEntity() }
-        val files = list.flatMap { t -> t.files.map { f -> FileEntity(t.id, f.id, f.name, f.shortName ?: f.name.substringAfterLast('/'), f.size, f.mimetype) } }
+        val files = list.flatMap { t -> t.files.map { f -> FileEntity(t.id, f.id, f.name, f.shortName ?: f.name.substringAfterLast('/'), f.size, f.mimetype, f.osHash) } }
         dao.replaceLibrary(torrents, files, Instant.now().truncatedTo(ChronoUnit.SECONDS).toString())
         syncRecords(list)
         val after = torrents.map { it.id }.toSet()
@@ -199,6 +201,11 @@ class AccountLibrary(
         if (changes.isEmpty()) return
         val stored = dao.categoriesNow().associateBy { it.torrentKey }
         dao.putCategories(changes.mapNotNull { (key, c) -> c.applyTo(stored[key], key, nowUtc()) })
+        // Restore original names: smart rename's names go too, and it doesn't ask again.
+        changes.filterValues { it.restore }.keys.forEach { key ->
+            dao.forgetFileNames(key)
+            dao.putFileNames(listOf(FileNameEntity(key, "", "", SmartRename.KEPT, nowUtc())))
+        }
     }
 
     private suspend fun storedCategories(): Map<String, Category> =
@@ -229,9 +236,11 @@ class AccountLibrary(
         val row = dao.categoriesNow().firstOrNull { it.torrentKey == key }
         // Tidy paths (D-142) are decided with the category: on when nothing of the torrent has started.
         val tidy = row?.tidy ?: !hasStarted(torrentId)
+        // With the rules of today; a row tidied before 0.7.41 keeps null, read as the first ones.
+        val tidyRules = if (row?.tidy == null && tidy) TidyPaths.CURRENT else row?.tidyRules
         // A pre-schema-10 "none" (D-140) is decided now when nothing of the torrent has started.
         if (row?.show != null && !(row.legacyNone && !hasStarted(torrentId))) {
-            if (row.tidy == null) dao.putCategories(listOf(row.copy(tidy = tidy)))
+            if (row.tidy == null) dao.putCategories(listOf(row.copy(tidy = tidy, tidyRules = tidyRules)))
             return
         }
         // The show folder is decided with the category (D-137); a row the user set earlier gets its show now.
@@ -239,7 +248,7 @@ class AccountLibrary(
         val c = p.category(torrentId)
         val show = p.show(torrentId)
         val base = row ?: TorrentCategoryEntity(key, c.name, SOURCE_AUTO, nowUtc())
-        dao.putCategories(listOf(base.copy(show = show?.folder ?: "", showFlat = show?.flat == true, showSource = ShowFolders.SOURCE_AUTO, showRule = show?.rule, tidy = tidy)))
+        dao.putCategories(listOf(base.copy(show = show?.folder ?: "", showFlat = show?.flat == true, showSource = ShowFolders.SOURCE_AUTO, showRule = show?.rule, tidy = tidy, tidyRules = tidyRules)))
     }
 
     /**
@@ -388,7 +397,7 @@ class AccountLibrary(
         val loc = SavedPaths.locate(absolute.path, app.softfog.tbdm.storage.SafBackend.primaryRoot.path) ?: return null
         val (endpoint, created) = ensureVolumeEndpoint(loc.volumeId)
         val key = torrentKey ?: torrentKeys()[torrentId] ?: "id:$torrentId"
-        val fresh = SavedFileEntity(endpoint.id, loc.relPath, key, path, torrentId, fileId, size, nowUtc(), source)
+        val fresh = SavedFileEntity(endpoint.id, loc.relPath, key, path, torrentId, fileId, size, nowUtc(), source, withContext(Dispatchers.IO) { runCatching { Fingerprint.of(absolute, size) }.getOrNull() })
         // A download replaces a copy of the same file that can't be found on an attached storage
         // (Relink's Download again, D-130): that record is kept until now, then becomes this one.
         if (source == "download") replacedStale(key, path, size, loc)?.let { stale -> dao.moveSaved(stale, fresh); return endpoint to created }
@@ -408,6 +417,7 @@ class AccountLibrary(
         return SavedPaths.stale(copies, { r -> SavedPaths.state(r, eps[r.endpointId], roots) { f -> if (f.isFile) f.length() else null } }, at, size)
     }
 
+    suspend fun setFingerprints(found: Map<SavedFileEntity, String>) = dao.setFingerprints(found)
     suspend fun putSaved(rows: List<SavedFileEntity>) = dao.putSaved(rows)
     suspend fun addSavedIfAbsent(rows: List<SavedFileEntity>) = dao.addSavedIfAbsent(rows)
     suspend fun forgetSaved(rows: List<SavedFileEntity>) = rows.forEach { dao.deleteSaved(it.endpointId, it.relPath) }

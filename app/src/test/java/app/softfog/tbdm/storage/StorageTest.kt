@@ -48,6 +48,11 @@ class StorageTest {
     @Test fun `with All files access the card is written directly even with a grant`() {
         val saf = object : Backend by PlainBackend { override val label = "saf" }
         val router = StorageRouter(primary, { listOf(card) }, { saf }, directEverywhere = { true })
+        assertEquals(false, router.needsGrant(File("/storage/9999-9999/TV")))
+        val android10 = StorageRouter(primary, { listOf(card) }, { saf })
+        assertEquals(true, android10.needsGrant(File("/storage/9999-9999/TV")))
+        assertEquals(false, android10.needsGrant(card.root))
+        assertEquals(false, android10.needsGrant(File(primary, "Download")))
         assertSame(PlainBackend, router.backendFor(File("/storage/1234-ABCD/TV/Show/e1.mkv")))
     }
 
@@ -84,6 +89,19 @@ class StorageTest {
         assertTrue(steps.joinToString("\n"), steps.all { it.passed })
         assertEquals(8, steps.size)
         assertFalse(File(tmp.root, VolumeCheck.DIR).exists())
+    }
+
+    @Test fun `a size that comes late passes with a note`() {
+        var calls = 0
+        val steps = VolumeCheck.run(tmp.root, PlainBackend) { f -> if (calls++ < 3) 0 else f.length() }
+        assertTrue(steps.joinToString("\n"), steps.all { it.passed })
+        assertTrue(steps.first { it.name == "Write 64 KiB" }.note!!.startsWith("Android reported 0 bytes right after the write"))
+    }
+
+    @Test fun `a size that stays wrong fails and says whether the data is there`() {
+        val bad = VolumeCheck.run(tmp.root, PlainBackend, waitMs = 60) { 0 }.first { !it.passed }
+        assertEquals("Write 64 KiB", bad.name)
+        assertTrue(bad.detail, bad.detail.endsWith("The data is there, but Android reports the wrong size"))
     }
 
     @Test fun `volume check stops at the failing step and still cleans up`() {

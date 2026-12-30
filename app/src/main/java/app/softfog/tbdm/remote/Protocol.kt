@@ -127,7 +127,7 @@ data class Req(
     val text: String? = null,
     /** Set when the user confirmed a question the host asked in a reply ([Reply.ask]). */
     val confirm: Boolean = false,
-    /** [Op.SETTING]: the registry id of the setting; its new value is in [text] (D-109). */
+    /** [Op.SETTING]: the registry id of the setting; its new value is in [text] (D-109). [Op.SELF_CHECK]: the one check to run; null = all. */
     val setting: String? = null,
     /** [Op.ACT]: the action the host's session controller runs for this device (D-114). */
     val act: Act? = null,
@@ -253,6 +253,8 @@ sealed interface Act {
         /** Organize Shows (D-139): remove the folders the moves leave empty; older peers send none. */
         val tidy: Boolean = false,
     ) : Act
+    /** Restore original names of one torrent; [move] answers "move finished files?". */
+    @Serializable @SerialName("restoreNames") data class RestoreNames(val torrent: Long, val label: String, val move: Boolean) : Act
     @Serializable @SerialName("restartFromZero") data class RestartFromZero(val torrent: Long, val file: Long) : Act
     @Serializable @SerialName("retryNow") data object RetryNow : Act
     @Serializable @SerialName("rescanQueue") data object RescanQueue : Act

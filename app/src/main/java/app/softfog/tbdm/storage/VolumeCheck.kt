@@ -4,7 +4,18 @@ import java.io.File
 import java.io.RandomAccessFile
 
 /** One step of the storage volumes check, with what happened (spec 09-storage.md). */
-data class CheckStep(val name: String, val passed: Boolean, val detail: String)
+data class CheckStep(val name: String, val passed: Boolean, val detail: String, val note: String? = null)
+
+/**
+ * [file]'s size as plain paths see it, waiting up to [waitMs] for it to become [expected]: after a
+ * write, Android's storage layer has reported an old size (seen as 0 on an Android 14 phone).
+ */
+fun settledLength(file: File, expected: Long, waitMs: Long = 3_000, length: (File) -> Long = File::length): Long {
+    val end = System.nanoTime() + waitMs * 1_000_000
+    var n = length(file)
+    while (n != expected && System.nanoTime() < end) { Thread.sleep(50); n = length(file) }
+    return n
+}
 
 /**
  * Proves a back end on one folder: list, create, write, append, seek and read back, rename,
@@ -14,7 +25,7 @@ object VolumeCheck {
     const val DIR = ".tbdm-check"
     private const val BLOCK = 64 * 1024
 
-    fun run(folder: File, backend: Backend, now: () -> Long = System::nanoTime): List<CheckStep> {
+    fun run(folder: File, backend: Backend, now: () -> Long = System::nanoTime, waitMs: Long = 3_000, length: (File) -> Long = File::length): List<CheckStep> {
         val steps = mutableListOf<CheckStep>()
         val dir = File(folder, DIR)
         val file = File(dir, "check.bin")
@@ -22,11 +33,32 @@ object VolumeCheck {
         val a = ByteArray(BLOCK) { (it % 251).toByte() }
         val b = ByteArray(BLOCK) { (it % 241 + 7).toByte() }
 
+        var note: String? = null
+
+        /** The size after a write: right at once, right after a moment (noted), or wrong, with what the file really holds. */
+        fun size(expected: Long): String {
+            val first = length(file)
+            if (first == expected) return "length $first"
+            val t0 = System.nanoTime()
+            val settled = settledLength(file, expected, waitMs, length)
+            if (settled == expected) {
+                note = "Android reported $first bytes right after the write and the right size ${(System.nanoTime() - t0) / 1_000_000} ms later"
+                return "length $settled"
+            }
+            val opened = runCatching { RandomAccessFile(file, "r").use { it.length() } }.getOrNull()
+            val readable = runCatching { file.inputStream().use { s -> val buf = ByteArray(BLOCK); var n = 0L; while (true) { val r = s.read(buf); if (r < 0) break; n += r }; n } }.getOrNull()
+            error(
+                "Length is still $settled after $waitMs ms, expected $expected; opened, it says ${opened ?: "nothing"}, and ${readable ?: "no"} bytes read back. " +
+                    if (readable == expected) "The data is there, but Android reports the wrong size" else "The written data isn't there",
+            )
+        }
+
         fun step(name: String, block: () -> String): Boolean {
             val t0 = now()
+            note = null
             return try {
                 val detail = block()
-                steps += CheckStep(name, true, "$detail (${(now() - t0) / 1_000_000} ms)")
+                steps += CheckStep(name, true, "$detail (${(now() - t0) / 1_000_000} ms)" + (note?.let { ". $it" } ?: ""), note)
                 true
             } catch (e: Throwable) {
                 steps += CheckStep(name, false, e.message ?: e.javaClass.simpleName)
@@ -43,12 +75,10 @@ object VolumeCheck {
             "${backend.label}"
         } && step("Write 64 KiB") {
             backend.open(file).use { it.write(a); it.sync() }
-            check(file.length() == BLOCK.toLong()) { "Length is ${file.length()}, expected $BLOCK" }
-            "length ${file.length()}"
+            size(BLOCK.toLong())
         } && step("Append 64 KiB at the end") {
-            backend.open(file).use { it.seek(file.length()); it.write(b); it.sync() }
-            check(file.length() == 2L * BLOCK) { "Length is ${file.length()}, expected ${2 * BLOCK}" }
-            "length ${file.length()}"
+            backend.open(file).use { it.seek(BLOCK.toLong()); it.write(b); it.sync() }
+            size(2L * BLOCK)
         } && step("Seek and read back") {
             val back = ByteArray(BLOCK)
             RandomAccessFile(file, "r").use { it.seek(BLOCK.toLong()); it.readFully(back) }

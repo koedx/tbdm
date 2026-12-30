@@ -168,6 +168,32 @@ class LibraryRepository(
         writeQueue(current + added.map { q -> q.copy(account = q.account ?: owners.getOrPut(q.torrentId) { accountOf(q.torrentId) }) })
     }
 
+    /**
+     * Queues [items] for the user's own add. Files whose destination is on storage that
+     * isn't attached follow the default folder from now on ([DownloadAgain]). Returns those files.
+     */
+    suspend fun enqueueToDownload(items: List<QueueItemEntity>, defaultDestination: String): List<DownloadAgain.Released> {
+        val released = releaseDetached(items, defaultDestination)
+        enqueue(items)
+        return released
+    }
+
+    /** The rule change of [enqueueToDownload] alone, for a job already in the queue. */
+    suspend fun releaseDetached(items: List<QueueItemEntity>, defaultDestination: String): List<DownloadAgain.Released> {
+        if (items.isEmpty()) return emptyList()
+        val names = torrentNames()
+        val rules = RuleIndex(rulesNow())
+        val attached = app.softfog.tbdm.download.StorageAccess::attached
+        val again = items.map { DownloadAgain.Item(it.torrentId, TreePaths.of(names[it.torrentId] ?: "", it.path)) }
+        val released = DownloadAgain.release(again, rules, defaultDestination, attached)
+        DownloadAgain.kept(again, released, rules, defaultDestination, attached).forEach { line -> app.softfog.tbdm.log.AppLog.i("Destination") { line } }
+        released.forEach { r ->
+            setRule(r.torrentId, r.treePath, FOLLOW_DEFAULT)
+            app.softfog.tbdm.log.AppLog.i("Destination") { "${r.treePath}: ${r.from} isn't attached; follows the default folder $defaultDestination" }
+        }
+        return released
+    }
+
     suspend fun dequeue(keys: Set<Pair<Long, Long>>) = queueLock.withLock {
         val current = queueAll()
         val kept = current.filterNot { (it.torrentId to it.fileId) in keys }
@@ -232,8 +258,9 @@ class LibraryRepository(
         defaultDestination: String,
         rules: List<DestinationRuleEntity>? = null,
         rows: Map<String, TorrentCategoryEntity>? = null,
+        plainNames: Set<String> = emptySet(),
     ): suspend (QueueItemEntity) -> Resolved {
-        val p = placement(defaultDestination, rules, rows)
+        val p = placement(defaultDestination, rules, rows, plainNames)
         return { item -> p.resolve(item, defaultDestination) }
     }
 
@@ -242,12 +269,14 @@ class LibraryRepository(
         defaultDestination: String,
         rules: List<DestinationRuleEntity>? = null,
         rows: Map<String, TorrentCategoryEntity>? = null,
+        /** Torrent keys to work out as if smart rename had stored no names. */
+        plainNames: Set<String> = emptySet(),
     ): Placement {
         all().forEach { it.seed(defaultDestination) }
         return Placement(
             RuleIndex(rules ?: rulesNow()), torrentNames(), torrentKeys(),
             categoriesNow().associateBy { it.torrentKey } + rows.orEmpty(),
-            autoSortNow(), showFoldersNow(), showRulesNow(), ::detect, ::categoryFiles, ::hasStarted, ::fileNames,
+            autoSortNow(), showFoldersNow(), showRulesNow(), ::detect, ::categoryFiles, ::hasStarted, { k -> if (k in plainNames) emptyMap() else fileNames(k) },
         )
     }
 
@@ -351,6 +380,7 @@ class LibraryRepository(
         return r
     }
 
+    suspend fun setFingerprints(found: Map<SavedFileEntity, String>) = all().forEach { it.setFingerprints(found) }
     suspend fun putSaved(rows: List<SavedFileEntity>) = rows.groupBy { ownerOf(it.torrentId) }.forEach { (m, r) -> m.putSaved(r) }
     suspend fun addSavedIfAbsent(rows: List<SavedFileEntity>) = rows.groupBy { ownerOf(it.torrentId) }.forEach { (m, r) -> m.addSavedIfAbsent(r) }
     suspend fun forgetSaved(rows: List<SavedFileEntity>) = all().forEach { it.forgetSaved(rows) }

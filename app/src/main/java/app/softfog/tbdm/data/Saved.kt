@@ -143,19 +143,29 @@ object SavedPaths {
     fun recordKey(r: SavedFileEntity) = "${r.endpointId}|${r.relPath}"
 
     /**
-     * Relink's search (D-063): a file named [name] with [size] bytes at or below [folder]. Skips
-     * hidden folders and the volume's `Android` folder, goes at most [maxDepth] levels down and
-     * looks at no more than [limit] entries, so a whole card never stalls the app.
+     * Relink's search (D-063): a file of [size] bytes at or below [folder] with one of [names], else
+     * one whose content has [fingerprint] whatever it is called now ([read] works it out; only files
+     * of that size are read). Skips hidden folders and the volume's `Android` folder, goes at most
+     * [maxDepth] levels down and looks at no more than [limit] entries, so a whole card never stalls
+     * the app.
      */
-    fun find(folder: File, name: String, size: Long, maxDepth: Int = 8, limit: Int = 50_000): File? {
-        File(folder, name).takeIf { it.isFile && it.length() == size }?.let { return it }
+    fun find(
+        folder: File, names: Collection<String>, size: Long, fingerprint: String? = null, maxDepth: Int = 8, limit: Int = 50_000,
+        read: (File) -> String? = { f -> runCatching { Fingerprint.of(f) }.getOrNull() },
+    ): File? {
+        names.map { File(folder, it) }.firstOrNull { it.isFile && it.length() == size }?.let { return it }
         var seen = 0
-        return folder.walkTopDown()
+        val sameSize = ArrayList<File>()
+        folder.walkTopDown()
             .maxDepth(maxDepth)
             .onEnter { d -> d == folder || (!d.name.startsWith(".") && locate(d.path)?.relPath != "Android") }
             .takeWhile { seen++ < limit }
-            .firstOrNull { it.isFile && it.name == name && it.length() == size }
+            .forEach { f -> if (f.isFile && f.length() == size) { if (f.name in names) return f; sameSize += f } }
+        return if (fingerprint == null) null else sameSize.firstOrNull { read(it) == fingerprint }
     }
+
+    /** The names a saved copy may have on disk: TorBox's, and the one it was saved under. */
+    fun namesOf(r: SavedFileEntity): Set<String> = setOf(r.path.substringAfterLast('/'), r.relPath.substringAfterLast('/'))
 }
 
 /** The Watched mark's key for one library file (D-063): same shape as saved records. */

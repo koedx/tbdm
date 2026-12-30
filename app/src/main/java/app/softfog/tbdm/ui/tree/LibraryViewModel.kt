@@ -74,16 +74,37 @@ import kotlinx.coroutines.delay
  * short, [need], [free] and [where] describe it; otherwise they describe the biggest need.
  * [total] is the whole run. [free] is null when it can't be measured.
  */
-data class Preflight(val need: Long, val free: Long?, val where: String = "", val total: Long = need) {
+data class Preflight(val need: Long, val free: Long?, val where: String = "", val total: Long = need, /** False when [where] is on storage that is out. */ val attached: Boolean = true) {
     /** Keeps a margin so the tablet never fills up completely. */
-    val fits: Boolean get() = free == null || need + MARGIN <= free
+    val fits: Boolean get() = attached && (free == null || need + MARGIN <= free)
     /** Needs of 1 GiB or more are stated up front and confirmed (spec 08-downloads.md, Preflight). */
     val large: Boolean get() = total >= GIB
+
+    /** Why the run can't start, for a screen; null when it can. */
+    val problem: String? get() = when {
+        fits -> null
+        !attached -> "${formatBytes(need)} of the queue goes to $where, which isn't attached. Put the storage back, or select those jobs in Transfers and use ⋮ → Move to…"
+        else -> "The queue needs ${formatBytes(need)} at $where, but only ${free?.let(::formatBytes) ?: "unknown"} is free there (keeping 64 MiB spare). Remove items, change their destination or free space first."
+    }
 
     companion object {
         const val GIB = 1L shl 30
         const val MARGIN = 64L shl 20
     }
+}
+
+/** How long Move to… and a new default folder wait for the target storage before saying it doesn't answer. */
+private const val RELOCATE_CHECK_MS = 20_000L
+
+/**
+ * Runs [check], a blocking storage check, for at most [ms]; [late] is the answer when it takes
+ * longer. A blocked file call can't be interrupted, so it is left to end by itself on its own thread.
+ */
+internal suspend fun checkWithin(ms: Long, late: String, check: () -> String?): String? {
+    val answer = kotlinx.coroutines.CompletableDeferred<Result<String?>>()
+    kotlin.concurrent.thread(name = "storage-check", isDaemon = true) { answer.complete(runCatching(check)) }
+    val r = withTimeoutOrNull(ms) { answer.await() } ?: return late
+    return r.getOrElse { it.message ?: it.javaClass.simpleName }
 }
 
 /** How often the storage line reads the volumes again while a run is active (D-138). */
@@ -124,10 +145,14 @@ data class DestAsk(
     /** Organize Shows (D-139): remove the folders the moves leave empty. */
     val tidy: Boolean = false,
 ) {
+    /** Restore original names. */
+    val restores: Boolean get() = shows?.values?.any { it.restore } == true
+
     /** Where the files go, in words, for the messages. */
     val target: String get() = when {
         shows != null -> shows.values.firstOrNull()?.folder.let { f ->
             when {
+                restores -> "its original folders and names"
                 f == null -> "the detected show folder"
                 f.isEmpty() -> "no show folder"
                 else -> "the show folder ${f.substringBefore('/')}"
@@ -407,6 +432,8 @@ class LibraryViewModel(
         val stored: app.softfog.tbdm.data.TorrentCategoryEntity?, val category: Category, val place: app.softfog.tbdm.data.ShowPlace?, val started: Boolean = true,
         /** Tidy paths (D-142): each file's tree path to its path below the destination; null when not tidied. */
         val tidy: Map<String, String>? = null,
+        /** Some file's folders or name differ from TorBox's, so Restore original names has something to do. */
+        val retold: Boolean = false,
     )
 
     suspend fun showInfo(torrentId: Long): ShowInfo = withContext(Dispatchers.IO) {
@@ -415,6 +442,7 @@ class LibraryViewModel(
         ShowInfo(
             repo.categoriesNow().firstOrNull { it.torrentKey == p.key(torrentId) }, p.category(torrentId), p.show(torrentId), repo.hasStarted(torrentId),
             p.tidy(torrentId)?.mapKeys { app.softfog.tbdm.data.TreePaths.of(name, it.key) },
+            retold = p.tidy(torrentId)?.any { it.key != it.value } == true || p.renamed(torrentId).any { it.key != it.value } || p.show(torrentId)?.flat == true,
         )
     }
 
@@ -478,6 +506,21 @@ class LibraryViewModel(
         viewModelScope.launch { ask(showAsk(torrentIds.associateWith { choice }, null)) }
     }
 
+    /**
+     * Restore original names: the torrent keeps its sorting and show folder, and its files get
+     * TorBox's folders and names back below it. Finished and started files ask Move them / Leave them.
+     */
+    fun restoreNames(torrentId: Long) { viewModelScope.launch { ask(restoreAsk(torrentId)) } }
+
+    /** The host's session controller: an attached device's Restore original names, answered there. */
+    fun restoreFromSession(a: app.softfog.tbdm.remote.Act.RestoreNames) { viewModelScope.launch { applyDestination(restoreAsk(a.torrent), a.move) } }
+
+    private suspend fun restoreAsk(torrentId: Long): DestAsk {
+        // Nothing downloaded yet: its places are decided now, so the choice has a row to be kept in.
+        if (remote == null) repo.freezeCategory(torrentId, destination.value)
+        return showAsk(mapOf(torrentId to app.softfog.tbdm.data.ShowChoice.Restore), null, tidy = true)
+    }
+
     /** Removes a smart show folder; torrents it placed keep their folder (D-137). */
     fun forgetShowRule(id: Long) {
         viewModelScope.launch { ask(showAsk(emptyMap(), repo.showRulesNow().filterNot { it.id == id })) }
@@ -510,16 +553,18 @@ class LibraryViewModel(
         val rules = repo.showRulesNow()
         val existing = rows.values.mapNotNullTo(LinkedHashSet()) { r -> r.show?.takeIf { it.isNotEmpty() }?.substringBefore('/') }
         val onDisk = repo.queueNow().filter { it.owner == null && (it.job == JobState.Completed || it.bytesOnDisk > 0) }.groupBy { it.torrentId }
+        val before = repo.placement(destination.value)
         val found = ArrayList<OrganizeTorrent>()
         for ((id, jobs) in onDisk) {
             val row = rows[keys[id] ?: "id:$id"]
             if (row?.category == Category.Shows.name && !row.show.isNullOrEmpty()) {
                 // In a show folder already: listed when tidying its paths (D-142) would move a file.
-                val place = row.showPlace ?: continue
-                if (row.tidy == true) continue
-                val plan = app.softfog.tbdm.data.TidyPaths.plan(repo.categoryFiles(id).map { it.path }, Category.Shows, place, names[id].orEmpty())
-                val now = app.softfog.tbdm.data.Resolved("", null, Category.Shows, show = place)
-                if (jobs.any { plan[it.path] != null && plan[it.path] != now.below(it.path) })
+                val stored = row.showPlace ?: continue
+                if (before.tidyRules(id) >= app.softfog.tbdm.data.TidyPaths.CURRENT) continue
+                val place = sf.redetect(stored, row.showSource, names[id].orEmpty(), repo.categoryFiles(id), rules, existing)
+                // Both sides worked out as the downloads are, renames included.
+                val after = repo.placement(destination.value, rows = mapOf(row.torrentKey to app.softfog.tbdm.data.ShowChoice.of(place).copy(tidy = true).applyTo(row, row.torrentKey, row.setAt)!!))
+                if (jobs.any { before.resolve(it, "/").file(it.path).path != after.resolve(it, "/").file(it.path).path })
                     found += OrganizeTorrent(id, names[id].orEmpty(), place, jobs.size, jobs.sumOf { if (it.job == JobState.Completed) it.size else it.bytesOnDisk }, tidyOnly = true)
                 continue
             }
@@ -571,7 +616,7 @@ class LibraryViewModel(
         val now = java.time.Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS).toString()
         val rows = shows.mapNotNull { (id, c) -> val k = keys[id] ?: "id:$id"; c.applyTo(stored[k], k, now)?.let { k to it } }.toMap()
         val before = repo.resolver(destination.value)
-        val next = repo.resolver(destination.value, rows = rows)
+        val next = repo.resolver(destination.value, rows = rows, plainNames = shows.filterValues { it.restore }.keys.mapTo(HashSet()) { keys[it] ?: "id:$it" })
         val moves = withContext(Dispatchers.IO) {
             repo.queueNow().filter { it.torrentId in shows.keys && (it.job == JobState.Completed || it.bytesOnDisk > 0) }.mapNotNull { item ->
                 val was = before(item)
@@ -634,11 +679,16 @@ class LibraryViewModel(
             kotlinx.coroutines.flow.flow { emit(Unit); while (running) { delay(STORAGE_TICK_MS); emit(Unit) } }
         }
         val hostStorages = remote?.info?.map { it?.storages.orEmpty() } ?: kotlinx.coroutines.flow.flowOf(emptyList())
-        combine(destination, jobs, ticks, combine(storageKick, _moveState.map { it == null }.distinctUntilChanged()) { k, idle -> k to idle }, hostStorages) { d, _, _, _, st -> d to st }
+        // A rule change (Move to…) sends jobs to another volume without touching the jobs themselves.
+        val places = combine(destination, repo.rules) { d, _ -> d }
+        combine(places, jobs, ticks, combine(storageKick, _moveState.map { it == null }.distinctUntilChanged()) { k, idle -> k to idle }, hostStorages) { d, _, _, _, st -> d to st }
             .mapLatest { (d, st) ->
                 app.softfog.tbdm.log.catchingFailures {
                     if (remote == null) computeStorageUse(repo, d)
-                    else computeStorageUse(repo, d, freeOf = { at -> st.firstOrNull { volumeKey(it.path) == volumeKey(at) }?.free }, totalOf = { null }, onDisk = false)
+                    else computeStorageUse(repo, d, freeOf = { at -> st.firstOrNull { volumeKey(it.path) == volumeKey(at) }?.free }, totalOf = { null },
+                        // Out only when neither list of the host's storages has it: either may be a little old.
+                        attachedOf = { at -> st.isEmpty() || st.any { volumeKey(it.path) == volumeKey(at) } || saved.mounted.value.values.any { volumeKey(it.root.path) == volumeKey(at) } },
+                        onDisk = false)
                 }.getOrElse { e -> AppLog.e("Storage", e) { "Couldn't read storage use" }; emptyList() }
             }
             .flowOn(Dispatchers.IO)
@@ -974,7 +1024,7 @@ class LibraryViewModel(
             val have = repo.queueNow().mapTo(HashSet()) { it.torrentId to it.fileId }
             val add = files.filter { (it.torrentId to it.fileId) !in have }
             AppLog.i("Select") { "Add to queue: ${add.size} of ${files.size} selected" }
-            repo.enqueue(add.map { QueueItemEntity(it.torrentId, it.fileId, 0, it.path, it.size) })
+            val released = repo.enqueueToDownload(add.map { QueueItemEntity(it.torrentId, it.fileId, 0, it.path, it.size) }, destination.value)
             if (!run.value.running) reconcileJobs(File(destination.value))
             offerRenames(add.map { it.torrentId })
             val already = files.size - add.size
@@ -982,6 +1032,7 @@ class LibraryViewModel(
             if (add.isEmpty()) { _messages.send("All ${files.size} selected file(s) are already queued"); return@launch }
             // No Undo (D-130): the rows show their queue numbers, and ⊖ takes them out again.
             if (already > 0) _messages.send("Queued ${add.size} file(s); $already already queued")
+            app.softfog.tbdm.data.DownloadAgain.message(released, destination.value)?.let { _messages.send(it) }
         }
     }
 
@@ -1183,11 +1234,12 @@ class LibraryViewModel(
     private fun addNow(files: List<Node.File>, label: String) {
         if (remote != null) { sendAdd(files); return }
         viewModelScope.launch {
-            repo.enqueue(files.map { QueueItemEntity(it.torrentId, it.fileId, 0, it.path, it.size) })
+            val released = repo.enqueueToDownload(files.map { QueueItemEntity(it.torrentId, it.fileId, 0, it.path, it.size) }, destination.value)
             if (!run.value.running) reconcileJobs(File(destination.value))
             offerRenames(files.map { it.torrentId })
             val keys = files.mapTo(HashSet()) { it.torrentId to it.fileId }
             AppLog.i("Queue") { "Added ${keys.size} file(s) from $label" }
+            app.softfog.tbdm.data.DownloadAgain.message(released, destination.value)?.let { _messages.send(it) }
             // No Undo (D-130): the row shows its queue number at once, and ⊖ takes it out again.
         }
     }
@@ -1212,11 +1264,13 @@ class LibraryViewModel(
         viewModelScope.launch {
             val f = repo.file(r.torrentId, r.fileId)?.takeIf { it.path == r.path } ?: repo.fileByPath(r.path)
             if (f == null) { _messages.send("${r.path.substringAfterLast('/')} is no longer in your TorBox library"); return@launch }
+            val item = QueueItemEntity(f.torrentId, f.fileId, 0, f.path, f.size)
+            val released = repo.releaseDetached(listOf(item), destination.value)
             // A completed job (its file went missing, D-064) is set to download again in its place.
             if (repo.queueNow().any { it.torrentId == f.torrentId && it.fileId == f.fileId }) repo.setJob(f.torrentId, f.fileId, JobState.Queued, null, 0)
-            else repo.enqueue(listOf(QueueItemEntity(f.torrentId, f.fileId, 0, f.path, f.size)))
+            else repo.enqueue(listOf(item))
             if (!run.value.running) reconcileJobs(File(destination.value))
-            _messages.send("Queued ${f.shortName} to download again")
+            _messages.send(listOfNotNull("Queued ${f.shortName} to download again", app.softfog.tbdm.data.DownloadAgain.message(released, destination.value)).joinToString(". "))
         }
     }
 
@@ -1461,7 +1515,13 @@ class LibraryViewModel(
         _relocate.update { it?.copy(moveActive = active, moveCompleted = completed, problem = null) }
     }
 
-    fun cancelRelocate() { _relocate.value = null }
+    /** Closes the dialog; a check still running here is given up, so nothing changes afterwards. */
+    fun cancelRelocate() {
+        relocateJob?.cancel()
+        _relocate.value = null
+    }
+
+    private var relocateJob: Job? = null
 
     /**
      * Checks write access and space on the target, then sets the default and rules and moves the
@@ -1478,7 +1538,7 @@ class LibraryViewModel(
         val sent = act(app.softfog.tbdm.remote.Act.Relocate(ask.target, ask.newDefault, keys.takeIf { ask.newDefault == null }, ask.moveActive, ask.moveCompleted, keepFiles)) { r ->
             done(if (r.ok) null else r.message ?: "$host didn't do it")
         }
-        if (!sent) viewModelScope.launch { done(relocate(ask)) }
+        if (!sent) relocateJob = viewModelScope.launch { done(relocate(ask)) }
     }
 
     /** The host's session controller (D-114): an attached device's relocation, checked against this device's storage. Returns the problem, or null when it runs. */
@@ -1493,19 +1553,26 @@ class LibraryViewModel(
         val newDefault = ask.newDefault ?: destination.value
         val plan = app.softfog.tbdm.data.Relocation.plan(ask.jobs, ask.target, newDefault, ask::chosen, defaultChanges = ask.newDefault != null)
         val folder = File(if (ask.target == app.softfog.tbdm.data.FOLLOW_DEFAULT) newDefault else ask.target)
-        val problem = withContext(Dispatchers.IO) {
-            probeWrite(folder) ?: plan.need.entries.firstNotNullOfOrNull { (vol, need) ->
+        val test = app.softfog.tbdm.data.Relocation.needsWriteTest(ask.target, ask.newDefault != null, plan)
+        AppLog.i("Destination") { "Checking ${folder.path}: ${plan.moving} job(s), ${plan.moves.size} file(s) to move, write test ${if (test) "on" else "not needed"}" }
+        val t0 = System.nanoTime()
+        val late = "${folder.path} didn't answer within ${RELOCATE_CHECK_MS / 1000} s, so nothing was changed. The storage may be busy (a new card being scanned, or a download writing to it). Try again in a minute, or check Settings → Storage volumes."
+        val problem = checkWithin(RELOCATE_CHECK_MS, late) {
+            (if (test) probeWrite(folder) else null) ?: plan.need.entries.firstNotNullOfOrNull { (vol, need) ->
                 val free = StorageAccess.freeBytes(plan.sample[vol] ?: vol)
                 if (free != null && need + Preflight.MARGIN > free) {
                     "Not enough space on $vol: this needs ${formatBytes(need)} (files moved there plus what is left to download), ${formatBytes(free)} is free."
                 } else null
             }
         }
-        if (problem != null) {
+        val unchecked = problem == late && !app.softfog.tbdm.data.Relocation.lateCheckStops(ask.newDefault != null, plan)
+        if (problem != null && !unchecked) {
             AppLog.e("Destination") { "Move to ${folder.path} refused: $problem" }
             return problem
         }
-        runRelocation(ask, plan, newDefault, folder)
+        if (unchecked) AppLog.e("Destination") { "${folder.path} didn't answer within ${RELOCATE_CHECK_MS / 1000} s; no file moves, so the jobs go there unchecked" }
+        else AppLog.i("Destination") { "${folder.path} checked in ${(System.nanoTime() - t0) / 1_000_000} ms" }
+        runRelocation(ask, plan, newDefault, folder, unchecked)
         return null
     }
 
@@ -1517,9 +1584,9 @@ class LibraryViewModel(
         backend.writeAtomically(probe, "tbdm")
         backend.delete(probe)
         null
-    }.getOrElse { "Can't write to ${dir.path}: ${it.message ?: it.javaClass.simpleName}. Check Settings → Storage volumes." }
+    }.getOrElse { "Can't write to ${dir.path}: ${it.message ?: it.javaClass.simpleName}. " + (storage.grantHint(dir, android.os.Build.MODEL) ?: "Check Settings → Storage volumes.") }
 
-    private fun runRelocation(ask: RelocateAsk, plan: app.softfog.tbdm.data.Relocation.Plan, newDefault: String, folder: File) {
+    private fun runRelocation(ask: RelocateAsk, plan: app.softfog.tbdm.data.Relocation.Plan, newDefault: String, folder: File, unchecked: Boolean = false) {
         moveJob = viewModelScope.launch {
             val moves = plan.moves
             if (moves.isNotEmpty()) _moveState.value = MoveState(0, moves.size, "", 0, 0)
@@ -1558,6 +1625,7 @@ class LibraryViewModel(
                             failures.isEmpty() -> "moved $moved file(s)"
                             else -> "moved $moved file(s); ${failures.size} failed: ${failures.first()}"
                         },
+                        if (unchecked) "The storage is slow to answer, so its space wasn't checked; Start checks it" else null,
                     ).joinToString(". "),
                 )
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -1581,6 +1649,9 @@ class LibraryViewModel(
     private suspend fun moveFiles(moves: List<PlannedMove>): Pair<Int, List<String>> {
         val failures = ArrayList<String>()
         var moved = 0
+        // Where the files belong now, for each show folder's list of original names.
+        val resolve = repo.resolver(destination.value)
+        val keys = repo.torrentKeys()
         moves.forEachIndexed { i, m ->
             val name = m.item.path.substringAfterLast('/')
             _moveState.value = MoveState(i + 1, moves.size, name, 0, m.from.length())
@@ -1592,6 +1663,16 @@ class LibraryViewModel(
                     // NonCancellable: the file is already at its new place; its record must follow even if the move is cancelled now.
                     val followed = withContext(kotlinx.coroutines.NonCancellable) { runCatching { repo.followMove(m.from, m.to) } }
                     followed.exceptionOrNull()?.let { e -> AppLog.e("Move") { "Saved record didn't follow ${m.to.path}: ${e.message}" } }
+                    if (m.item.job == JobState.Completed) withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
+                        runCatching {
+                            val r = resolve(m.item)
+                            val list = app.softfog.tbdm.data.TidyManifest.fileFor(r)
+                            if (r.file(m.item.path).path == m.to.path) app.softfog.tbdm.data.TidyManifest.entry(
+                                r, m.item.path, keys[m.item.torrentId] ?: "id:${m.item.torrentId}", m.item.size, runCatching { app.softfog.tbdm.data.Fingerprint.of(m.to, m.item.size) }.getOrNull(),
+                                java.time.Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS).toString(), always = list.isFile,
+                            )?.let { app.softfog.tbdm.data.TidyManifest.append(storage.backendFor(list), list, it) }
+                        }.onFailure { e -> AppLog.e("Move", e) { "Couldn't add ${m.to.path} to the list of original names" } }
+                    }
                     if (followed.getOrNull() == true) AppLog.i("Move") { "Saved record follows to ${m.to.path}" }
                 }
                 MoveResult.NothingToMove -> moved++
@@ -1614,7 +1695,8 @@ class LibraryViewModel(
     fun cancelMove() { if (!act(app.softfog.tbdm.remote.Act.CancelMove)) moveJob?.cancel() }
 
     private fun applyDestination(ask: DestAsk, move: Boolean) {
-        if (ask.shows != null) { if (act(app.softfog.tbdm.remote.Act.SetShows(ask.shows, ask.showRules, ask.label, move, tidy = ask.tidy))) return }
+        if (ask.restores) { if (act(app.softfog.tbdm.remote.Act.RestoreNames(ask.torrentId, ask.label, move))) return }
+        else if (ask.shows != null) { if (act(app.softfog.tbdm.remote.Act.SetShows(ask.shows, ask.showRules, ask.label, move, tidy = ask.tidy))) return }
         else if (act(app.softfog.tbdm.remote.Act.SetDestination(ask.torrentId, ask.relPath, ask.label, ask.newDestination, ask.category, move, bringInside = ask.inside.isNotEmpty()))) return
         moveJob = viewModelScope.launch {
             if (move) _moveState.value = MoveState(0, ask.moves.size, "", 0, 0)
@@ -1961,12 +2043,12 @@ class LibraryViewModel(
             repo.enqueue(backup.jobs.map { QueueItemEntity(it.torrentId, it.fileId, 0, it.path, it.size, it.state, it.reason) })
             // Saved copies and Watched marks (D-063), merged: records already here stay.
             repo.insertEndpoints(backup.endpoints.map { app.softfog.tbdm.data.EndpointEntity(it.id, it.name, it.volumeId, named = true, createdAt = it.createdAt) })
-            repo.addSavedIfAbsent(backup.saved.map { app.softfog.tbdm.data.SavedFileEntity(it.endpointId, it.relPath, it.torrentKey, it.path, it.torrentId, it.fileId, it.size, it.finishedAt, it.source) })
+            repo.addSavedIfAbsent(backup.saved.map { app.softfog.tbdm.data.SavedFileEntity(it.endpointId, it.relPath, it.torrentKey, it.path, it.torrentId, it.fileId, it.size, it.finishedAt, it.source, it.fingerprint) })
             repo.addWatched(backup.watched.map { app.softfog.tbdm.data.WatchedEntity(it.torrentKey, it.path, it.markedAt) })
             // Sorting folders (D-066). A backup from before auto-sorting keeps its torrents' files unsorted.
             val keys = repo.torrentKeys()
             if (backup.version >= 4) {
-                repo.putCategories(backup.categories.map { app.softfog.tbdm.data.TorrentCategoryEntity(it.torrentKey, it.category, it.source, it.setAt, it.show, it.showFlat, it.showSource, it.showRule, it.tidy) })
+                repo.putCategories(backup.categories.map { app.softfog.tbdm.data.TorrentCategoryEntity(it.torrentKey, it.category, it.source, it.setAt, it.show, it.showFlat, it.showSource, it.showRule, it.tidy, it.tidyRules) })
                 if (backup.showRules.isNotEmpty() && repo.showRulesNow().isEmpty()) repo.setShowRules(backup.showRules)
                 if (backup.names.isNotEmpty()) repo.putFileNames(backup.names)
             } else {
@@ -2016,9 +2098,9 @@ class LibraryViewModel(
                 jobs = q.filter { it.owner == null }.map { QueueBackup.Job(it.torrentId, it.fileId, it.path, it.size, it.state, it.reason) },
                 rules = rules.map { QueueBackup.Rule(it.torrentId, it.relPath, it.destination) },
                 endpoints = eps.map { QueueBackup.Endpoint(it.id, it.name, it.volumeId, it.createdAt) },
-                saved = sv.map { QueueBackup.Saved(it.endpointId, it.relPath, it.torrentKey, it.path, it.torrentId, it.fileId, it.size, it.finishedAt, it.source) },
+                saved = sv.map { QueueBackup.Saved(it.endpointId, it.relPath, it.torrentKey, it.path, it.torrentId, it.fileId, it.size, it.finishedAt, it.source, it.fingerprint) },
                 watched = w.map { QueueBackup.Watched(it.torrentKey, it.path, it.markedAt) },
-                categories = cats.map { QueueBackup.Category(it.torrentKey, it.category, it.source, it.setAt, it.show, it.showFlat, it.showSource, it.showRule, it.tidy) },
+                categories = cats.map { QueueBackup.Category(it.torrentKey, it.category, it.source, it.setAt, it.show, it.showFlat, it.showSource, it.showRule, it.tidy, it.tidyRules) },
                 showRules = showRules,
                 names = account.allFileNames(),
                 defaultFolder = d,
