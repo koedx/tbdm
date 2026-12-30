@@ -35,6 +35,14 @@ object Relocation {
     )
 
     /**
+     * Whether the target is tested with a small file before the change. Not when [target] is the
+     * default folder as it already is and no file moves: only rules change, that folder was tested
+     * when it was chosen, and each download reports its own write errors.
+     */
+    fun needsWriteTest(target: String, defaultChanges: Boolean, plan: Plan): Boolean =
+        target != FOLLOW_DEFAULT || defaultChanges || plan.moves.isNotEmpty()
+
+    /**
      * Where [jobs] go.
      * - [target]: the folder chosen, or [FOLLOW_DEFAULT] for the default folder.
      * - [newDefault]: the default after the change (the current one for Move to…).

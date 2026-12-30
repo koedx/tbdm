@@ -93,6 +93,20 @@ data class Preflight(val need: Long, val free: Long?, val where: String = "", va
     }
 }
 
+/** How long Move to… and a new default folder wait for the target storage before saying it doesn't answer. */
+private const val RELOCATE_CHECK_MS = 20_000L
+
+/**
+ * Runs [check], a blocking storage check, for at most [ms]; [late] is the answer when it takes
+ * longer. A blocked file call can't be interrupted, so it is left to end by itself on its own thread.
+ */
+internal suspend fun checkWithin(ms: Long, late: String, check: () -> String?): String? {
+    val answer = kotlinx.coroutines.CompletableDeferred<Result<String?>>()
+    kotlin.concurrent.thread(name = "storage-check", isDaemon = true) { answer.complete(runCatching(check)) }
+    val r = withTimeoutOrNull(ms) { answer.await() } ?: return late
+    return r.getOrElse { it.message ?: it.javaClass.simpleName }
+}
+
 /** How often the storage line reads the volumes again while a run is active (D-138). */
 private const val STORAGE_TICK_MS = 30_000L
 
@@ -1477,7 +1491,13 @@ class LibraryViewModel(
         _relocate.update { it?.copy(moveActive = active, moveCompleted = completed, problem = null) }
     }
 
-    fun cancelRelocate() { _relocate.value = null }
+    /** Closes the dialog; a check still running here is given up, so nothing changes afterwards. */
+    fun cancelRelocate() {
+        relocateJob?.cancel()
+        _relocate.value = null
+    }
+
+    private var relocateJob: Job? = null
 
     /**
      * Checks write access and space on the target, then sets the default and rules and moves the
@@ -1494,7 +1514,7 @@ class LibraryViewModel(
         val sent = act(app.softfog.tbdm.remote.Act.Relocate(ask.target, ask.newDefault, keys.takeIf { ask.newDefault == null }, ask.moveActive, ask.moveCompleted, keepFiles)) { r ->
             done(if (r.ok) null else r.message ?: "$host didn't do it")
         }
-        if (!sent) viewModelScope.launch { done(relocate(ask)) }
+        if (!sent) relocateJob = viewModelScope.launch { done(relocate(ask)) }
     }
 
     /** The host's session controller (D-114): an attached device's relocation, checked against this device's storage. Returns the problem, or null when it runs. */
@@ -1509,8 +1529,11 @@ class LibraryViewModel(
         val newDefault = ask.newDefault ?: destination.value
         val plan = app.softfog.tbdm.data.Relocation.plan(ask.jobs, ask.target, newDefault, ask::chosen, defaultChanges = ask.newDefault != null)
         val folder = File(if (ask.target == app.softfog.tbdm.data.FOLLOW_DEFAULT) newDefault else ask.target)
-        val problem = withContext(Dispatchers.IO) {
-            probeWrite(folder) ?: plan.need.entries.firstNotNullOfOrNull { (vol, need) ->
+        val test = app.softfog.tbdm.data.Relocation.needsWriteTest(ask.target, ask.newDefault != null, plan)
+        AppLog.i("Destination") { "Checking ${folder.path}: ${plan.moving} job(s), ${plan.moves.size} file(s) to move, write test ${if (test) "on" else "not needed"}" }
+        val t0 = System.nanoTime()
+        val problem = checkWithin(RELOCATE_CHECK_MS, "${folder.path} didn't answer within ${RELOCATE_CHECK_MS / 1000} s, so nothing was changed. The storage may be busy (a new card being scanned, or a download writing to it). Try again in a minute, or check Settings → Storage volumes.") {
+            (if (test) probeWrite(folder) else null) ?: plan.need.entries.firstNotNullOfOrNull { (vol, need) ->
                 val free = StorageAccess.freeBytes(plan.sample[vol] ?: vol)
                 if (free != null && need + Preflight.MARGIN > free) {
                     "Not enough space on $vol: this needs ${formatBytes(need)} (files moved there plus what is left to download), ${formatBytes(free)} is free."
@@ -1521,6 +1544,7 @@ class LibraryViewModel(
             AppLog.e("Destination") { "Move to ${folder.path} refused: $problem" }
             return problem
         }
+        AppLog.i("Destination") { "${folder.path} checked in ${(System.nanoTime() - t0) / 1_000_000} ms" }
         runRelocation(ask, plan, newDefault, folder)
         return null
     }
