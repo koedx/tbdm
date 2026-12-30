@@ -8,6 +8,7 @@ starts with its highlights; changes land in Unreleased with the commit that make
 ## [Unreleased]
 
 ### Highlights
+- Move to… no longer sticks on "Checking…": sending jobs back to the default folder skips the write test when no file moves, and storage that doesn't answer within 20 s is reported with nothing changed
 - Downloading files again after swapping SD cards: they go to your default folder when their old card isn't attached, and TBxDM says so. A card that is out shows as "not attached" instead of a wrong free space figure, and Start names it
 - Copy a torrent's magnet link or hash from the Library: open its details and tap the copy icon, or select torrents and use ⋮ (several copy one per line). Paste them into Add torrent to add them to another account
 - Saved follows the Library's Names choice: with Clean names, torrents and files show their clean names and the facts left out, as in the Library, and a file's name on disk is on its own line ("saved: …"), also after a smart rename. Places stay the sections and folder lines still show where each file really is

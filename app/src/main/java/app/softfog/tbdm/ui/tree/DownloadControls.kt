@@ -358,7 +358,7 @@ fun RelocateDialog(vm: LibraryViewModel) {
                         modifier = Modifier.padding(top = 4.dp),
                     )
                 }
-                Text("Space and write access are checked before anything changes.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
+                Text(if (app.softfog.tbdm.data.Relocation.needsWriteTest(a.target, a.newDefault != null, plan)) "Space and write access are checked before anything changes." else "Free space is checked before anything changes.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
                 a.problem?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp)) }
             }
         },
