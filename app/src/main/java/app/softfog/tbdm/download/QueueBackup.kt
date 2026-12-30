@@ -9,11 +9,12 @@ import kotlinx.serialization.json.Json
  * destination rules, (since version 3, D-063) storage endpoints, saved copies and Watched marks, and
  * (since version 4, D-066) sorting folders, (since version 5, D-137) show folders and smart show folders,
  * (since version 6, D-142) whether each torrent's paths are tidied, (since version 7, D-143) smart rename's names,
+ * (since version 8) which tidy rules each torrent follows,
  * so they survive an uninstall or cleared app data. Written atomically after changes.
  */
 @Serializable
 data class QueueBackup(
-    val version: Int = 7,
+    val version: Int = 8,
     val accountId: Long? = null,
     /** UTC, ISO-8601 with Z. */
     val writtenAt: String,
@@ -43,6 +44,8 @@ data class QueueBackup(
         val showRule: Long? = null,
         /** Tidy paths (D-142): absent before version 6, read as undecided (tidied only if nothing has started). */
         val tidy: Boolean? = null,
+        /** The tidy rules' version; absent before version 8, read as the first rules. */
+        val tidyRules: Int? = null,
     )
 
     @Serializable
@@ -59,6 +62,8 @@ data class QueueBackup(
         val size: Long,
         val finishedAt: String,
         val source: String,
+        /** Its content's fingerprint; absent before version 8. */
+        val fingerprint: String? = null,
     )
 
     @Serializable

@@ -43,4 +43,22 @@ class StorageLineTest {
     @Test fun aRunOfTheSameFolderShowsItOnce() {
         assertEquals(listOf(true, false, true, false, true), LocationLine.shown(listOf("/a", "/a", "/b", null, "/b")))
     }
+
+    @Test fun aCardThatIsOutIsSaidAsSuchWithoutFigures() {
+        val u = StorageUse("/s", "/s", null, null, gib, attached = false)
+        assertEquals("32G · not attached · queue needs 1.0 GiB", storageText("32G", u))
+        assertEquals(StorageUse.Level.Short, u.level)
+        val p = Preflight(gib, null, "/storage/AAAA-1111/Download/torbox", attached = false)
+        assertEquals(false, p.fits)
+        assertEquals(true, p.problem!!.contains("isn't attached"))
+        assertEquals(null, Preflight(gib, 10 * gib).problem)
+    }
+
+    @Test fun freeSpaceIsNeverReadAboveTheVolume() {
+        val there = setOf("/storage", "/storage/emulated/0", "/storage/BBBB-2222", "/")
+        fun at(p: String) = app.softfog.tbdm.download.StorageAccess.nearestFolder(p) { it.path in there }?.path
+        assertEquals(null, at("/storage/AAAA-1111/Download/torbox"))
+        assertEquals("/storage/BBBB-2222", at("/storage/BBBB-2222/Download/torbox"))
+        assertEquals("/storage/emulated/0", at("/storage/emulated/0/Download/torbox"))
+    }
 }

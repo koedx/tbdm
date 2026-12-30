@@ -1,6 +1,7 @@
 package app.softfog.tbdm.ui.saved
 
 import app.softfog.tbdm.data.EndpointEntity
+import app.softfog.tbdm.data.Fingerprint
 import app.softfog.tbdm.data.LibraryRepository
 import app.softfog.tbdm.data.QueueItemEntity
 import app.softfog.tbdm.data.SavedFileEntity
@@ -24,6 +25,8 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -142,9 +145,24 @@ class SavedController(
             }
             // Internal storage is always an endpoint, so the Saved view never starts empty of places.
             if (vols.any { it.volumeId == SavedPaths.PRIMARY }) repo.ensureVolumeEndpoint(SavedPaths.PRIMARY)
+            fingerprint(recs, eps, roots)
         } finally {
             _checking.value = false
         }
+    }
+
+    /** Reads the fingerprint of each copy that is here and has none yet: once per file, two short reads. */
+    private suspend fun fingerprint(recs: List<SavedFileEntity>, eps: Map<String, EndpointEntity>, roots: Map<String, File>) {
+        val found = HashMap<SavedFileEntity, String>()
+        for (r in recs) {
+            if (r.fingerprint != null || _states.value[SavedPaths.recordKey(r)] != SavedState.Here) continue
+            val root = eps[r.endpointId]?.volumeId?.let { roots[it] } ?: continue
+            currentCoroutineContext().ensureActive()
+            found[r] = runCatching { Fingerprint.of(File(root, r.relPath), r.size) }.getOrNull() ?: continue
+        }
+        if (found.isEmpty()) return
+        repo.setFingerprints(found)
+        AppLog.i("Saved") { "Fingerprinted ${found.size} saved file(s), so Relink can find them under another name" }
     }
 
     /**
@@ -247,7 +265,7 @@ class SavedController(
     fun openRelink(r: SavedFileEntity) { _relinking.value = r }
     fun closeRelink() { _relinking.value = null }
 
-    /** "Moved to…" an endpoint: looks on that volume by name and size (same place first). */
+    /** "Moved to…" an endpoint: looks on that volume by name and size, then by content (same place first). */
     fun relinkTo(r: SavedFileEntity, e: EndpointEntity) {
         if (host != null) { _relinking.value = null; act(app.softfog.tbdm.remote.Act.RelinkTo(r, e.id)); return }
         val root = e.volumeId?.let { _mounted.value[it]?.root }
@@ -256,14 +274,14 @@ class SavedController(
         relinkIn(r, if (same.parentFile?.isDirectory == true) same.parentFile!! else root, searchRoot = root)
     }
 
-    /** "Find it…": looks in the folder the user picked (and below) by name and size. */
+    /** "Find it…": looks in the folder the user picked (and below) by name and size, then by content. */
     fun relinkIn(r: SavedFileEntity, folder: File, searchRoot: File = folder) {
         _relinking.value = null
         if (act(app.softfog.tbdm.remote.Act.RelinkIn(r, folder.path, searchRoot.path))) return
         scope.launch {
             val name = r.path.substringAfterLast('/')
-            val hit = withContext(Dispatchers.IO) { SavedPaths.find(folder, name, r.size) ?: if (searchRoot != folder) SavedPaths.find(searchRoot, name, r.size) else null }
-            if (hit == null) { say("No $name of ${app.softfog.tbdm.download.formatBytes(r.size)} in ${folder.path}"); return@launch }
+            val hit = withContext(Dispatchers.IO) { search(folder, r) ?: if (searchRoot != folder) search(searchRoot, r) else null }
+            if (hit == null) { say("No $name of ${app.softfog.tbdm.download.formatBytes(r.size)} in ${folder.path}, and no file with the same content"); return@launch }
             if (!moveRecord(r, hit)) { say("${hit.path} isn't on a storage volume TBxDM knows"); return@launch }
             AppLog.i("Saved") { "Relinked ${r.path} -> ${hit.path}" }
             say("Relinked $name")
@@ -301,7 +319,7 @@ class SavedController(
         scope.launch { markElsewhere(r, repo.addDeviceEndpoint(n)) }
     }
 
-    /** Rebase: looks for each sibling in the same folder by name and size. */
+    /** Rebase: looks for each sibling in the same folder, the same way. */
     fun confirmRebase() { if (act(app.softfog.tbdm.remote.Act.ConfirmRebase)) { _rebaseAsk.value = null; return }
         val ask = _rebaseAsk.value ?: return
         _rebaseAsk.value = null
@@ -309,7 +327,7 @@ class SavedController(
             var done = 0
             withContext(Dispatchers.IO) {
                 for (r in ask.records) {
-                    val hit = SavedPaths.find(ask.folder, r.path.substringAfterLast('/'), r.size) ?: continue
+                    val hit = search(ask.folder, r) ?: continue
                     if (moveRecord(r, hit)) done++
                 }
             }
@@ -318,6 +336,10 @@ class SavedController(
     }
 
     fun cancelRebase() { _rebaseAsk.value = null; act(app.softfog.tbdm.remote.Act.CancelRebase) }
+
+    /** The copy of [r] in [folder]: by name and size, else by the fingerprint recorded for it or given by TorBox. */
+    private suspend fun search(folder: File, r: SavedFileEntity): File? =
+        SavedPaths.find(folder, SavedPaths.namesOf(r), r.size, r.fingerprint ?: Fingerprint.fromTorBox(repo.file(r.torrentId, r.fileId)?.takeIf { it.path == r.path }?.osHash))
 
     private suspend fun moveRecord(r: SavedFileEntity, at: File): Boolean {
         val loc = SavedPaths.locate(at.path, app.softfog.tbdm.storage.SafBackend.primaryRoot.path) ?: return false
@@ -348,12 +370,13 @@ class SavedController(
             val rows = withContext(Dispatchers.IO) {
                 ask.files.mapNotNull { f ->
                     val tk = keys[f.torrentId] ?: "id:${f.torrentId}"
-                    val raw = repo.file(f.torrentId, f.fileId)?.path ?: f.path
+                    val row = repo.file(f.torrentId, f.fileId)
+                    val raw = row?.path ?: f.path
                     if (root == null) return@mapNotNull SavedFileEntity(e.id, raw, tk, raw, f.torrentId, f.fileId, f.size, now, "marked")
                     val dest = resolve(QueueItemEntity(f.torrentId, f.fileId, 0, raw, f.size)).file(raw)
-                    val hit = dest.takeIf { it.isFile && it.length() == f.size && it.path.startsWith(root.path) } ?: SavedPaths.find(root, f.name, f.size)
+                    val hit = dest.takeIf { it.isFile && it.length() == f.size && it.path.startsWith(root.path) } ?: SavedPaths.find(root, setOf(f.name, dest.name), f.size, Fingerprint.fromTorBox(row?.osHash))
                     val loc = hit?.let { SavedPaths.locate(it.path, app.softfog.tbdm.storage.SafBackend.primaryRoot.path) } ?: return@mapNotNull null
-                    SavedFileEntity(e.id, loc.relPath, tk, raw, f.torrentId, f.fileId, f.size, now, "marked")
+                    SavedFileEntity(e.id, loc.relPath, tk, raw, f.torrentId, f.fileId, f.size, now, "marked", runCatching { Fingerprint.of(hit, f.size) }.getOrNull())
                 }
             }
             repo.putSaved(rows)

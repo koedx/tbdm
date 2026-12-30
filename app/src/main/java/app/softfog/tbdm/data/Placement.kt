@@ -51,7 +51,7 @@ class Placement(
             category(torrentId) != Category.Shows -> null
             row?.show != null && !(row.legacyNone && !started(torrentId)) -> row.showPlace
             !showFolders -> null
-            else -> ShowFolders.detect(names[torrentId].orEmpty(), files(torrentId), rules, existing)
+            else -> ShowFolders.detect(names[torrentId].orEmpty(), files(torrentId), rules, existing, legacy = started(torrentId) && tidyRules(torrentId) < TidyPaths.V2)
         }
         place?.let { existing += it.show }
         shows[torrentId] = place
@@ -64,6 +64,16 @@ class Placement(
      */
     suspend fun tidies(torrentId: Long): Boolean = rows[key(torrentId)]?.tidy ?: !started(torrentId)
 
+    /** The tidy rules its paths follow ([TidyPaths.V1], …); 0 when they aren't tidied. */
+    suspend fun tidyRules(torrentId: Long): Int {
+        val row = rows[key(torrentId)]
+        return when (row?.tidy) {
+            true -> row.tidyRules ?: TidyPaths.V1
+            false -> 0
+            null -> if (started(torrentId)) 0 else TidyPaths.CURRENT
+        }
+    }
+
     /** The torrent's tidied paths below its destination, by TorBox path; null when it isn't tidied. */
     suspend fun tidy(torrentId: Long): Map<String, String>? {
         if (tidied.containsKey(torrentId)) return tidied[torrentId]
@@ -71,7 +81,7 @@ class Placement(
         val plan = if (tidies(torrentId)) {
             val names = renamed(torrentId)
             val paths = files(torrentId).map { it.path }
-            val byNew = TidyPaths.plan(paths.map { names[it] ?: it }, category(torrentId), show(torrentId), this.names[torrentId].orEmpty())
+            val byNew = TidyPaths.plan(paths.map { names[it] ?: it }, category(torrentId), show(torrentId), this.names[torrentId].orEmpty(), tidyRules(torrentId))
             paths.associateWith { byNew[names[it] ?: it] ?: it }
         } else null
         tidied[torrentId] = plan

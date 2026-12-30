@@ -97,6 +97,53 @@ object TreePaths {
 }
 
 /**
+ * Adding files to the queue (spec 09-storage.md): a destination rule may point at a card that is
+ * out, often the pin a change of the default folder left on finished files (D-070). A file added
+ * now would wait for a card that isn't there, so it follows the default folder instead.
+ */
+object DownloadAgain {
+    /** A file being queued: its tree path is the rule key. */
+    data class Item(val torrentId: Long, val treePath: String)
+
+    /** A file that leaves the folder [from], whose storage isn't attached, for the default folder. */
+    data class Released(val torrentId: Long, val treePath: String, val from: String)
+
+    /**
+     * Which of [items] get a [FOLLOW_DEFAULT] rule of their own: each whose folder is on storage that
+     * isn't attached. Rules on the torrent or a folder stay for its other files, and nothing changes
+     * while the default folder's own storage is out.
+     */
+    fun release(items: List<Item>, rules: RuleIndex, default: String, attached: (String) -> Boolean): List<Released> {
+        if (items.isEmpty() || !attached(default)) return emptyList()
+        val seen = HashMap<String, Boolean>()
+        return items.mapNotNull { i ->
+            val r = rules.resolve(i.torrentId, i.treePath, default)
+            if (r.followsDefault || seen.getOrPut(volumeKey(r.base)) { attached(r.base) }) null
+            else Released(i.torrentId, i.treePath, r.base)
+        }
+    }
+
+    /** For the log: the folders other than the default that [items] still go to after [released], each with how many files and why. */
+    fun kept(items: List<Item>, released: List<Released>, rules: RuleIndex, default: String, attached: (String) -> Boolean): List<String> {
+        val gone = released.mapTo(HashSet()) { it.torrentId to it.treePath }
+        return items.filter { (it.torrentId to it.treePath) !in gone }
+            .map { rules.resolve(it.torrentId, it.treePath, default) }.filter { !it.followsDefault }
+            .groupingBy { it.base }.eachCount().map { (base, n) ->
+                val why = if (attached(base)) "its storage is attached" else "its storage isn't attached, and neither is the default folder's"
+                "$n file(s) keep their folder $base: $why"
+            }
+    }
+
+    /** What the user is told; null when nothing was released. */
+    fun message(released: List<Released>, default: String): String? {
+        if (released.isEmpty()) return null
+        val from = released.map { volumeKey(it.from) }.distinct()
+        val n = if (released.size == 1) "1 file goes" else "${released.size} files go"
+        return "$n to the default folder, $default: ${from.joinToString(" and ")} ${if (from.size == 1) "isn't" else "aren't"} attached"
+    }
+}
+
+/**
  * Which storage volume a destination is on, to add up the space needed per volume:
  * "/storage/emulated/0" for internal storage, "/storage/<id>" for a card, else the path itself.
  */

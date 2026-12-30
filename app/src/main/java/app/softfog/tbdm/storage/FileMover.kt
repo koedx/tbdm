@@ -56,7 +56,8 @@ class FileMover(private val storage: StorageRouter) {
                 }
                 h.sync()
             }
-            if (tmp.length() != total) throw IOException("The copy is ${tmp.length()} bytes, expected $total; original kept")
+            val copied = settledLength(tmp, total)
+            if (copied != total) throw IOException("The copy is $copied bytes, expected $total; original kept")
             out.replace(tmp, dst)
             // A partial file carries its sidecar along; it is written at the new place first.
             val side = File(src.path + SIDECAR)

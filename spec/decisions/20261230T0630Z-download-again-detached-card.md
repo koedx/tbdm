@@ -1,0 +1,8 @@
+---
+supersedes: []
+---
+# Files downloaded again leave a card that is out
+What: 0.7.37. When the user queues files again (⊕, the selection bar, Relink's Download again, or an add from an attached device), and a file of the torrent has a saved record, the added files whose destination rule points at storage that isn't attached get a `FOLLOW_DEFAULT` rule, so they go to the default folder; a message says how many, which storage and which folder. Free and total space are read only on the path's own volume. The storage line shows storage that is out as "not attached"; Start refuses with that reason. The storage line also follows rule changes, and a host reads its storages again when its queue or attached devices change.
+Why: User (2026-12-30): after replacing a 32 GB card and choosing the new one as the default folder, files added again went to a second gauge with 2 to 3 GB free (unknown on the attached session). The default change had pinned finished files to their old folder (D-070), and the pin outlived their jobs. Free space of the missing card was measured at `/storage`.
+Rejected: dropping the pins when a job is cleared (the pin is also how a finished file is found when its card returns, and a pin can't be told from the user's own rule); redirecting every add (a rule for a card that is only out for now is the user's choice, so torrents with only new files keep it and the storage line says it isn't attached).
+Self-check: `write-test` covers it: a folder on storage that is out is a Problem only when it is the default or waiting jobs go there, else a note. `DestinationRulesTest` and `StorageLineTest` cover the choice, the message, the levels and the volume limit. `SessionParity`: no new screen, operation or table. No new setting.

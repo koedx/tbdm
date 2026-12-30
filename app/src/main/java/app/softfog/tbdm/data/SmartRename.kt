@@ -1,15 +1,14 @@
 package app.softfog.tbdm.data
 
-import app.softfog.tbdm.ui.names.ReleaseInfo
 import app.softfog.tbdm.ui.names.ReleaseName
 
 /**
- * Smart rename (D-143): a show's episode whose file name lacks the facts its folders hold
- * (`ATLA S02 (2022, 720p)/1.mp4`) gets a name that carries them: `{title} S{season}E{episode}
- * {facts}` (`ATLA S02E01 720p.mp4`). Release facts are kept, never dropped (D-133's rule), so the
- * pack folder then only restates its files and Tidy paths (D-142) can drop it. A subtitle, .nfo or
- * picture with the same stem or number as a video gets the video's new stem, keeping a language
- * tag (`1.en.srt` → `ATLA S02E01 720p.en.srt`). Pure, so it is covered by JVM tests
+ * Smart rename (D-143): a show's episode whose file name doesn't say which episode of which show it
+ * is (`ATLA S02 (2022, 720p)/1 - Pilot.mp4`) gets the name players read: `{title} S{season}E{episode}`
+ * and then the rest of its old name word for word (`ATLA S02E01 Pilot.mp4`). Nothing is dropped;
+ * what the folders say (`2022 720p`) Tidy paths writes on the season folder ([TidyShows]). A
+ * subtitle, .nfo or picture with the same stem or number gets the video's new stem, keeping a language
+ * tag (`1.en.srt` → `ATLA S02E01 Pilot.en.srt`). Pure, so it is covered by JVM tests
  * (`SmartRenameTest`). Names are stored per file (`file_name`) and read by [Placement], so every
  * place that works out a location agrees; only files not started are renamed.
  */
@@ -33,8 +32,11 @@ object SmartRename {
         val title = show.show.replace(YEAR_SUFFIX, "").trim().ifEmpty { return emptyList() }
         val videos = paths.filter { isVideo(it) && !isExtra(it) }
         if (videos.isEmpty()) return emptyList()
-        // What a file's folders say, innermost first, then the torrent's name.
-        fun folderInfo(path: String) = (path.split('/').dropLast(1).reversed() + torrentName).mapNotNull { ReleaseName.parse(it) }
+        fun folderSeason(path: String) = (path.split('/').dropLast(1).reversed() + torrentName).firstNotNullOfOrNull { TidyShows.seasonOf(it) }
+        // "Show - 39" may count across seasons: such numbers are trusted only where they start at 0 or 1.
+        val written = videos.associateWith { episodeText(it.substringAfterLast('/')) }
+        val counted = videos.filter { written[it]?.leading == false }.groupBy { it.substringBeforeLast('/', "") }
+            .filterValues { g -> g.minOf { written.getValue(it)!!.episode } <= 1 }.values.flatten().toSet()
         val showSeason = SEASON_FOLDER.find(show.folder)?.groupValues?.get(1)?.toInt()
         val out = ArrayList<Suggestion>()
         val stems = HashMap<String, String>()     // old stem → new stem, for matching files
@@ -44,15 +46,16 @@ object SmartRename {
             val info = ReleaseName.parse(name)
             // A name that already says which episode of which show needs nothing.
             if (info != null && info.episodes.isNotEmpty() && info.season != null && hasLetters(info.title)) continue
-            val episode = info?.episodes?.firstOrNull() ?: bareNumber(name)
-            val folders = folderInfo(v)
-            val season = info?.season ?: folders.firstNotNullOfOrNull { f -> f.season?.takeIf { f.seasonTo == null } } ?: showSeason
+            val text = written[v]?.takeIf { it.leading || v in counted }
+            val episode = info?.episodes?.firstOrNull() ?: text?.episode
+            val season = info?.season ?: text?.season ?: folderSeason(v) ?: showSeason
             if (episode == null || season == null) {
                 out += Suggestion(v, name, null, false, if (episode == null) "no episode number in the name" else "no season in the name or its folders")
                 continue
             }
-            val facts = facts(folders, info)
-            val stem = listOf(title, "S" + pad(season) + "E" + pad(episode)).plus(facts.first).joinToString(" ") + (facts.second?.let { "-$it" } ?: "")
+            val old = name.substringBeforeLast('.')
+            val said = info?.episodes?.firstOrNull()?.let { SXE.find(old)?.range } ?: text?.range
+            val stem = "$title S${pad(season)}E${pad(episode)}" + rest(old, said, title)
             val ext = name.substringAfterLast('.', "")
             out += Suggestion(v, name, "$stem.$ext", true)
             stems[name.substringBeforeLast('.')] = stem
@@ -74,16 +77,30 @@ object SmartRename {
             }
             out += Suggestion(p, name, newStem + tail + "." + name.substringAfterLast('.'), true)
         }
+        if (out.none { it.new != null }) return emptyList()
         // Two files would meet: neither is ticked.
         val clash = out.filter { it.new != null }.groupBy { it.path.substringBeforeLast('/', "") + "/" + it.new!!.lowercase() }.filterValues { it.size > 1 }.values.flatten().map { it.path }.toSet()
         return out.map { if (it.path in clash) it.copy(ok = false, why = "another file would get the same name") else it }
     }
 
-    /** Facts the folders hold that the file's name lacks, and the release group: kept in the new name. */
-    private fun facts(folders: List<ReleaseInfo>, file: ReleaseInfo?): Pair<List<String>, String?> {
-        fun pick(f: (ReleaseInfo) -> String?) = file?.let(f) ?: folders.firstNotNullOfOrNull(f)
-        val list = listOfNotNull(pick { it.resolution }, pick { it.source }, pick { it.codec }, pick { it.hdr }, pick { it.audio }, pick { it.edition })
-        return list to pick { it.group }
+    /** [stem] without its episode number at [said] and the show's [title], both in front of it now. */
+    private fun rest(stem: String, said: IntRange?, title: String): String {
+        var s = if (said == null) stem else stem.replaceRange(said, " ")
+        // The title goes only where it stands as whole words.
+        val at = Regex("(?<![\\p{L}\\p{N}])" + title.split(Regex("""[^\p{L}\p{N}]+""")).filter { it.isNotEmpty() }.joinToString("""[\s._-]+""") + "(?![\\p{L}\\p{N}])", RegexOption.IGNORE_CASE).find(s)
+        if (at != null) s = s.replaceRange(at.range, " ")
+        s = s.replace(Regex("""[(\[]\s*[)\]]"""), " ").replace(Regex("""\s{2,}"""), " ").trim(' ', '-', '.', '_', ',')
+        return if (s.isEmpty()) "" else " $s"
+    }
+
+    private class Written(val season: Int?, val episode: Int, val range: IntRange, val leading: Boolean)
+
+    /** The episode a name states without SxxEyy: "1", "Ep.01", "S6 - 01", "S2 Ep 05", "Season 5 - 03", "Show - 04". */
+    private fun episodeText(name: String): Written? {
+        val stem = name.substringBeforeLast('.')
+        SEASON_DASH.find(stem)?.let { return Written(it.groupValues[1].toInt(), it.groupValues[2].toInt(), it.range, false) }
+        (LEADING.find(stem) ?: EPISODE_WORD.find(stem))?.let { m -> val g = m.groups[1]!!; return Written(null, g.value.toInt(), m.range.first..g.range.last, true) }
+        return (EPISODE_INSIDE.find(stem) ?: DASH_NUMBER.find(stem))?.let { Written(null, it.groupValues[1].toInt(), it.range, false) }
     }
 
     /** "1.mp4", "01 - Pilot.mkv", "Episode 3.mkv": the number a bare episode name starts with. */
@@ -101,6 +118,10 @@ object SmartRename {
     private val YEAR_SUFFIX = Regex("""\s*\(\d{4}\)$""")
     private val SEASON_FOLDER = Regex("""Season (\d{1,2})$""")
     private val LEADING = Regex("""^(\d{1,3})(?:\D|$)""")
+    private val SXE = Regex("""(?<![A-Za-z0-9])(?:S\d{1,2}[ ._-]?)?E\d{1,3}(?:(?:[ ._-]?E|-)\d{1,3})*(?!\d)|(?<!\d)\d{1,2}x\d{1,3}(?!\d)""", RegexOption.IGNORE_CASE)
+    private val SEASON_DASH = Regex("""(?<![A-Za-z0-9])S(?:eason )?(\d{1,2})(?:[ ._]*-[ ._]*|[ ._]+)(?:(?:Ep|Episode)[ ._-]*)?(\d{1,3})(?![A-Za-z0-9])""", RegexOption.IGNORE_CASE)
+    private val EPISODE_INSIDE = Regex("""(?<![A-Za-z])(?:Episode|Ep)[ ._-]?(\d{1,3})(?![A-Za-z0-9])""", RegexOption.IGNORE_CASE)
+    private val DASH_NUMBER = Regex(""" - (\d{1,3})(?![A-Za-z0-9])""")
     private val EPISODE_WORD = Regex("""^(?:Episode|Ep)[ ._-]?(\d{1,3})\b""", RegexOption.IGNORE_CASE)
     private val COMPANIONS = setOf("srt", "ass", "ssa", "sub", "idx", "vtt", "sup", "nfo", "jpg", "jpeg", "png")
     private val EXTRAS = setOf("sample", "samples", "extras", "extra", "featurettes", "featurette", "trailers", "bonus")

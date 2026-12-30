@@ -58,4 +58,64 @@ class DestinationRulesTest {
         assertEquals("/storage/1234-ABCD", volumeKey("/storage/1234-ABCD/TV/Show"))
         assertEquals(volumeKey("/storage/1234-ABCD/TV"), volumeKey("/storage/1234-ABCD/Movies"))
     }
+
+    // ---- downloading again while the old card is out
+
+    private val old = "/storage/AAAA-1111/Download/torbox"
+    private val new = "/storage/BBBB-2222/Download/torbox"
+    private val onlyNew = { p: String -> volumeKey(p) != "/storage/AAAA-1111" }
+    private fun again(path: String, torrent: Long = 1) = DownloadAgain.Item(torrent, path)
+
+    @Test fun `a file downloaded again leaves the card that is out for the default folder`() {
+        // The pins a change of the default folder leaves on finished files (D-070).
+        val rules = listOf(R(1, "Show/E1.mkv", old), R(1, "Show/E2.mkv", old))
+        val out = DownloadAgain.release(listOf(again("Show/E1.mkv"), again("Show/E2.mkv")), RuleIndex(rules), new, onlyNew)
+        assertEquals(listOf("Show/E1.mkv", "Show/E2.mkv"), out.map { it.treePath })
+        val after = RuleIndex(rules + out.map { R(it.torrentId, it.treePath, FOLLOW_DEFAULT) })
+        assertEquals(new, after.resolve(1, "Show/E1.mkv", new).base)
+        assertEquals("2 files go to the default folder, $new: /storage/AAAA-1111 isn't attached", DownloadAgain.message(out, new))
+    }
+
+    @Test fun `a rule on the torrent or a folder is overridden for the added files only`() {
+        for (at in listOf("", "Show")) {
+            val rules = listOf(R(1, at, old))
+            val out = DownloadAgain.release(listOf(again("Show/E1.mkv")), RuleIndex(rules), new, onlyNew)
+            assertEquals(listOf("Show/E1.mkv"), out.map { it.treePath })
+            val after = RuleIndex(rules + out.map { R(it.torrentId, it.treePath, FOLLOW_DEFAULT) })
+            assertEquals(new, after.resolve(1, "Show/E1.mkv", new).base)
+            assertEquals(old, after.resolve(1, "Show/E2.mkv", new).base)
+        }
+    }
+
+    @Test fun `the log says why files keep a folder of their own`() {
+        val items = listOf(again("Show/E1.mkv"), again("Show/E2.mkv"))
+        val rules = RuleIndex(listOf(R(1, "Show", old)))
+        assertEquals(listOf("2 file(s) keep their folder $old: its storage is attached"), DownloadAgain.kept(items, emptyList(), rules, new) { true })
+        assertEquals(true, DownloadAgain.kept(items, emptyList(), rules, new) { false }.single().contains("neither is the default"))
+        assertEquals(emptyList<String>(), DownloadAgain.kept(items, emptyList(), RuleIndex(emptyList()), new, onlyNew))
+    }
+
+    @Test fun `Android's mounted storage decides whether a card is in, not its folder`() {
+        val m = setOf("/storage/emulated/0", "/storage/BBBB-2222")
+        val a = app.softfog.tbdm.download.StorageAccess
+        assertEquals(false, a.cardMounted(old, m))
+        assertEquals(true, a.cardMounted("/storage/bbbb-2222/TV", m))
+        assertNull(a.cardMounted("/storage/emulated/0/Download", m))
+        assertNull(a.cardMounted("/storage/self/primary/Download", m))
+        assertNull(a.cardMounted(old, null))
+        a.mountedKeys = { m }
+        try {
+            assertNull(a.nearestFolder(old) { true })
+            assertEquals(false, a.attached(old))
+            assertEquals(true, a.attached(new))
+        } finally { a.mountedKeys = { null } }
+    }
+
+    @Test fun `rules stay for attached storage and while the default is out`() {
+        val rules = RuleIndex(listOf(R(1, "", old)))
+        assertEquals(emptyList<Any>(), DownloadAgain.release(listOf(again("Show/E1.mkv")), rules, new) { true })
+        assertEquals(emptyList<Any>(), DownloadAgain.release(listOf(again("Show/E1.mkv")), rules, new) { false })
+        assertEquals(emptyList<Any>(), DownloadAgain.release(listOf(again("Show/E1.mkv", torrent = 2)), rules, new, onlyNew))
+        assertNull(DownloadAgain.message(emptyList(), new))
+    }
 }

@@ -33,6 +33,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -95,6 +96,13 @@ fun SettingsScreen(
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { granted = StorageAccess.granted(context) }
     val askAllFiles = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { granted = StorageAccess.granted(context) }
     val askLegacy = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted = it }
+
+    // The same switch as on About's update card (D-146); Shizuku's state is read again on return.
+    val updater = app.softfog.core.SoftFog.updater
+    val silentInstall by updater.store.data.collectAsStateWithLifecycle()
+    var shizuku by remember { mutableStateOf(updater.shizukuStatus()) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { shizuku = updater.shizukuStatus() }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
 
     var dialog by remember { mutableStateOf<String?>(null) }
     when (dialog) {
@@ -194,6 +202,18 @@ fun SettingsScreen(
                             })
                             "remoteAccess" -> SettingRow(def, if (hosting) "Hosting · ${attached.size} attached" else "Not hosting", onClick = onOpenRemoteAccess)
                             "diagnostics" -> SettingRow(def, "Log, log detail and power records", onClick = onOpenLog)
+                            "silentInstall" -> SwitchRow(
+                                def,
+                                when {
+                                    !silentInstall.shizuku -> "Off: Android asks before each update"
+                                    shizuku == app.softfog.core.update.ShizukuStatus.Ready -> shizuku.text
+                                    else -> shizuku.text + ". Until then Android asks as usual"
+                                },
+                                silentInstall.shizuku,
+                            ) { on ->
+                                updater.setShizuku(on)
+                                if (on && shizuku == app.softfog.core.update.ShizukuStatus.NoPermission) scope.launch { updater.requestShizuku(); shizuku = updater.shizukuStatus() }
+                            }
                             "about" -> SettingRow(def, AppInfo.HUD, onClick = onOpenAbout)
                             else -> error("No Settings row for ${def.id}")
                         }

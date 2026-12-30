@@ -11,6 +11,7 @@ import android.os.StatFs
 import android.provider.Settings
 import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
+import app.softfog.tbdm.data.volumeKey
 import java.io.File
 
 /**
@@ -35,19 +36,49 @@ object StorageAccess {
     fun allFilesAccessIntent(context: Context): Intent =
         Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${context.packageName}"))
 
-    /** Free bytes on the volume holding [path], measured at its nearest existing parent. */
-    fun freeBytes(path: String): Long? {
-        var dir: File? = File(path)
-        while (dir != null && !dir.exists()) dir = dir.parentFile
-        return dir?.let { runCatching { StatFs(it.path).availableBytes }.getOrNull() }
+    /**
+     * The volume keys of the storage Android has mounted now ("/storage/1A2B-3C4D"), set at app
+     * start; null when Android can't say. The folder of a card can outlast the card, so a folder
+     * that exists doesn't prove the card is in.
+     */
+    @Volatile var mountedKeys: () -> Set<String>? = { null }
+
+    /** Pure, unit-tested: whether the card holding [path] is in [mounted]; null when [path] isn't on a card or [mounted] isn't known. */
+    internal fun cardMounted(path: String, mounted: Set<String>?): Boolean? {
+        val key = volumeKey(path)
+        if (mounted == null || !CARD.matches(key)) return null
+        return mounted.any { it.equals(key, ignoreCase = true) }
     }
 
-    /** The size of the storage volume holding [path] (its nearest existing folder), or null when it can't be read. */
-    fun totalBytes(path: String): Long? {
+    /** `/storage/<id>`; not `/storage/emulated/0` or `/storage/self`, which are internal storage. */
+    private val CARD = Regex("/storage/(?!emulated(/|$)|self$)[^/]+")
+
+    private fun cardMounted(path: String): Boolean? = cardMounted(path, runCatching { mountedKeys() }.getOrNull())
+
+    /**
+     * [path], or its nearest parent that exists on the same storage volume; null when the volume
+     * itself isn't there (a card that is out). Never climbs above the volume: `/storage` is a small
+     * system area whose figures say nothing about the card.
+     */
+    fun nearestFolder(path: String, exists: (File) -> Boolean = File::exists): File? {
+        if (cardMounted(path) == false) return null
+        val root = volumeKey(path)
         var dir: File? = File(path)
-        while (dir != null && !dir.exists()) dir = dir.parentFile
-        return dir?.let { runCatching { StatFs(it.path).totalBytes }.getOrNull() }
+        while (dir != null && (dir.path == root || dir.path.startsWith(root.trimEnd('/') + "/"))) {
+            if (exists(dir)) return dir
+            dir = dir.parentFile
+        }
+        return null
     }
+
+    /** Whether the storage volume holding [path] is attached now. For a card Android answers, so a slow card isn't touched. */
+    fun attached(path: String): Boolean = cardMounted(path) ?: (nearestFolder(path) != null)
+
+    /** Free bytes on the volume holding [path], measured at its nearest existing folder; null when it isn't attached or can't be read. */
+    fun freeBytes(path: String): Long? = nearestFolder(path)?.let { runCatching { StatFs(it.path).availableBytes }.getOrNull() }
+
+    /** The size of the storage volume holding [path], or null when it isn't attached or can't be read. */
+    fun totalBytes(path: String): Long? = nearestFolder(path)?.let { runCatching { StatFs(it.path).totalBytes }.getOrNull() }
 }
 
 /** "1.4 GiB", "820 MiB", "12 KiB": binary units, as the spec states sizes in GiB. */

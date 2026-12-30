@@ -64,6 +64,8 @@ data class FileDto(
     @SerialName("short_name") val shortName: String? = null,
     val mimetype: String? = null,
     val hash: String? = null,
+    /** Set for videos; the same number [app.softfog.tbdm.data.Fingerprint] works out from the file. */
+    @SerialName("opensubtitles_hash") val osHash: String? = null,
 )
 
 /** Result of `POST torrents/createtorrent`. Fields UNVERIFIED (spec status.md). */

@@ -42,7 +42,7 @@ object Staging {
     fun stageable(a: Act): Boolean = when (a) {
         // Intents the host checks again when they arrive.
         is Act.Watched, is Act.ForgetSaved, is Act.MarkSavedOn, is Act.SetDestination, is Act.SetAutoSort,
-        is Act.SetShowFolders, is Act.SetShows,
+        is Act.SetShowFolders, is Act.SetShows, is Act.RestoreNames,
         is Act.DownloadAgain, is Act.RenameEndpoint, is Act.KeepSuggestedName, is Act.AddDevice,
         is Act.MarkElsewhere, is Act.AddDeviceAndMark -> true
         // Need the host's storage or an answer first, are hard to undo, or are about the moment.
@@ -86,6 +86,7 @@ object Staging {
                 is Act.SetAutoSort -> "Turn auto-sorting " + (if (a.on) "on" else "off")
                 is Act.SetShowFolders -> "Turn show folders " + (if (a.on) "on" else "off")
                 is Act.SetShows -> "Change show folders: ${a.label}"
+                is Act.RestoreNames -> "Restore original names: ${a.label}"
                 is Act.DownloadAgain -> "Download ${a.record.path.substringAfterLast('/')} again"
                 is Act.RenameEndpoint -> "Rename a place to ${a.name}"
                 is Act.KeepSuggestedName -> "Keep a place's name"

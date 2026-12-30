@@ -26,6 +26,17 @@ data class LanInfo(val network: Network, val name: String, val address: String, 
  * SocksDroid on this device doesn't swallow LAN traffic where it allows bypass.
  */
 class Discovery(context: Context) {
+    companion object {
+        /** This device's own local addresses with their interface ("192.168.44.1 (bt-pan)"), without mobile data and VPNs: how a device that shares its internet is reached. */
+        fun sharedAddresses(): List<String> = runCatching {
+            java.net.NetworkInterface.getNetworkInterfaces().toList()
+                .filter { i -> i.isUp && !i.isLoopback && !i.isPointToPoint && NOT_LOCAL.none { i.name.startsWith(it) } }
+                .flatMap { i -> i.inetAddresses.toList().filter { it is Inet4Address && it.isSiteLocalAddress }.map { "${it.hostAddress} (${i.name})" } }
+        }.getOrDefault(emptyList())
+
+        private val NOT_LOCAL = listOf("rmnet", "ccmni", "tun", "ppp", "dummy", "v4-")
+    }
+
     private val cm = context.getSystemService(ConnectivityManager::class.java)
 
     @Suppress("DEPRECATION")  // allNetworks: the only way on API 29 to see every network, not just the default.
