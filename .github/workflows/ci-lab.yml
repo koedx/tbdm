@@ -1,0 +1,46 @@
+name: CI lab (temporary)
+on:
+  push:
+    branches: [claude/project-thread-kfrno3]
+permissions:
+  contents: read
+jobs:
+  lab:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { n: base, args: ":app:testDebugUnitTest :app:lintDebug :app:assembleRelease" }
+          - { n: base-heap8, args: "-Dorg.gradle.jvmargs=-Xmx8g :app:testDebugUnitTest :app:lintDebug :app:assembleRelease" }
+          - { n: all-novital, args: ":app:testDebugUnitTest :app:lintDebug :app:assembleRelease -x lintVitalAnalyzeRelease -x lintVitalReportRelease -x lintVitalRelease" }
+          - { n: test-lint, args: ":app:testDebugUnitTest :app:lintDebug" }
+          - { n: lint, args: ":app:lintDebug" }
+          - { n: release-novital, args: ":app:assembleRelease -x lintVitalAnalyzeRelease -x lintVitalReportRelease -x lintVitalRelease" }
+    name: ${{ matrix.n }}
+    steps:
+      - uses: actions/checkout@v5
+        with: { submodules: true }
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: "17" }
+      - uses: gradle/actions/setup-gradle@v5
+        with: { cache-read-only: true }
+      - name: Stamp a source file so the app compiles as in a real change
+        run: |
+          echo "private val labStamp = \"$GITHUB_RUN_ID ${{ matrix.n }}\"" >> app/src/main/java/app/softfog/tbdm/ui/tree/TreeModel.kt
+          nproc; free -g
+      - name: Build
+        run: ./gradlew --no-daemon --profile ${{ matrix.args }}
+      - name: Slowest tasks
+        if: always()
+        run: |
+          python3 - <<'P'
+          import re,glob
+          h=open(glob.glob('build/reports/profile/*.html')[0]).read()
+          h=h[h.index('Task Execution'):] if 'Task Execution' in h else h
+          t=re.findall(r'<td class="indentPath">(:\S+?)</td>\s*<td class="numeric">([^<]+)</td>',h)
+          def s(x):
+              return sum(float(a)*{'h':3600,'m':60,'s':1}[u] for a,u in re.findall(r'([\d.]+)([hms])',x))
+          for n,d in sorted(t,key=lambda r:-s(r[1]))[:16]: print(f'LAB {s(d):7.1f} {n}')
+          P
+          free -m
