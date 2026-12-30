@@ -155,9 +155,10 @@ fun RemoteSettingsScreen(
                             role == app.softfog.tbdm.remote.Role.Viewer && value != null -> describe(def, value, info?.storages.orEmpty()) + " · view only" to false
                             value == null -> "Update TBxDM on $host to change this here" to false
                             def.id in saving -> "Saving…" to false
+                            def.id == "silentInstall" -> describe(def, value, emptyList()) + (info?.update?.silent?.let { " · $it" } ?: "") + stale to connected
                             else -> describe(def, value, info?.storages.orEmpty()) + stale to connected
                         }
-                        val switch = def.id == "autoSort" || def.id == "showFolders" || def.id == "batterySaver"
+                        val switch = def.id == "autoSort" || def.id == "showFolders" || def.id == "batterySaver" || def.id == "silentInstall"
                         ListItem(
                             headlineContent = { Text(def.title) },
                             supportingContent = { Text(summary, color = if (enabled || def.id in saving) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.outline) },
@@ -189,7 +190,7 @@ fun RemoteSettingsScreen(
                             { graph.gestures.set(gestures.copy(drawerSwipe = !gestures.drawerSwipe)) }
                         "swipeActions" -> gestures.summary to { swipeDialog = true }
                         "nameDisplay" -> app.softfog.tbdm.ui.names.nameDisplaySummary(cleanNames, nameTemplates) to { namesDialog = true }
-                        "about" -> AppInfo.HUD to onOpenAbout
+                        "about" -> "${AppInfo.HUD} · this device, not $host" to onOpenAbout
                         else -> "Open it from Settings outside the session" to {}
                     }
                     ListItem(headlineContent = { Text(def.title) }, supportingContent = { Text(summary) }, modifier = Modifier.clickable(onClick = open))
@@ -216,7 +217,7 @@ private fun choiceLabel(c: StorageChoice) = "${c.name} · ${c.path}" + (c.free?.
 private fun describe(def: SettingDef, value: String, storages: List<StorageChoice>): String = when (def.id) {
     "speedLimit" -> SettingValues.parseSpeed(value)?.let(::speedLabel) ?: value
     "retries" -> SettingValues.parseRetries(value)?.let { retrySummary(it.retries, it.maxWaitSeconds, it.lazyRounds) } ?: value
-    "autoSort", "showFolders", "batterySaver" -> if (SettingValues.parseOnOff(value) == true) "On" else "Off"
+    "autoSort", "showFolders", "batterySaver", "silentInstall" -> if (SettingValues.parseOnOff(value) == true) "On" else "Off"
     "downloadLocation" -> value + (storages.firstOrNull { it.path == value }?.free?.let { " · ${formatBytes(it)} free" } ?: "")
     "diagnostics" -> "Log detail: " + (SettingValues.parseLogLevel(value)?.label ?: value)
     else -> value

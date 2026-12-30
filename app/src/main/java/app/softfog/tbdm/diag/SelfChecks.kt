@@ -182,7 +182,7 @@ class SelfChecks(private val context: Context, private val graph: AppGraph) {
             // Silent installs through Shizuku (D-146, SoftFog Core D-014): on or off, and Shizuku's state.
             val silent = runCatching {
                 val u = app.softfog.core.SoftFog.updater
-                if (u.store.current().shizuku) "Silent install with Shizuku: on · ${u.shizukuStatus().text}" else "Silent install with Shizuku: off (About → Updates)"
+                if (u.store.current().shizuku) "Silent install with Shizuku: on · ${u.shizukuStatus().text}" else "Silent install with Shizuku: off (Settings → About)"
             }.getOrNull()
             fun with(s: String) = listOfNotNull(s, silent, reopen).joinToString("\n")
             return if (env.context.packageManager.canRequestPackageInstalls()) Outcome(CheckStatus.Pass, with("TBxDM may install its updates"))

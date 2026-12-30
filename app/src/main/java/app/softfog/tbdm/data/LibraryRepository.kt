@@ -184,10 +184,11 @@ class LibraryRepository(
         val names = torrentNames()
         val keys = torrentKeys()
         val saved = savedNow().mapTo(HashSet()) { SavedPaths.fileKey(it.torrentKey, it.path) }
-        val released = DownloadAgain.release(
-            items.map { DownloadAgain.Item(it.torrentId, TreePaths.of(names[it.torrentId] ?: "", it.path), SavedPaths.fileKey(keys[it.torrentId] ?: "id:${it.torrentId}", it.path) in saved) },
-            RuleIndex(rulesNow()), defaultDestination, app.softfog.tbdm.download.StorageAccess::attached,
-        )
+        val rules = RuleIndex(rulesNow())
+        val attached = app.softfog.tbdm.download.StorageAccess::attached
+        val again = items.map { DownloadAgain.Item(it.torrentId, TreePaths.of(names[it.torrentId] ?: "", it.path), SavedPaths.fileKey(keys[it.torrentId] ?: "id:${it.torrentId}", it.path) in saved) }
+        val released = DownloadAgain.release(again, rules, defaultDestination, attached)
+        DownloadAgain.kept(again, released, rules, defaultDestination, attached).forEach { line -> app.softfog.tbdm.log.AppLog.i("Destination") { line } }
         released.forEach { r ->
             setRule(r.torrentId, r.treePath, FOLLOW_DEFAULT)
             app.softfog.tbdm.log.AppLog.i("Destination") { "${r.treePath}: ${r.from} isn't attached; follows the default folder $defaultDestination" }

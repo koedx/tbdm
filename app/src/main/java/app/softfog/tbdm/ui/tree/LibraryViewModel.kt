@@ -1532,7 +1532,8 @@ class LibraryViewModel(
         val test = app.softfog.tbdm.data.Relocation.needsWriteTest(ask.target, ask.newDefault != null, plan)
         AppLog.i("Destination") { "Checking ${folder.path}: ${plan.moving} job(s), ${plan.moves.size} file(s) to move, write test ${if (test) "on" else "not needed"}" }
         val t0 = System.nanoTime()
-        val problem = checkWithin(RELOCATE_CHECK_MS, "${folder.path} didn't answer within ${RELOCATE_CHECK_MS / 1000} s, so nothing was changed. The storage may be busy (a new card being scanned, or a download writing to it). Try again in a minute, or check Settings → Storage volumes.") {
+        val late = "${folder.path} didn't answer within ${RELOCATE_CHECK_MS / 1000} s, so nothing was changed. The storage may be busy (a new card being scanned, or a download writing to it). Try again in a minute, or check Settings → Storage volumes."
+        val problem = checkWithin(RELOCATE_CHECK_MS, late) {
             (if (test) probeWrite(folder) else null) ?: plan.need.entries.firstNotNullOfOrNull { (vol, need) ->
                 val free = StorageAccess.freeBytes(plan.sample[vol] ?: vol)
                 if (free != null && need + Preflight.MARGIN > free) {
@@ -1540,12 +1541,14 @@ class LibraryViewModel(
                 } else null
             }
         }
-        if (problem != null) {
+        val unchecked = problem == late && !app.softfog.tbdm.data.Relocation.lateCheckStops(ask.newDefault != null, plan)
+        if (problem != null && !unchecked) {
             AppLog.e("Destination") { "Move to ${folder.path} refused: $problem" }
             return problem
         }
-        AppLog.i("Destination") { "${folder.path} checked in ${(System.nanoTime() - t0) / 1_000_000} ms" }
-        runRelocation(ask, plan, newDefault, folder)
+        if (unchecked) AppLog.e("Destination") { "${folder.path} didn't answer within ${RELOCATE_CHECK_MS / 1000} s; no file moves, so the jobs go there unchecked" }
+        else AppLog.i("Destination") { "${folder.path} checked in ${(System.nanoTime() - t0) / 1_000_000} ms" }
+        runRelocation(ask, plan, newDefault, folder, unchecked)
         return null
     }
 
@@ -1557,9 +1560,9 @@ class LibraryViewModel(
         backend.writeAtomically(probe, "tbdm")
         backend.delete(probe)
         null
-    }.getOrElse { "Can't write to ${dir.path}: ${it.message ?: it.javaClass.simpleName}. Check Settings → Storage volumes." }
+    }.getOrElse { "Can't write to ${dir.path}: ${it.message ?: it.javaClass.simpleName}. " + (storage.grantHint(dir, android.os.Build.MODEL) ?: "Check Settings → Storage volumes.") }
 
-    private fun runRelocation(ask: RelocateAsk, plan: app.softfog.tbdm.data.Relocation.Plan, newDefault: String, folder: File) {
+    private fun runRelocation(ask: RelocateAsk, plan: app.softfog.tbdm.data.Relocation.Plan, newDefault: String, folder: File, unchecked: Boolean = false) {
         moveJob = viewModelScope.launch {
             val moves = plan.moves
             if (moves.isNotEmpty()) _moveState.value = MoveState(0, moves.size, "", 0, 0)
@@ -1598,6 +1601,7 @@ class LibraryViewModel(
                             failures.isEmpty() -> "moved $moved file(s)"
                             else -> "moved $moved file(s); ${failures.size} failed: ${failures.first()}"
                         },
+                        if (unchecked) "The storage is slow to answer, so its space wasn't checked; Start checks it" else null,
                     ).joinToString(". "),
                 )
             } catch (e: kotlinx.coroutines.CancellationException) {

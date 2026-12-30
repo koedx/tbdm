@@ -38,6 +38,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import app.softfog.core.update.ShizukuStatus
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -48,6 +49,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -150,17 +152,23 @@ class HostServer(private val context: Context, private val graph: AppGraph, priv
     /** The host's updater for attached devices (D-116), sent in `info`. */
     private fun updateFlow(): Flow<HostUpdate> {
         val updater = app.softfog.core.SoftFog.updater
-        return combine(updater.state, updater.offer, store.deviceName) { st, offer, name ->
-            HostUpdate.of(st, offer.available?.tag, offer.available?.label, name)
+        return combine(updater.state, updater.offer, store.deviceName, updater.store.data, shizukuFlow()) { st, offer, name, data, shizuku ->
+            HostUpdate.of(st, offer.available?.tag, offer.available?.label, name, data.shizuku, shizuku)
         }.distinctUntilChanged()
     }
 
+    /** Shizuku's state here, read again every minute while a device is attached: Shizuku doesn't announce it. */
+    private fun shizukuFlow(): Flow<ShizukuStatus?> = combine(infoTick, flow { while (true) { emit(Unit); delay(60_000) } }) { _, _ -> shizukuNow() }
+        .distinctUntilChanged()
+
+    private fun shizukuNow(): ShizukuStatus? = runCatching { app.softfog.core.SoftFog.updater.shizukuStatus() }.getOrNull()
+
     /**
      * An attached Owner checks for, starts or cancels this device's update (D-116). The updater
-     * runs as if started here (busy hook, delta, SHA-256); Android then needs a tap on this
-     * device's screen to confirm, which no session can give.
+     * runs as if started here (busy hook, delta, SHA-256). Unless Shizuku installs it silently,
+     * Android then needs a tap on this device's screen to confirm, which no session can give.
      */
-    private fun update(c: Conn, r: Req): Reply {
+    private suspend fun update(c: Conn, r: Req): Reply {
         val updater = app.softfog.core.SoftFog.updater
         val host = store.deviceName.value
         val text = r.text.orEmpty()
@@ -183,7 +191,7 @@ class HostServer(private val context: Context, private val graph: AppGraph, priv
                     else -> {
                         updater.install(rel)
                         changed(c, "started the update to ${rel.label}")
-                        Reply(r.id, true, "Updating $host to ${rel.label}. When Android asks, tap Update on $host")
+                        Reply(r.id, true, HostUpdate.started(rel.label, host, updater.store.current().shizuku, shizukuNow()))
                     }
                 }
             }
@@ -204,6 +212,7 @@ class HostServer(private val context: Context, private val graph: AppGraph, priv
                 "downloadLocation" to dest,
             )
         }.combine(showFolders) { m, shows -> m + ("showFolders" to SettingValues.onOff(shows)) }
+            .combine(app.softfog.core.SoftFog.updater.store.data) { m, u -> m + ("silentInstall" to SettingValues.onOff(u.shizuku)) }
         return local.combine(infoTick) { m, _ -> m + ("diagnostics" to SettingValues.logLevel(AppLog.level)) }
             .map { m -> m.filterKeys { id -> SettingsRegistry.all.any { it.id == id && it.remote } } }
     }
@@ -235,6 +244,20 @@ class HostServer(private val context: Context, private val graph: AppGraph, priv
             "autoSort" -> SettingValues.parseOnOff(r.text)?.let { repo.setAutoSort(it); SettingValues.onOff(it) } ?: return bad
             "showFolders" -> SettingValues.parseOnOff(r.text)?.let { repo.setShowFolders(it); SettingValues.onOff(it) } ?: return bad
             "batterySaver" -> SettingValues.parseOnOff(r.text)?.let { graph.power.setSaver(it); SettingValues.onOff(it) } ?: return bad
+            "silentInstall" -> SettingValues.parseOnOff(r.text)?.let { on ->
+                val updater = app.softfog.core.SoftFog.updater
+                updater.setShizuku(on).join()
+                val now = shizukuNow()
+                // Shizuku's own dialog opens on this device; the row follows once it is answered.
+                if (on && now == ShizukuStatus.NoPermission) scope?.launch { runCatching { updater.requestShizuku() }; infoTick.update { n -> n + 1 } }
+                infoTick.update { n -> n + 1 }
+                when {
+                    !on -> "off"
+                    now == null || now == ShizukuStatus.Ready -> "on"
+                    now == ShizukuStatus.NoPermission -> "on, but TBxDM isn't allowed in Shizuku yet. Allow it on ${store.deviceName.value}"
+                    else -> "on, but ${HostUpdate.shizukuText(now)}; until then Android asks as usual"
+                }
+            } ?: return bad
             "diagnostics" -> SettingValues.parseLogLevel(r.text)?.let { AppLog.level = it; infoTick.update { n -> n + 1 }; "log detail ${it.label}" } ?: return bad
             "downloadLocation" -> {
                 val target = r.text?.takeIf { t -> storageChoices().any { it.path == t } } ?: return bad
@@ -268,7 +291,7 @@ class HostServer(private val context: Context, private val graph: AppGraph, priv
             val probe = java.io.File(dir, ".tbdm-probe-${System.currentTimeMillis()}")
             backend.writeAtomically(probe, "tbdm")
             backend.delete(probe)
-        }.onFailure { return "Can't write to $target on ${store.deviceName.value}: ${it.message ?: it.javaClass.simpleName}" }
+        }.onFailure { return "Can't write to $target on ${store.deviceName.value}: ${it.message ?: it.javaClass.simpleName}" + (graph.storage.grantHint(dir, store.deviceName.value)?.let { h -> ". $h" } ?: "") }
         graph.profiles.setDestination(target)
         AppLog.i("Destination") { "Default download folder set to $target from another device" }
         return null

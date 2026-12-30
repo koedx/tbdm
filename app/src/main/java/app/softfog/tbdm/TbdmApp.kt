@@ -52,6 +52,10 @@ class TbdmApp : Application() {
     override fun onCreate() {
         super.onCreate()
         AppLog.init(this)
+        // Android's list of mounted storage decides whether a card is in (spec 09-storage.md).
+        app.softfog.tbdm.download.StorageAccess.mountedKeys = {
+            app.softfog.tbdm.storage.Volumes.mounted(this).map { app.softfog.tbdm.data.volumeKey(it.root.path) }.toSet().ifEmpty { null }
+        }
         graph = AppGraph(this)
         busyHook = TbdmBusyHook(this, graph)
         // softfog core: in-app updater, About, licences and changelog (D-056).
