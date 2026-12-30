@@ -168,6 +168,33 @@ class LibraryRepository(
         writeQueue(current + added.map { q -> q.copy(account = q.account ?: owners.getOrPut(q.torrentId) { accountOf(q.torrentId) }) })
     }
 
+    /**
+     * Queues [items] for the user's own add. Files saved before whose destination is on storage that
+     * isn't attached follow the default folder from now on ([DownloadAgain]). Returns those files.
+     */
+    suspend fun enqueueToDownload(items: List<QueueItemEntity>, defaultDestination: String): List<DownloadAgain.Released> {
+        val released = releaseDetached(items, defaultDestination)
+        enqueue(items)
+        return released
+    }
+
+    /** The rule change of [enqueueToDownload] alone, for a job already in the queue. */
+    suspend fun releaseDetached(items: List<QueueItemEntity>, defaultDestination: String): List<DownloadAgain.Released> {
+        if (items.isEmpty()) return emptyList()
+        val names = torrentNames()
+        val keys = torrentKeys()
+        val saved = savedNow().mapTo(HashSet()) { SavedPaths.fileKey(it.torrentKey, it.path) }
+        val released = DownloadAgain.release(
+            items.map { DownloadAgain.Item(it.torrentId, TreePaths.of(names[it.torrentId] ?: "", it.path), SavedPaths.fileKey(keys[it.torrentId] ?: "id:${it.torrentId}", it.path) in saved) },
+            RuleIndex(rulesNow()), defaultDestination, app.softfog.tbdm.download.StorageAccess::attached,
+        )
+        released.forEach { r ->
+            setRule(r.torrentId, r.treePath, FOLLOW_DEFAULT)
+            app.softfog.tbdm.log.AppLog.i("Destination") { "${r.treePath}: ${r.from} isn't attached; follows the default folder $defaultDestination" }
+        }
+        return released
+    }
+
     suspend fun dequeue(keys: Set<Pair<Long, Long>>) = queueLock.withLock {
         val current = queueAll()
         val kept = current.filterNot { (it.torrentId to it.fileId) in keys }

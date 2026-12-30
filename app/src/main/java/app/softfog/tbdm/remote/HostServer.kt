@@ -12,6 +12,7 @@ import android.content.Context
 import app.softfog.tbdm.AppGraph
 import app.softfog.tbdm.AppInfo
 import app.softfog.tbdm.data.JobState
+import app.softfog.tbdm.data.DownloadAgain
 import app.softfog.tbdm.data.LibraryRepository
 import app.softfog.tbdm.data.tag
 import app.softfog.tbdm.data.QueueItemEntity
@@ -136,7 +137,7 @@ class HostServer(private val context: Context, private val graph: AppGraph, priv
                 .combine(graph.power.saver) { i, saver -> i.copy(saver = saver) }
                 .combine(batteryFlow()) { i, b -> i.copy(battery = b.first, charging = b.second) }
                 .combine(settingsFlow()) { i, s -> i.copy(settings = s) }
-                .combine(graph.profiles.destination.map { storageChoices() }) { i, st -> i.copy(storages = st) }
+                .combine(storagesFlow()) { i, st -> i.copy(storages = st) }
                 .combine(updateFlow()) { i, u -> i.copy(update = u) }
                 // The accounts, without keys, for an attached device's account switcher (D-118).
                 .combine(graph.profiles.profiles) { i, ps -> i.copy(accounts = ps.map { it.tag() }) }
@@ -205,6 +206,12 @@ class HostServer(private val context: Context, private val graph: AppGraph, priv
         }.combine(showFolders) { m, shows -> m + ("showFolders" to SettingValues.onOff(shows)) }
         return local.combine(infoTick) { m, _ -> m + ("diagnostics" to SettingValues.logLevel(AppLog.level)) }
             .map { m -> m.filterKeys { id -> SettingsRegistry.all.any { it.id == id && it.remote } } }
+    }
+
+    /** The host's storages, read again when the default folder, the queue's jobs or the attached devices change: a card may have gone in or out since. */
+    private fun storagesFlow(): Flow<List<StorageChoice>> {
+        val jobs = repo.flatMapLatest { it?.queue ?: flowOf(emptyList()) }.map { q -> q.map { it.torrentId to it.fileId } }.distinctUntilChanged()
+        return combine(graph.profiles.destination, jobs, _attached) { _, _, _ -> }.map { storageChoices() }
     }
 
     /** Each mounted storage's `Download/torbox`, with its free space: the remote Download location choices (D-109). */
@@ -551,7 +558,7 @@ class HostServer(private val context: Context, private val graph: AppGraph, priv
             Op.START -> {
                 if (graph.downloads.state.value.running) return Reply(r.id, true, "Already downloading")
                 val p = computePreflight(repo, graph.profiles.destination.first())
-                if (!p.fits) return Reply(r.id, false, "Not enough space on ${p.where}: needs ${formatBytes(p.need)}, ${p.free?.let(::formatBytes) ?: "?"} free")
+                if (!p.fits) return Reply(r.id, false, p.problem)
                 if (p.large && !r.confirm) return Reply(r.id, false, ask = "Download ${formatBytes(p.total)} on ${store.deviceName.value}? ${p.free?.let { formatBytes(it) + " free" } ?: ""}".trim())
                 DownloadService.start(context)
                 changed(c, "started downloads")
@@ -611,9 +618,10 @@ class HostServer(private val context: Context, private val graph: AppGraph, priv
                 val wanted = r.files.orEmpty().toSet()
                 val have = repo.queueNow().mapTo(HashSet()) { it.torrentId to it.fileId }
                 val add = repo.filesNow().filter { it.torrentId == tid && it.fileId in wanted && (tid to it.fileId) !in have }.sortedBy { it.path }
-                repo.enqueue(add.map { QueueItemEntity(it.torrentId, it.fileId, 0, it.path, it.size) })
+                val default = graph.profiles.destination.first()
+                val moved = DownloadAgain.message(repo.enqueueToDownload(add.map { QueueItemEntity(it.torrentId, it.fileId, 0, it.path, it.size) }, default), default)
                 if (add.isNotEmpty()) changed(c, "queued ${add.size} file(s) (${formatBytes(add.sumOf { it.size })})")
-                Reply(r.id, true, if (add.isEmpty()) "Already queued" else "Queued ${add.size} file(s) on ${store.deviceName.value}")
+                Reply(r.id, true, if (add.isEmpty()) "Already queued" else listOfNotNull("Queued ${add.size} file(s) on ${store.deviceName.value}", moved).joinToString(". "))
             }
             Op.REFRESH -> {
                 val res = repo.refresh(bypassCache = false) { _, _ -> }
