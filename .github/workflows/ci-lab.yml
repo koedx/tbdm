@@ -11,12 +11,18 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { n: base, args: ":app:testDebugUnitTest :app:lintDebug :app:assembleRelease" }
-          - { n: base-heap8, args: "-Dorg.gradle.jvmargs=-Xmx8g :app:testDebugUnitTest :app:lintDebug :app:assembleRelease" }
-          - { n: all-novital, args: ":app:testDebugUnitTest :app:lintDebug :app:assembleRelease -x lintVitalAnalyzeRelease -x lintVitalReportRelease -x lintVitalRelease" }
-          - { n: test-lint, args: ":app:testDebugUnitTest :app:lintDebug" }
-          - { n: lint, args: ":app:lintDebug" }
-          - { n: release-novital, args: ":app:assembleRelease -x lintVitalAnalyzeRelease -x lintVitalReportRelease -x lintVitalRelease" }
+          - { n: check-1, ig: "0", args: ":app:testDebugUnitTest :app:lintDebug" }
+          - { n: check-pgc-1, ig: "0", args: "'-Dorg.gradle.jvmargs=-Xmx4096m -XX:+UseParallelGC -Dfile.encoding=UTF-8' :app:testDebugUnitTest :app:lintDebug" }
+          - { n: check-notestlint-1, ig: "1", args: ":app:testDebugUnitTest :app:lintDebug" }
+          - { n: check-pgc-notestlint-1, ig: "1", args: "'-Dorg.gradle.jvmargs=-Xmx4096m -XX:+UseParallelGC -Dfile.encoding=UTF-8' :app:testDebugUnitTest :app:lintDebug" }
+          - { n: release-1, ig: "0", args: ":app:assembleRelease -x lintVitalAnalyzeRelease -x lintVitalReportRelease -x lintVitalRelease" }
+          - { n: release-pgc-1, ig: "0", args: "'-Dorg.gradle.jvmargs=-Xmx4096m -XX:+UseParallelGC -Dfile.encoding=UTF-8' :app:assembleRelease -x lintVitalAnalyzeRelease -x lintVitalReportRelease -x lintVitalRelease" }
+          - { n: check-2, ig: "0", args: ":app:testDebugUnitTest :app:lintDebug" }
+          - { n: check-pgc-2, ig: "0", args: "'-Dorg.gradle.jvmargs=-Xmx4096m -XX:+UseParallelGC -Dfile.encoding=UTF-8' :app:testDebugUnitTest :app:lintDebug" }
+          - { n: check-notestlint-2, ig: "1", args: ":app:testDebugUnitTest :app:lintDebug" }
+          - { n: check-pgc-notestlint-2, ig: "1", args: "'-Dorg.gradle.jvmargs=-Xmx4096m -XX:+UseParallelGC -Dfile.encoding=UTF-8' :app:testDebugUnitTest :app:lintDebug" }
+          - { n: release-2, ig: "0", args: ":app:assembleRelease -x lintVitalAnalyzeRelease -x lintVitalReportRelease -x lintVitalRelease" }
+          - { n: release-pgc-2, ig: "0", args: "'-Dorg.gradle.jvmargs=-Xmx4096m -XX:+UseParallelGC -Dfile.encoding=UTF-8' :app:assembleRelease -x lintVitalAnalyzeRelease -x lintVitalReportRelease -x lintVitalRelease" }
     name: ${{ matrix.n }}
     steps:
       - uses: actions/checkout@v5
@@ -28,6 +34,7 @@ jobs:
       - name: Stamp a source file so the app compiles as in a real change
         run: |
           echo "private val labStamp = \"$GITHUB_RUN_ID ${{ matrix.n }}\"" >> app/src/main/java/app/softfog/tbdm/ui/tree/TreeModel.kt
+          if [ '${{ matrix.ig }}' = 1 ]; then echo 'android { lint { ignoreTestSources = true } }' >> app/build.gradle.kts; fi
           nproc; free -g
       - name: Build
         run: ./gradlew --no-daemon --profile ${{ matrix.args }}
