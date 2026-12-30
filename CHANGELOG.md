@@ -8,7 +8,9 @@ starts with its highlights; changes land in Unreleased with the commit that make
 ## [Unreleased]
 
 ### Highlights
-- Files added again after swapping SD cards really go to your default folder: TBxDM now asks Android which cards are in, instead of looking for the card's folder
+- Files you add go to your default folder when the card they were set to go to is out, also files never saved before. TBxDM says so, and asks Android which cards are in
+- Self-check shows every check from the start, which one is running and how far along it is, and fills in results as they are found, also for the host
+- The storage test waits a moment for the right file size after a write, and says whether the data is really there when the size stays wrong
 - Move to… → Default folder goes through when a busy card doesn't answer and no file has to move
 - Settings → About → "Install updates silently with Shizuku", also for the host while attached, with Shizuku's state there. Updating a host says whether someone has to tap Update on it, and why
 - Move to… no longer sticks on "Checking…": sending jobs back to the default folder skips the write test when no file moves, and storage that doesn't answer within 20 s is reported with nothing changed
