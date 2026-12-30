@@ -11,6 +11,7 @@ import android.os.StatFs
 import android.provider.Settings
 import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
+import app.softfog.tbdm.data.volumeKey
 import java.io.File
 
 /**
@@ -35,19 +36,29 @@ object StorageAccess {
     fun allFilesAccessIntent(context: Context): Intent =
         Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${context.packageName}"))
 
-    /** Free bytes on the volume holding [path], measured at its nearest existing parent. */
-    fun freeBytes(path: String): Long? {
+    /**
+     * [path], or its nearest parent that exists on the same storage volume; null when the volume
+     * itself isn't there (a card that is out). Never climbs above the volume: `/storage` is a small
+     * system area whose figures say nothing about the card.
+     */
+    fun nearestFolder(path: String, exists: (File) -> Boolean = File::exists): File? {
+        val root = volumeKey(path)
         var dir: File? = File(path)
-        while (dir != null && !dir.exists()) dir = dir.parentFile
-        return dir?.let { runCatching { StatFs(it.path).availableBytes }.getOrNull() }
+        while (dir != null && (dir.path == root || dir.path.startsWith(root.trimEnd('/') + "/"))) {
+            if (exists(dir)) return dir
+            dir = dir.parentFile
+        }
+        return null
     }
 
-    /** The size of the storage volume holding [path] (its nearest existing folder), or null when it can't be read. */
-    fun totalBytes(path: String): Long? {
-        var dir: File? = File(path)
-        while (dir != null && !dir.exists()) dir = dir.parentFile
-        return dir?.let { runCatching { StatFs(it.path).totalBytes }.getOrNull() }
-    }
+    /** Whether the storage volume holding [path] is attached now. */
+    fun attached(path: String): Boolean = nearestFolder(path) != null
+
+    /** Free bytes on the volume holding [path], measured at its nearest existing folder; null when it isn't attached or can't be read. */
+    fun freeBytes(path: String): Long? = nearestFolder(path)?.let { runCatching { StatFs(it.path).availableBytes }.getOrNull() }
+
+    /** The size of the storage volume holding [path], or null when it isn't attached or can't be read. */
+    fun totalBytes(path: String): Long? = nearestFolder(path)?.let { runCatching { StatFs(it.path).totalBytes }.getOrNull() }
 }
 
 /** "1.4 GiB", "820 MiB", "12 KiB": binary units, as the spec states sizes in GiB. */

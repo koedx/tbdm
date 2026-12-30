@@ -31,7 +31,8 @@ import app.softfog.tbdm.ui.common.StorageGlyph
  * The storage line (D-138, spec 05-tree-ui.md): one line per storage volume the downloads use,
  * above the download strip in Library and Transfers. "32G · 12.4 GiB free of 29.7 GiB · queue
  * needs 3.1 GiB" and a slim bar: used, then what the queue still needs, tertiary when under 1 GiB
- * would be left and the error colour when the queue doesn't fit (Start's own rule). Tap: the
+ * would be left and the error colour when the queue doesn't fit (Start's own rule). A card that is
+ * out reads "not attached", without figures. Tap: the
  * default download folder; long press: each volume's figures in full.
  */
 @OptIn(ExperimentalFoundationApi::class)
@@ -86,7 +87,7 @@ fun StorageLine(vm: LibraryViewModel) {
                         u.total?.let { "Size: ${formatBytes(it)}" },
                         "Queue still needs: ${formatBytes(u.need)}",
                         u.free?.let { "Left after the queue: ${formatBytes((it - u.need).coerceAtLeast(0))}" },
-                    ).joinToString("\n") + when (u.level) {
+                    ).joinToString("\n") + if (!u.attached) "\nNot attached. Put it back, or select its jobs in Transfers and use ⋮ → Move to…" else when (u.level) {
                         StorageUse.Level.Short -> "\nThe queue doesn't fit: Start will stop before it begins."
                         StorageUse.Level.Low -> "\nUnder 1 GiB will be left."
                         StorageUse.Level.Ok -> ""
@@ -103,11 +104,12 @@ fun StorageLine(vm: LibraryViewModel) {
 internal fun storageText(name: String, u: StorageUse): String = listOfNotNull(
     name,
     when {
+        !u.attached -> "not attached"
         u.free == null -> "free space unknown"
         u.total != null -> "${formatBytes(u.free)} free of ${formatBytes(u.total)}"
         else -> "${formatBytes(u.free)} free"
     },
-    if (u.need > 0) "queue needs ${formatBytes(u.need)}" + if (u.level == StorageUse.Level.Short) ": doesn't fit" else "" else null,
+    if (u.need > 0) "queue needs ${formatBytes(u.need)}" + if (u.attached && u.level == StorageUse.Level.Short) ": doesn't fit" else "" else null,
 ).joinToString(" · ")
 
 @Composable

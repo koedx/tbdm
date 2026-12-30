@@ -70,7 +70,7 @@
 - Writes go through the volume interface (`09-storage.md`); on an SD card through SAF, with the same Range resume.
 
 ## Preflight
-- Before a run, free space is compared per storage volume with the remaining bytes of the files going there (missing part of partials, nothing for finished files), keeping 64 MiB spare. If a volume is short, the run doesn't start and the dialog names it and says why. A total need of 1 GiB or more is stated in a dialog and confirmed before the run.
+- Before a run, free space is compared per storage volume with the remaining bytes of the files going there (missing part of partials, nothing for finished files), keeping 64 MiB spare. If a volume is short, the run doesn't start and the dialog names it and says why. If jobs go to storage that isn't attached, the run doesn't start either and the dialog names the folder and the way out (put it back, or Move to…). A total need of 1 GiB or more is stated in a dialog and confirmed before the run.
 - Storage access is checked at start; on API 33+ the notification permission is requested.
 - Each file checks free space before it starts. If space runs short, the current file stops cleanly (resumable) and the run ends with an explanation.
 

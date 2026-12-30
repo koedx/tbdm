@@ -11,6 +11,7 @@ import app.softfog.tbdm.AppInfo
 import app.softfog.tbdm.api.Redact
 import app.softfog.tbdm.data.ArchiveFileDoc
 import app.softfog.tbdm.data.FOLLOW_DEFAULT
+import app.softfog.tbdm.data.volumeKey
 import app.softfog.tbdm.data.JobState
 import app.softfog.tbdm.data.LibraryRepository
 import app.softfog.tbdm.data.Profile
@@ -194,11 +195,22 @@ class SelfChecks(private val context: Context, private val graph: AppGraph) {
             val used = env.folders()
             val removable = Volumes.mounted(env.context).filter { it.removable }.map { File(it.root, TBXDM_ROOT) }
                 .filter { r -> used.none { it.isUnder(r) || r.isUnder(it) } }
+            // Folders files are still to be saved to. A rule may also only remember where finished files are (D-070).
+            val awaited = env.repo?.let { r -> val resolve = r.resolver(env.destination); r.queueNow().filter { it.job.pending && it.owner == null }.map { volumeKey(resolve(it).base) } }.orEmpty().groupingBy { it }.eachCount()
             for (folder in used + removable) {
                 val inUse = folder in used
-                var at: File? = folder
-                while (at != null && !at.isDirectory) at = at.parentFile
-                if (at == null) { lines += "problem: ${folder.path}: no part of this path exists (card out?)"; if (inUse) worst = CheckStatus.Fail; continue }
+                val at = StorageAccess.nearestFolder(folder.path, File::isDirectory)
+                if (at == null) {
+                    val waiting = awaited[volumeKey(folder.path)] ?: 0
+                    val isDefault = folder.path == File(env.destination).path
+                    lines += when {
+                        isDefault -> "problem: ${folder.path}: the default download folder's storage isn't attached"
+                        waiting > 0 -> "problem: ${folder.path}: not attached, and $waiting waiting job(s) go to that storage. Put it back, or use Move to… in Transfers"
+                        else -> "note: ${folder.path}: not attached; no waiting job goes there"
+                    }
+                    if (isDefault || waiting > 0) worst = CheckStatus.Fail
+                    continue
+                }
                 val steps = VolumeCheck.run(at, env.graph.storage.backendFor(at))
                 val failed = steps.filter { !it.passed }
                 val where = if (at == folder) folder.path else "${folder.path} (tested at ${at.path})"
@@ -211,6 +223,7 @@ class SelfChecks(private val context: Context, private val graph: AppGraph) {
                 val p = computePreflight(repo, env.destination)
                 if (p.total > 0) {
                     lines += if (p.fits) "Space: the queue needs ${formatBytes(p.total)}; enough free"
+                    else if (!p.attached) "Space: ${formatBytes(p.need)} goes to ${p.where}, which isn't attached"
                     else "Space: ${formatBytes(p.need)} needed at ${p.where}, ${p.free?.let(::formatBytes) ?: "?"} free"
                     if (!p.fits && worst == CheckStatus.Pass) worst = CheckStatus.Warn
                 }

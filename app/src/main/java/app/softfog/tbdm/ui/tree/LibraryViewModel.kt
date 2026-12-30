@@ -74,11 +74,18 @@ import kotlinx.coroutines.delay
  * short, [need], [free] and [where] describe it; otherwise they describe the biggest need.
  * [total] is the whole run. [free] is null when it can't be measured.
  */
-data class Preflight(val need: Long, val free: Long?, val where: String = "", val total: Long = need) {
+data class Preflight(val need: Long, val free: Long?, val where: String = "", val total: Long = need, /** False when [where] is on storage that is out. */ val attached: Boolean = true) {
     /** Keeps a margin so the tablet never fills up completely. */
-    val fits: Boolean get() = free == null || need + MARGIN <= free
+    val fits: Boolean get() = attached && (free == null || need + MARGIN <= free)
     /** Needs of 1 GiB or more are stated up front and confirmed (spec 08-downloads.md, Preflight). */
     val large: Boolean get() = total >= GIB
+
+    /** Why the run can't start, for a screen; null when it can. */
+    val problem: String? get() = when {
+        fits -> null
+        !attached -> "${formatBytes(need)} of the queue goes to $where, which isn't attached. Put the storage back, or select those jobs in Transfers and use ⋮ → Move to…"
+        else -> "The queue needs ${formatBytes(need)} at $where, but only ${free?.let(::formatBytes) ?: "unknown"} is free there (keeping 64 MiB spare). Remove items, change their destination or free space first."
+    }
 
     companion object {
         const val GIB = 1L shl 30
@@ -634,11 +641,16 @@ class LibraryViewModel(
             kotlinx.coroutines.flow.flow { emit(Unit); while (running) { delay(STORAGE_TICK_MS); emit(Unit) } }
         }
         val hostStorages = remote?.info?.map { it?.storages.orEmpty() } ?: kotlinx.coroutines.flow.flowOf(emptyList())
-        combine(destination, jobs, ticks, combine(storageKick, _moveState.map { it == null }.distinctUntilChanged()) { k, idle -> k to idle }, hostStorages) { d, _, _, _, st -> d to st }
+        // A rule change (Move to…) sends jobs to another volume without touching the jobs themselves.
+        val places = combine(destination, repo.rules) { d, _ -> d }
+        combine(places, jobs, ticks, combine(storageKick, _moveState.map { it == null }.distinctUntilChanged()) { k, idle -> k to idle }, hostStorages) { d, _, _, _, st -> d to st }
             .mapLatest { (d, st) ->
                 app.softfog.tbdm.log.catchingFailures {
                     if (remote == null) computeStorageUse(repo, d)
-                    else computeStorageUse(repo, d, freeOf = { at -> st.firstOrNull { volumeKey(it.path) == volumeKey(at) }?.free }, totalOf = { null }, onDisk = false)
+                    else computeStorageUse(repo, d, freeOf = { at -> st.firstOrNull { volumeKey(it.path) == volumeKey(at) }?.free }, totalOf = { null },
+                        // Out only when neither list of the host's storages has it: either may be a little old.
+                        attachedOf = { at -> st.isEmpty() || st.any { volumeKey(it.path) == volumeKey(at) } || saved.mounted.value.values.any { volumeKey(it.root.path) == volumeKey(at) } },
+                        onDisk = false)
                 }.getOrElse { e -> AppLog.e("Storage", e) { "Couldn't read storage use" }; emptyList() }
             }
             .flowOn(Dispatchers.IO)
@@ -974,7 +986,7 @@ class LibraryViewModel(
             val have = repo.queueNow().mapTo(HashSet()) { it.torrentId to it.fileId }
             val add = files.filter { (it.torrentId to it.fileId) !in have }
             AppLog.i("Select") { "Add to queue: ${add.size} of ${files.size} selected" }
-            repo.enqueue(add.map { QueueItemEntity(it.torrentId, it.fileId, 0, it.path, it.size) })
+            val released = repo.enqueueToDownload(add.map { QueueItemEntity(it.torrentId, it.fileId, 0, it.path, it.size) }, destination.value)
             if (!run.value.running) reconcileJobs(File(destination.value))
             offerRenames(add.map { it.torrentId })
             val already = files.size - add.size
@@ -982,6 +994,7 @@ class LibraryViewModel(
             if (add.isEmpty()) { _messages.send("All ${files.size} selected file(s) are already queued"); return@launch }
             // No Undo (D-130): the rows show their queue numbers, and ⊖ takes them out again.
             if (already > 0) _messages.send("Queued ${add.size} file(s); $already already queued")
+            app.softfog.tbdm.data.DownloadAgain.message(released, destination.value)?.let { _messages.send(it) }
         }
     }
 
@@ -1183,11 +1196,12 @@ class LibraryViewModel(
     private fun addNow(files: List<Node.File>, label: String) {
         if (remote != null) { sendAdd(files); return }
         viewModelScope.launch {
-            repo.enqueue(files.map { QueueItemEntity(it.torrentId, it.fileId, 0, it.path, it.size) })
+            val released = repo.enqueueToDownload(files.map { QueueItemEntity(it.torrentId, it.fileId, 0, it.path, it.size) }, destination.value)
             if (!run.value.running) reconcileJobs(File(destination.value))
             offerRenames(files.map { it.torrentId })
             val keys = files.mapTo(HashSet()) { it.torrentId to it.fileId }
             AppLog.i("Queue") { "Added ${keys.size} file(s) from $label" }
+            app.softfog.tbdm.data.DownloadAgain.message(released, destination.value)?.let { _messages.send(it) }
             // No Undo (D-130): the row shows its queue number at once, and ⊖ takes it out again.
         }
     }
@@ -1212,11 +1226,13 @@ class LibraryViewModel(
         viewModelScope.launch {
             val f = repo.file(r.torrentId, r.fileId)?.takeIf { it.path == r.path } ?: repo.fileByPath(r.path)
             if (f == null) { _messages.send("${r.path.substringAfterLast('/')} is no longer in your TorBox library"); return@launch }
+            val item = QueueItemEntity(f.torrentId, f.fileId, 0, f.path, f.size)
+            val released = repo.releaseDetached(listOf(item), destination.value)
             // A completed job (its file went missing, D-064) is set to download again in its place.
             if (repo.queueNow().any { it.torrentId == f.torrentId && it.fileId == f.fileId }) repo.setJob(f.torrentId, f.fileId, JobState.Queued, null, 0)
-            else repo.enqueue(listOf(QueueItemEntity(f.torrentId, f.fileId, 0, f.path, f.size)))
+            else repo.enqueue(listOf(item))
             if (!run.value.running) reconcileJobs(File(destination.value))
-            _messages.send("Queued ${f.shortName} to download again")
+            _messages.send(listOfNotNull("Queued ${f.shortName} to download again", app.softfog.tbdm.data.DownloadAgain.message(released, destination.value)).joinToString(". "))
         }
     }
 
