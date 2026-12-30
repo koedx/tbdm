@@ -11,6 +11,7 @@ import app.softfog.tbdm.AppInfo
 import app.softfog.tbdm.api.Redact
 import app.softfog.tbdm.data.ArchiveFileDoc
 import app.softfog.tbdm.data.FOLLOW_DEFAULT
+import app.softfog.tbdm.data.volumeKey
 import app.softfog.tbdm.data.JobState
 import app.softfog.tbdm.data.LibraryRepository
 import app.softfog.tbdm.data.Profile
@@ -181,7 +182,7 @@ class SelfChecks(private val context: Context, private val graph: AppGraph) {
             // Silent installs through Shizuku (D-146, SoftFog Core D-014): on or off, and Shizuku's state.
             val silent = runCatching {
                 val u = app.softfog.core.SoftFog.updater
-                if (u.store.current().shizuku) "Silent install with Shizuku: on · ${u.shizukuStatus().text}" else "Silent install with Shizuku: off (About → Updates)"
+                if (u.store.current().shizuku) "Silent install with Shizuku: on · ${u.shizukuStatus().text}" else "Silent install with Shizuku: off (Settings → About)"
             }.getOrNull()
             fun with(s: String) = listOfNotNull(s, silent, reopen).joinToString("\n")
             return if (env.context.packageManager.canRequestPackageInstalls()) Outcome(CheckStatus.Pass, with("TBxDM may install its updates"))
@@ -194,11 +195,22 @@ class SelfChecks(private val context: Context, private val graph: AppGraph) {
             val used = env.folders()
             val removable = Volumes.mounted(env.context).filter { it.removable }.map { File(it.root, TBXDM_ROOT) }
                 .filter { r -> used.none { it.isUnder(r) || r.isUnder(it) } }
+            // Folders files are still to be saved to. A rule may also only remember where finished files are (D-070).
+            val awaited = env.repo?.let { r -> val resolve = r.resolver(env.destination); r.queueNow().filter { it.job.pending && it.owner == null }.map { volumeKey(resolve(it).base) } }.orEmpty().groupingBy { it }.eachCount()
             for (folder in used + removable) {
                 val inUse = folder in used
-                var at: File? = folder
-                while (at != null && !at.isDirectory) at = at.parentFile
-                if (at == null) { lines += "problem: ${folder.path}: no part of this path exists (card out?)"; if (inUse) worst = CheckStatus.Fail; continue }
+                val at = StorageAccess.nearestFolder(folder.path, File::isDirectory)
+                if (at == null) {
+                    val waiting = awaited[volumeKey(folder.path)] ?: 0
+                    val isDefault = folder.path == File(env.destination).path
+                    lines += when {
+                        isDefault -> "problem: ${folder.path}: the default download folder's storage isn't attached"
+                        waiting > 0 -> "problem: ${folder.path}: not attached, and $waiting waiting job(s) go to that storage. Put it back, or use Move to… in Transfers"
+                        else -> "note: ${folder.path}: not attached; no waiting job goes there"
+                    }
+                    if (isDefault || waiting > 0) worst = CheckStatus.Fail
+                    continue
+                }
                 val steps = VolumeCheck.run(at, env.graph.storage.backendFor(at))
                 val failed = steps.filter { !it.passed }
                 val where = if (at == folder) folder.path else "${folder.path} (tested at ${at.path})"
@@ -211,6 +223,7 @@ class SelfChecks(private val context: Context, private val graph: AppGraph) {
                 val p = computePreflight(repo, env.destination)
                 if (p.total > 0) {
                     lines += if (p.fits) "Space: the queue needs ${formatBytes(p.total)}; enough free"
+                    else if (!p.attached) "Space: ${formatBytes(p.need)} goes to ${p.where}, which isn't attached"
                     else "Space: ${formatBytes(p.need)} needed at ${p.where}, ${p.free?.let(::formatBytes) ?: "?"} free"
                     if (!p.fits && worst == CheckStatus.Pass) worst = CheckStatus.Warn
                 }
@@ -331,7 +344,7 @@ class SelfChecks(private val context: Context, private val graph: AppGraph) {
             val kept = rows.count { it.tidy == false }
             val older = rows.count { it.tidy == true && it.category == app.softfog.tbdm.data.Category.Shows.name && (it.tidyRules ?: app.softfog.tbdm.data.TidyPaths.V1) < app.softfog.tbdm.data.TidyPaths.CURRENT }
             val text = "Show folders ${if (on) "on" else "off"} · ${shows.size} show folder(s) in use, $singles single episode(s) in season folders · ${rules.size} show rule(s)" +
-                "\nTidy paths: $tidy torrent(s) tidied" + (if (older > 0) ", $older of them by the rules from before 0.7.36 (Tidy existing files… updates them)" else "") + ", $kept keep TorBox's folders (started before 0.7.29)" +
+                "\nTidy paths: $tidy torrent(s) tidied" + (if (older > 0) ", $older of them by the rules from before 0.7.40 (Tidy existing files… updates them)" else "") + ", $kept keep TorBox's folders (started before 0.7.29)" +
                 "\nSmart rename: ${repo.smartRenameNow()} · ${repo.fileNameCount()} file(s) renamed" +
                 (if (outside > 0) "\n$outside Shows torrent(s) keep their own folder (Tidy existing files… in the Library's ⋮ can bring them in)" else "") +
                 if (broken.isEmpty()) "" else "\nNot usable (skipped when sorting; fix or forget them in Collect into show…):\n" + broken.joinToString("\n")

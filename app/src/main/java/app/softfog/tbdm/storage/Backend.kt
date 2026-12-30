@@ -144,6 +144,17 @@ class StorageRouter(
         return grant?.let(saf) ?: PlainBackend
     }
 
+    /** Whether a write to [dir] can only fail for want of a folder grant (Android 10, a card nobody picked in Android's picker). */
+    fun needsGrant(dir: File): Boolean = !dir.isUnder(primaryRoot) && !directEverywhere() && grants().none { dir.isUnder(it.root) }
+
+    /**
+     * What to do when a write to [dir] failed for want of a grant, else null. The picker runs only on
+     * the device that holds the card, so an attached device is told to pick it on [device].
+     */
+    fun grantHint(dir: File, device: String): String? =
+        if (!app.softfog.tbdm.download.StorageAccess.usesRuntimePermission || !needsGrant(dir)) null
+        else "Android 10 needs this folder picked once on $device itself: Settings → Download location → Choose folder…"
+
     companion object {
         /** Plain files only, for tests and the JVM. */
         val plain = StorageRouter(File("/"), { emptyList() }, { PlainBackend })

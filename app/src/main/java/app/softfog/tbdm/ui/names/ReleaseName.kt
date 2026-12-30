@@ -43,7 +43,7 @@ object ReleaseName {
     fun parse(raw: String): ReleaseInfo? = memo(raw) { doParse(withoutSite(raw)) }
 
     /**
-     * The parts as read before 0.7.36, when a site's name in front counted as title or group. Only
+     * The parts as read before 0.7.40, when a site's name in front counted as title or group. Only
      * for paths decided then ([app.softfog.tbdm.data.TidyPaths.V1]), which must come out the same.
      */
     fun parseV1(raw: String): ReleaseInfo? = memo("\u0000$raw") { doParse(raw) }

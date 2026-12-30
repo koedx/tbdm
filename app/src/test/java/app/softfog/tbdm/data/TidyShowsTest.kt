@@ -7,7 +7,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Show paths since 0.7.36: `<show>/Season NN/<file>`, and the older rules kept for what is on disk. */
+/** Show paths since 0.7.40: `<show>/Season NN/<file>`, and the older rules kept for what is on disk. */
 class TidyShowsTest {
     /** Every file's path below Shows/, as a new torrent called [name] gets it. */
     private fun layout(name: String, files: List<String>, existing: List<String> = emptyList()): Map<String, String> {
@@ -82,7 +82,7 @@ class TidyShowsTest {
         assertEquals("$d/Book 1/101 - A.mkv", TidyPaths.plan(files, Category.Shows, ShowPlace("Avatar", false), d)[files[0]])
     }
 
-    /** Files downloaded by 0.7.29 to 0.7.35 are found by these rules; if this fails, they'd be lost. */
+    /** Files downloaded by 0.7.29 to 0.7.39 are found by these rules; if this fails, they'd be lost. */
     @Test fun theFirstRulesStayAsTheyWere() {
         fun v1(files: List<String>, show: ShowPlace, name: String) = TidyPaths.plan(files, Category.Shows, show, name, TidyPaths.V1)
         val andor = listOf("Andor S01 1080p/Season 1/Andor S01E01 1080p.mkv")

@@ -3,7 +3,7 @@ package app.softfog.tbdm.data
 import app.softfog.tbdm.ui.names.ReleaseName
 
 /**
- * Tidy paths for shows since 0.7.36 (spec 17-auto-sorting.md, Tidy paths): every episode sits at
+ * Tidy paths for shows since 0.7.40 (spec 17-auto-sorting.md, Tidy paths): every episode sits at
  * `<show>/Season NN/<file>`, whatever folders the torrent had: a pack's, one per season, or a
  * folder per file. Pure, so it is covered by JVM tests (`TidyShowsTest`).
  *

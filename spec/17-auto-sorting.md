@@ -79,14 +79,14 @@ When a torrent lands in the wrong sorting folder, the user copies what the rules
 ## Tidy paths (D-142, 20261228T1105Z-show-paths-by-season)
 Settings' **Tidy paths** section holds Sort into Shows, Movies, Audiobooks and One folder per show: where files go on disk. **Clean names** (Display) only change how rows read and never touch disk.
 
-**Shows whose episode names carry season and episode** (rules 2, since 0.7.36; `TidyShows`) are laid out by season, whatever folders the torrent had:
+**Shows whose episode names carry season and episode** (rules 2, since 0.7.40; `TidyShows`) are laid out by season, whatever folders the torrent had:
 - Every episode is at `<show>/Season NN/<file>`: one season, several, a folder per season or per file. The torrent's folder goes even when it holds a tag the names lack (the app still shows TorBox's name).
 - A subtitle sits beside its video with the video's name in front: `Subs/<video>/2_English.srt` → `<video>.2_English.srt`. It is matched by name, by season and episode, or as the only video near.
 - `Sample`, `Featurettes` and similar folders stay, inside their season (a pack-wide one in the show folder); a sample gets its video's or torrent's name in front.
 - Any other file (`RARBG.txt`) goes to the season folder with the video's or the torrent folder's name in front, as torrents share that folder. A name over 240 bytes keeps its own.
 - If two files would meet, or one main video's name lacks its season or episode (`1.mp4`), the rules below apply instead.
 
-**Rules are versioned.** A file's place is worked out again each time, so the rules a torrent was decided with are stored (`torrent_category.tidyRules`, schema 14; null with `tidy` on = rules 1, 0.7.29 to 0.7.35) and kept in code unchanged, with the parser as it was then (`ReleaseName.parseV1`). A change to any result needs a new version. Tidy existing files… lists torrents on older rules whose files would move, also replacing a detected show folder that has a site's name in it, and stores today's version.
+**Rules are versioned.** A file's place is worked out again each time, so the rules a torrent was decided with are stored (`torrent_category.tidyRules`, schema 14; null with `tidy` on = rules 1, 0.7.29 to 0.7.39) and kept in code unchanged, with the parser as it was then (`ReleaseName.parseV1`). A change to any result needs a new version. Tidy existing files… lists torrents on older rules whose files would move, also replacing a detected show folder that has a site's name in it, and stores today's version.
 
 **Everything else** (and all of rules 1): below its destination, sorting folder and show folder, a torrent's files keep a folder only if it tells something its parent and its files don't (`TidyPaths.plan`, used by `Placement` for every location):
 1. The category folder and the show folder always stay.

@@ -229,7 +229,7 @@ class AccountLibrary(
         val row = dao.categoriesNow().firstOrNull { it.torrentKey == key }
         // Tidy paths (D-142) are decided with the category: on when nothing of the torrent has started.
         val tidy = row?.tidy ?: !hasStarted(torrentId)
-        // With the rules of today; a row tidied before 0.7.36 keeps null, read as the first ones.
+        // With the rules of today; a row tidied before 0.7.40 keeps null, read as the first ones.
         val tidyRules = if (row?.tidy == null && tidy) TidyPaths.CURRENT else row?.tidyRules
         // A pre-schema-10 "none" (D-140) is decided now when nothing of the torrent has started.
         if (row?.show != null && !(row.legacyNone && !hasStarted(torrentId))) {

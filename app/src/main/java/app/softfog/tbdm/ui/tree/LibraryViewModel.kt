@@ -74,16 +74,37 @@ import kotlinx.coroutines.delay
  * short, [need], [free] and [where] describe it; otherwise they describe the biggest need.
  * [total] is the whole run. [free] is null when it can't be measured.
  */
-data class Preflight(val need: Long, val free: Long?, val where: String = "", val total: Long = need) {
+data class Preflight(val need: Long, val free: Long?, val where: String = "", val total: Long = need, /** False when [where] is on storage that is out. */ val attached: Boolean = true) {
     /** Keeps a margin so the tablet never fills up completely. */
-    val fits: Boolean get() = free == null || need + MARGIN <= free
+    val fits: Boolean get() = attached && (free == null || need + MARGIN <= free)
     /** Needs of 1 GiB or more are stated up front and confirmed (spec 08-downloads.md, Preflight). */
     val large: Boolean get() = total >= GIB
+
+    /** Why the run can't start, for a screen; null when it can. */
+    val problem: String? get() = when {
+        fits -> null
+        !attached -> "${formatBytes(need)} of the queue goes to $where, which isn't attached. Put the storage back, or select those jobs in Transfers and use ⋮ → Move to…"
+        else -> "The queue needs ${formatBytes(need)} at $where, but only ${free?.let(::formatBytes) ?: "unknown"} is free there (keeping 64 MiB spare). Remove items, change their destination or free space first."
+    }
 
     companion object {
         const val GIB = 1L shl 30
         const val MARGIN = 64L shl 20
     }
+}
+
+/** How long Move to… and a new default folder wait for the target storage before saying it doesn't answer. */
+private const val RELOCATE_CHECK_MS = 20_000L
+
+/**
+ * Runs [check], a blocking storage check, for at most [ms]; [late] is the answer when it takes
+ * longer. A blocked file call can't be interrupted, so it is left to end by itself on its own thread.
+ */
+internal suspend fun checkWithin(ms: Long, late: String, check: () -> String?): String? {
+    val answer = kotlinx.coroutines.CompletableDeferred<Result<String?>>()
+    kotlin.concurrent.thread(name = "storage-check", isDaemon = true) { answer.complete(runCatching(check)) }
+    val r = withTimeoutOrNull(ms) { answer.await() } ?: return late
+    return r.getOrElse { it.message ?: it.javaClass.simpleName }
 }
 
 /** How often the storage line reads the volumes again while a run is active (D-138). */
@@ -636,11 +657,16 @@ class LibraryViewModel(
             kotlinx.coroutines.flow.flow { emit(Unit); while (running) { delay(STORAGE_TICK_MS); emit(Unit) } }
         }
         val hostStorages = remote?.info?.map { it?.storages.orEmpty() } ?: kotlinx.coroutines.flow.flowOf(emptyList())
-        combine(destination, jobs, ticks, combine(storageKick, _moveState.map { it == null }.distinctUntilChanged()) { k, idle -> k to idle }, hostStorages) { d, _, _, _, st -> d to st }
+        // A rule change (Move to…) sends jobs to another volume without touching the jobs themselves.
+        val places = combine(destination, repo.rules) { d, _ -> d }
+        combine(places, jobs, ticks, combine(storageKick, _moveState.map { it == null }.distinctUntilChanged()) { k, idle -> k to idle }, hostStorages) { d, _, _, _, st -> d to st }
             .mapLatest { (d, st) ->
                 app.softfog.tbdm.log.catchingFailures {
                     if (remote == null) computeStorageUse(repo, d)
-                    else computeStorageUse(repo, d, freeOf = { at -> st.firstOrNull { volumeKey(it.path) == volumeKey(at) }?.free }, totalOf = { null }, onDisk = false)
+                    else computeStorageUse(repo, d, freeOf = { at -> st.firstOrNull { volumeKey(it.path) == volumeKey(at) }?.free }, totalOf = { null },
+                        // Out only when neither list of the host's storages has it: either may be a little old.
+                        attachedOf = { at -> st.isEmpty() || st.any { volumeKey(it.path) == volumeKey(at) } || saved.mounted.value.values.any { volumeKey(it.root.path) == volumeKey(at) } },
+                        onDisk = false)
                 }.getOrElse { e -> AppLog.e("Storage", e) { "Couldn't read storage use" }; emptyList() }
             }
             .flowOn(Dispatchers.IO)
@@ -976,7 +1002,7 @@ class LibraryViewModel(
             val have = repo.queueNow().mapTo(HashSet()) { it.torrentId to it.fileId }
             val add = files.filter { (it.torrentId to it.fileId) !in have }
             AppLog.i("Select") { "Add to queue: ${add.size} of ${files.size} selected" }
-            repo.enqueue(add.map { QueueItemEntity(it.torrentId, it.fileId, 0, it.path, it.size) })
+            val released = repo.enqueueToDownload(add.map { QueueItemEntity(it.torrentId, it.fileId, 0, it.path, it.size) }, destination.value)
             if (!run.value.running) reconcileJobs(File(destination.value))
             offerRenames(add.map { it.torrentId })
             val already = files.size - add.size
@@ -984,6 +1010,7 @@ class LibraryViewModel(
             if (add.isEmpty()) { _messages.send("All ${files.size} selected file(s) are already queued"); return@launch }
             // No Undo (D-130): the rows show their queue numbers, and ⊖ takes them out again.
             if (already > 0) _messages.send("Queued ${add.size} file(s); $already already queued")
+            app.softfog.tbdm.data.DownloadAgain.message(released, destination.value)?.let { _messages.send(it) }
         }
     }
 
@@ -1185,11 +1212,12 @@ class LibraryViewModel(
     private fun addNow(files: List<Node.File>, label: String) {
         if (remote != null) { sendAdd(files); return }
         viewModelScope.launch {
-            repo.enqueue(files.map { QueueItemEntity(it.torrentId, it.fileId, 0, it.path, it.size) })
+            val released = repo.enqueueToDownload(files.map { QueueItemEntity(it.torrentId, it.fileId, 0, it.path, it.size) }, destination.value)
             if (!run.value.running) reconcileJobs(File(destination.value))
             offerRenames(files.map { it.torrentId })
             val keys = files.mapTo(HashSet()) { it.torrentId to it.fileId }
             AppLog.i("Queue") { "Added ${keys.size} file(s) from $label" }
+            app.softfog.tbdm.data.DownloadAgain.message(released, destination.value)?.let { _messages.send(it) }
             // No Undo (D-130): the row shows its queue number at once, and ⊖ takes it out again.
         }
     }
@@ -1214,11 +1242,13 @@ class LibraryViewModel(
         viewModelScope.launch {
             val f = repo.file(r.torrentId, r.fileId)?.takeIf { it.path == r.path } ?: repo.fileByPath(r.path)
             if (f == null) { _messages.send("${r.path.substringAfterLast('/')} is no longer in your TorBox library"); return@launch }
+            val item = QueueItemEntity(f.torrentId, f.fileId, 0, f.path, f.size)
+            val released = repo.releaseDetached(listOf(item), destination.value)
             // A completed job (its file went missing, D-064) is set to download again in its place.
             if (repo.queueNow().any { it.torrentId == f.torrentId && it.fileId == f.fileId }) repo.setJob(f.torrentId, f.fileId, JobState.Queued, null, 0)
-            else repo.enqueue(listOf(QueueItemEntity(f.torrentId, f.fileId, 0, f.path, f.size)))
+            else repo.enqueue(listOf(item))
             if (!run.value.running) reconcileJobs(File(destination.value))
-            _messages.send("Queued ${f.shortName} to download again")
+            _messages.send(listOfNotNull("Queued ${f.shortName} to download again", app.softfog.tbdm.data.DownloadAgain.message(released, destination.value)).joinToString(". "))
         }
     }
 
@@ -1463,7 +1493,13 @@ class LibraryViewModel(
         _relocate.update { it?.copy(moveActive = active, moveCompleted = completed, problem = null) }
     }
 
-    fun cancelRelocate() { _relocate.value = null }
+    /** Closes the dialog; a check still running here is given up, so nothing changes afterwards. */
+    fun cancelRelocate() {
+        relocateJob?.cancel()
+        _relocate.value = null
+    }
+
+    private var relocateJob: Job? = null
 
     /**
      * Checks write access and space on the target, then sets the default and rules and moves the
@@ -1480,7 +1516,7 @@ class LibraryViewModel(
         val sent = act(app.softfog.tbdm.remote.Act.Relocate(ask.target, ask.newDefault, keys.takeIf { ask.newDefault == null }, ask.moveActive, ask.moveCompleted, keepFiles)) { r ->
             done(if (r.ok) null else r.message ?: "$host didn't do it")
         }
-        if (!sent) viewModelScope.launch { done(relocate(ask)) }
+        if (!sent) relocateJob = viewModelScope.launch { done(relocate(ask)) }
     }
 
     /** The host's session controller (D-114): an attached device's relocation, checked against this device's storage. Returns the problem, or null when it runs. */
@@ -1495,19 +1531,26 @@ class LibraryViewModel(
         val newDefault = ask.newDefault ?: destination.value
         val plan = app.softfog.tbdm.data.Relocation.plan(ask.jobs, ask.target, newDefault, ask::chosen, defaultChanges = ask.newDefault != null)
         val folder = File(if (ask.target == app.softfog.tbdm.data.FOLLOW_DEFAULT) newDefault else ask.target)
-        val problem = withContext(Dispatchers.IO) {
-            probeWrite(folder) ?: plan.need.entries.firstNotNullOfOrNull { (vol, need) ->
+        val test = app.softfog.tbdm.data.Relocation.needsWriteTest(ask.target, ask.newDefault != null, plan)
+        AppLog.i("Destination") { "Checking ${folder.path}: ${plan.moving} job(s), ${plan.moves.size} file(s) to move, write test ${if (test) "on" else "not needed"}" }
+        val t0 = System.nanoTime()
+        val late = "${folder.path} didn't answer within ${RELOCATE_CHECK_MS / 1000} s, so nothing was changed. The storage may be busy (a new card being scanned, or a download writing to it). Try again in a minute, or check Settings → Storage volumes."
+        val problem = checkWithin(RELOCATE_CHECK_MS, late) {
+            (if (test) probeWrite(folder) else null) ?: plan.need.entries.firstNotNullOfOrNull { (vol, need) ->
                 val free = StorageAccess.freeBytes(plan.sample[vol] ?: vol)
                 if (free != null && need + Preflight.MARGIN > free) {
                     "Not enough space on $vol: this needs ${formatBytes(need)} (files moved there plus what is left to download), ${formatBytes(free)} is free."
                 } else null
             }
         }
-        if (problem != null) {
+        val unchecked = problem == late && !app.softfog.tbdm.data.Relocation.lateCheckStops(ask.newDefault != null, plan)
+        if (problem != null && !unchecked) {
             AppLog.e("Destination") { "Move to ${folder.path} refused: $problem" }
             return problem
         }
-        runRelocation(ask, plan, newDefault, folder)
+        if (unchecked) AppLog.e("Destination") { "${folder.path} didn't answer within ${RELOCATE_CHECK_MS / 1000} s; no file moves, so the jobs go there unchecked" }
+        else AppLog.i("Destination") { "${folder.path} checked in ${(System.nanoTime() - t0) / 1_000_000} ms" }
+        runRelocation(ask, plan, newDefault, folder, unchecked)
         return null
     }
 
@@ -1519,9 +1562,9 @@ class LibraryViewModel(
         backend.writeAtomically(probe, "tbdm")
         backend.delete(probe)
         null
-    }.getOrElse { "Can't write to ${dir.path}: ${it.message ?: it.javaClass.simpleName}. Check Settings → Storage volumes." }
+    }.getOrElse { "Can't write to ${dir.path}: ${it.message ?: it.javaClass.simpleName}. " + (storage.grantHint(dir, android.os.Build.MODEL) ?: "Check Settings → Storage volumes.") }
 
-    private fun runRelocation(ask: RelocateAsk, plan: app.softfog.tbdm.data.Relocation.Plan, newDefault: String, folder: File) {
+    private fun runRelocation(ask: RelocateAsk, plan: app.softfog.tbdm.data.Relocation.Plan, newDefault: String, folder: File, unchecked: Boolean = false) {
         moveJob = viewModelScope.launch {
             val moves = plan.moves
             if (moves.isNotEmpty()) _moveState.value = MoveState(0, moves.size, "", 0, 0)
@@ -1560,6 +1603,7 @@ class LibraryViewModel(
                             failures.isEmpty() -> "moved $moved file(s)"
                             else -> "moved $moved file(s); ${failures.size} failed: ${failures.first()}"
                         },
+                        if (unchecked) "The storage is slow to answer, so its space wasn't checked; Start checks it" else null,
                     ).joinToString(". "),
                 )
             } catch (e: kotlinx.coroutines.CancellationException) {

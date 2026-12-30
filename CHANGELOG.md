@@ -12,6 +12,11 @@ starts with its highlights; changes land in Unreleased with the commit that make
 - A website in front of a torrent's name ("www.UIndex.org - …") is no longer taken for the show's name, in folders or in clean names
 - Subtitles are named after their episode (Show.S02E01.2_English.srt), so players find them and two episodes' subtitles no longer clash in a season folder
 - Files already downloaded stay where they are. Library ⋮ → Tidy existing files… lists the ones the new rules would move
+- Files added again after swapping SD cards really go to your default folder: TBxDM now asks Android which cards are in, instead of looking for the card's folder
+- Move to… → Default folder goes through when a busy card doesn't answer and no file has to move
+- Settings → About → "Install updates silently with Shizuku", also for the host while attached, with Shizuku's state there. Updating a host says whether someone has to tap Update on it, and why
+- Move to… no longer sticks on "Checking…": sending jobs back to the default folder skips the write test when no file moves, and storage that doesn't answer within 20 s is reported with nothing changed
+- Downloading files again after swapping SD cards: they go to your default folder when their old card isn't attached, and TBxDM says so. A card that is out shows as "not attached" instead of a wrong free space figure, and Start names it
 - Copy a torrent's magnet link or hash from the Library: open its details and tap the copy icon, or select torrents and use ⋮ (several copy one per line). Paste them into Add torrent to add them to another account
 - Saved follows the Library's Names choice: with Clean names, torrents and files show their clean names and the facts left out, as in the Library, and a file's name on disk is on its own line ("saved: …"), also after a smart rename. Places stay the sections and folder lines still show where each file really is
 - Seamless updates: a download interrupted by an update picks up at the same file and byte as soon as the new version is installed, without opening the app. With Shizuku running, About → Updates → "Install silently with Shizuku" installs updates without Android's confirmation, and apd now pauses downloads for its installs too

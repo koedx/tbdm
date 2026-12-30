@@ -24,9 +24,9 @@ import app.softfog.tbdm.ui.names.ReleaseName
  * laid out by [TidyShows] instead; everything else still follows the rules above.
  */
 object TidyPaths {
-    /** The rules of 0.7.29 to 0.7.35. Frozen: files on disk are found by working these out again, so never change them. */
+    /** The rules of 0.7.29 to 0.7.39. Frozen: files on disk are found by working these out again, so never change them. */
     const val V1 = 1
-    /** Since 0.7.36 ([TidyShows]). A change to what a version gives needs a new version. */
+    /** Since 0.7.40 ([TidyShows]). A change to what a version gives needs a new version. */
     const val V2 = 2
     const val CURRENT = V2
 

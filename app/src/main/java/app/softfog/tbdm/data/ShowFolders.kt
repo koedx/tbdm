@@ -56,7 +56,7 @@ object ShowFolders {
      * Where a torrent of category Shows goes, or null when its name gives no show (it then keeps
      * its own folder under `Shows/`, as before show folders). [existing] are the show folders
      * already in use, so a new one joins a folder of the same title. [legacy] reads names as before
-     * 0.7.36, for torrents whose files are already on disk under what it gave.
+     * 0.7.40, for torrents whose files are already on disk under what it gave.
      */
     fun detect(torrentName: String, files: List<Categorizer.Entry>, rules: List<ShowRule>, existing: Collection<String> = emptyList(), legacy: Boolean = false): ShowPlace? {
         val parse: (String) -> ReleaseInfo? = if (legacy) ReleaseName::parseV1 else ReleaseName::parse
