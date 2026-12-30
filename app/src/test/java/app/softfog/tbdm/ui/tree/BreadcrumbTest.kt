@@ -52,4 +52,13 @@ class BreadcrumbTest {
         assertEquals("Alice's", Breadcrumb.shortName("Alice's tablet"))
         assertEquals("Verylon…", Breadcrumb.shortName("Verylongname card"))
     }
+
+    @Test fun aFoldersPathIsTheOneOnDisk() {
+        assertEquals("Season 02 [720p]", Breadcrumb.commonFolder(listOf("Season 02 [720p]/a.mkv", "Season 02 [720p]/Extras/b.mkv")))
+        assertEquals("", Breadcrumb.commonFolder(listOf("film.mkv")))
+        assertEquals(null, Breadcrumb.commonFolder(emptyList()))
+        val c = Breadcrumb.of("/storage/emulated/0/Download/torbox", "Movies", "Display {tags}/Real.Folder", { null }, "default", "auto", tidied = "Real.Folder", retold = false)
+        assertEquals("/storage/emulated/0/Download/torbox/Movies/Real.Folder", c.fullPath)
+        assertEquals("from TorBox", c.groups.last().caption)
+    }
 }

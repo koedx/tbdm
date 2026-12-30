@@ -339,6 +339,26 @@ class AccountLibrary(
     val latestJournal: Flow<List<JournalEntity>> = dao.latestJournal()
     val journal: Flow<List<JournalEntity>> = dao.journal()
     suspend fun filesNow(): List<FileEntity> = dao.filesNow()
+    /**
+     * Gives jobs and saved records TorBox's own path where an older version stored the display name
+     * in front. A saved record says where its copy is, so it is only recognised again. A started
+     * job's place is worked out from its path, so it changes only for [moving] torrents, whose files
+     * move with it. Returns how many jobs changed.
+     */
+    suspend fun correctPaths(moving: Set<Long>): Int {
+        for (r in dao.savedNow()) {
+            val real = TreePaths.real(r.path, dao.file(r.torrentId, r.fileId)?.path)
+            if (real != r.path) dao.setSavedPath(r.torrentId, r.fileId, r.path, real)
+        }
+        var n = 0
+        for (q in dao.queueNow()) {
+            if (q.owner != null || (q.torrentId !in moving && (q.bytesOnDisk > 0 || q.job == JobState.Completed || q.job == JobState.Downloading))) continue
+            val real = TreePaths.real(q.path, dao.file(q.torrentId, q.fileId)?.path)
+            if (real != q.path) { dao.setQueuePath(q.torrentId, q.fileId, real); n++ }
+        }
+        return n
+    }
+
     suspend fun fileByPath(path: String): FileEntity? = dao.fileByPath(path)
     suspend fun file(torrentId: Long, fileId: Long): FileEntity? = dao.file(torrentId, fileId)
 
@@ -393,8 +413,9 @@ class AccountLibrary(
      * and whether it is new.
      */
     suspend fun recordSaved(
-        torrentId: Long, fileId: Long, path: String, size: Long, absolute: java.io.File, source: String, torrentKey: String? = null,
+        torrentId: Long, fileId: Long, stored: String, size: Long, absolute: java.io.File, source: String, torrentKey: String? = null,
     ): Pair<EndpointEntity, Boolean>? {
+        val path = TreePaths.real(stored, dao.file(torrentId, fileId)?.path)
         val loc = SavedPaths.locate(absolute.path, app.softfog.tbdm.storage.SafBackend.primaryRoot.path) ?: return null
         val (endpoint, created) = ensureVolumeEndpoint(loc.volumeId)
         val key = torrentKey ?: torrentKeys()[torrentId] ?: "id:$torrentId"

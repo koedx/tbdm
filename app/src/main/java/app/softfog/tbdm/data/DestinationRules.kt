@@ -94,6 +94,13 @@ object TreePaths {
         if (segments.size > 1 && segments.first() == torrentName) segments = segments.drop(1)
         return (listOf(torrentName) + segments).joinToString("/")
     }
+
+    /**
+     * TorBox's own path [real] of a file when [stored] is that path with the torrent's display name
+     * in front (what Library rows show, and what they queued before 0.7.44); else [stored]. Only
+     * TorBox's path may decide a place on disk: a display name can be a site's whole tag list.
+     */
+    fun real(stored: String, real: String?): String = if (real != null && stored.endsWith("/$real")) real else stored
 }
 
 /**

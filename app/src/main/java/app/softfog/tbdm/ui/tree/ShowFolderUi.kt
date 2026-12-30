@@ -200,8 +200,8 @@ fun OrganizeShowsDialog(vm: LibraryViewModel, onDismiss: () -> Unit) {
         title = { Text("Tidy existing files") },
         text = {
             when {
-                p == null -> Text("Looking for downloaded episodes outside show folders or with untidy paths…")
-                p.groups.isEmpty() && p.unknown.isEmpty() -> Text("Every downloaded show is already in its show folder, with tidy paths.")
+                p == null -> Text("Looking for downloaded files outside show folders or with untidy paths…")
+                p.groups.isEmpty() && p.unknown.isEmpty() -> Text("Every downloaded show is already in its show folder, and every path is tidy.")
                 else -> LazyColumn(Modifier.heightIn(max = 420.dp)) {
                     item {
                         Text(
@@ -215,10 +215,10 @@ fun OrganizeShowsDialog(vm: LibraryViewModel, onDismiss: () -> Unit) {
                         item(key = "g:$show") {
                             Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Checkbox(checked = show !in unticked, onCheckedChange = { on -> unticked = if (on) unticked - show else unticked + show })
-                                Column(Modifier.weight(1f).clickable { collect = torrents.map { it.torrentId } }) {
+                                Column(Modifier.weight(1f).clickable(enabled = torrents.all { it.place != null }) { collect = torrents.map { it.torrentId } }) {
                                     Text(show, style = MaterialTheme.typography.titleSmall)
                                     Text(
-                                        "${torrents.size} torrent(s) · ${app.softfog.tbdm.download.formatBytes(torrents.sumOf { it.bytes })} · tap to rename or change",
+                                        "${torrents.size} torrent(s) · ${app.softfog.tbdm.download.formatBytes(torrents.sumOf { it.bytes })}" + if (torrents.all { it.place != null }) " · tap to rename or change" else "",
                                         style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
@@ -228,7 +228,7 @@ fun OrganizeShowsDialog(vm: LibraryViewModel, onDismiss: () -> Unit) {
                             Column(Modifier.fillMaxWidth().padding(start = 48.dp, bottom = 2.dp)) {
                                 Text(t.name, style = MaterialTheme.typography.bodySmall)
                                 Text(
-                                    "→ " + (t.place?.folder?.replace("/", " › ") ?: "?") + when {
+                                    "→ " + (t.place?.folder?.replace("/", " › ") ?: t.sorted ?: "?") + when {
                                         t.tidyOnly -> " (already there; paths tidied)"
                                         t.place?.flat == true -> " (its own folder left out)"
                                         else -> ""

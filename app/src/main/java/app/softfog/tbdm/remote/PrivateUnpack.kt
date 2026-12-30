@@ -3,7 +3,6 @@ package app.softfog.tbdm.remote
 import android.content.Context
 import app.softfog.tbdm.data.Categorizer
 import app.softfog.tbdm.data.Category
-import app.softfog.tbdm.data.TreePaths
 import app.softfog.tbdm.log.AppLog
 import app.softfog.tbdm.storage.StorageRouter
 import app.softfog.tbdm.storage.Volumes
@@ -74,7 +73,7 @@ class PrivateUnpack(private val context: Context, private val storage: StorageRo
             runCatching {
                 val root = rootOf(item.blob) ?: error("${item.blob.path} isn't under Download/torbox")
                 val folder = categories[m.torrentId to m.torrentName]?.folder
-                val target = File(if (folder != null) File(root, folder) else root, TreePaths.of(m.torrentName, m.path))
+                val target = File(if (folder != null) File(root, folder) else root, m.path)
                 if (target.exists()) error("$name: a file is already at ${target.path}; the private file is left as it is")
                 restore(item, bundle)
                 storage.backendFor(target).moveWithin(item.blob, target)
