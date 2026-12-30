@@ -8,6 +8,7 @@ starts with its highlights; changes land in Unreleased with the commit that make
 ## [Unreleased]
 
 ### Highlights
+- Updates from inside the app download only what really changed, about 1 MB instead of 5.5 MB, starting with the first update after this version (SoftFog Core 0.10.0)
 - Shows are tidier on disk, and no tag is lost: every episode goes to Show › Season 01 [1080p WEB-DL x265] › file, also from packs with several seasons or a folder per season inside. Tags that every episode repeats are written once, on the season folder; a tag only one episode has stays in its name
 - Smart rename puts the show, season and episode in front and keeps the rest of the old name word for word. It no longer asks when there is nothing it can rename
 - Every tidied or renamed file is listed with its original name in tidy-names.txt, in the show's folder (or Movies). ↶ Restore original names… in a torrent's details puts the originals back
