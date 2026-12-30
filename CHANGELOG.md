@@ -8,6 +8,7 @@ starts with its highlights; changes land in Unreleased with the commit that make
 ## [Unreleased]
 
 ### Highlights
+- Show rules have their own screen, Settings → Tidy paths → Show rules: see what each one matches, drag them into order, and test or build them. Test shows live what a pattern does to your library, with each part in colour; Build writes the pattern from a real name when you tap what each piece is; Explain and Reference say what the signs mean. Mark names that must or must not match, and TBxDM tells you when a rule no longer does that. A pattern that could hang the app is refused
 - TBxDM's own backups are in one hidden folder, torbox/.tbdm, instead of loose in the download folder, so they aren't deleted by accident. The Archive gets a second copy in your default folder when that is on a card, and a missing copy is written again when TBxDM starts. The old files go once the new ones are written
 - Updates from inside the app download only what really changed, about 1 MB instead of 5.5 MB, starting with the first update after this version (SoftFog Core 0.10.0)
 - Shows are tidier on disk, and no tag is lost: every episode goes to Show › Season 01 [1080p WEB-DL x265] › file, also from packs with several seasons or a folder per season inside. Tags that every episode repeats are written once, on the season folder; a tag only one episode has stays in its name

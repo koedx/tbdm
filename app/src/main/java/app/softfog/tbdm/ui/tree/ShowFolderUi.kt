@@ -32,9 +32,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import app.softfog.tbdm.data.ShowChoice
 import app.softfog.tbdm.data.ShowFolders
 import app.softfog.tbdm.data.ShowRule
+import app.softfog.tbdm.ui.rules.RuleEditor
 import kotlinx.coroutines.delay
 
 /**
@@ -83,12 +86,23 @@ fun CollectShowDialog(vm: LibraryViewModel, torrentIds: List<Long>, onDismiss: (
     val d = draft ?: return
     var template by rememberSaveable(d) { mutableStateOf(d.rule.template) }
     var pattern by rememberSaveable(d) { mutableStateOf(d.rule.pattern) }
+    var examples by remember(d) { mutableStateOf(d.rule.examples) }
     var advanced by rememberSaveable(d) { mutableStateOf(false) }
+    // The rule tester, over this dialog; what it gives back is checked, so nothing unchecked runs here.
+    var testing by rememberSaveable(d) { mutableStateOf(false) }
     var keep by rememberSaveable(d) { mutableStateOf(true) }
-    val patternError = remember(pattern) { ShowFolders.patternError(pattern) }
     val groups = remember(pattern) { ShowFolders.groupNames(pattern) }
     val unknown = remember(template, groups) { ShowFolders.unknownTokens(template, groups) }
-    val rule = ShowRule(d.rule.id, pattern, template)
+    val rule = d.rule.copy(pattern = pattern, template = template, examples = examples)
+    if (testing) {
+        Dialog(onDismissRequest = {}, properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false, dismissOnBackPress = false)) {
+            RuleEditor(
+                vm, rule, torrentIds, title = "Test and build", saveLabel = "Use",
+                onSave = { pattern = it.pattern; template = it.template; examples = it.examples; testing = false }, onClose = { testing = false },
+            )
+        }
+        return
+    }
     val firstName by produceState("", torrentIds) { value = vm.torrentNameOf(torrentIds.firstOrNull() ?: 0) }
     // The folder the first picked torrent gets: by the pattern, else the template from what the parser reads.
     val folder = remember(rule, firstName) {
@@ -123,14 +137,8 @@ fun CollectShowDialog(vm: LibraryViewModel, torrentIds: List<Long>, onDismiss: (
                 }
                 TextButton(onClick = { advanced = !advanced }) { Text(if (advanced) "Hide advanced" else "Advanced: pattern") }
                 if (advanced) {
-                    OutlinedTextField(
-                        value = pattern, onValueChange = { pattern = it },
-                        label = { Text("Pattern (regular expression)") },
-                        textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                        supportingText = { Text(patternError ?: "Named groups such as (?<title>…) become {title} in the folder name") },
-                        isError = patternError != null,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                    Text(pattern, style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
+                    TextButton(onClick = { testing = true }) { Text("Test and build…") }
                     if (d.existing) TextButton(onClick = { vm.forgetShowRule(d.rule.id); onDismiss() }) { Text("Forget this show rule") }
                 }
                 val list = matches

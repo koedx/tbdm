@@ -20,7 +20,8 @@ Kept equal to `SettingsRegistry` (`ui/settings/SettingsRegistry.kt`) by `Setting
 | `retries` | Downloads | Session | Retries | prefs `downloads/retries`, `retryMaxWait`, `lazyRounds` | yes |
 | `batterySaver` | Downloads | Session | Battery saver | prefs `power/saver` | yes |
 | `autoSort` | Tidy paths | Session | Sort into Shows, Movies, Audiobooks | library meta `auto_sort` | yes |
-| `showFolders` | Tidy paths | Session | One folder per show | library meta `show_folders`, `show_rules` | yes |
+| `showFolders` | Tidy paths | Session | One folder per show | library meta `show_folders` | yes |
+| `showRules` | Tidy paths | Session | Show rules | library meta `show_rules` | no |
 | `smartRename` | Tidy paths | Session | Smart rename | library meta `smart_rename` | no |
 | `downloadLocation` | Storage | Session | Download location | DataStore `destination` | yes |
 | `storageAccess` | Storage | Session | Storage access | Android permission | no |

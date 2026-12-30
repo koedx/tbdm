@@ -10,7 +10,15 @@ import app.softfog.tbdm.ui.names.ReleaseName
  * pattern has no group of that name. Kept in the library's meta table as JSON ([ShowFolders.META_RULES]).
  */
 @kotlinx.serialization.Serializable
-data class ShowRule(val id: Long, val pattern: String, val template: String = ShowFolders.DEFAULT_TEMPLATE)
+data class ShowRule(
+    val id: Long, val pattern: String, val template: String = ShowFolders.DEFAULT_TEMPLATE,
+    /** Names the user marked "must match" or "must not" in the rule tester; since 0.7.43. */
+    val examples: List<RuleExample> = emptyList(),
+)
+
+/** A name a show rule must match, or must not ([matches] false). */
+@kotlinx.serialization.Serializable
+data class RuleExample(val name: String, val matches: Boolean)
 
 /**
  * Where a torrent goes inside `Shows/`: [folder] is a path below the sorting folder ("Severance (2022)",
@@ -49,6 +57,10 @@ object ShowFolders {
         text?.let { runCatching { json.decodeFromString<List<ShowRule>>(it) }.getOrNull() }.orEmpty()
 
     fun encodeRules(rules: List<ShowRule>): String = json.encodeToString(rules)
+
+    /** [rules] with [rule] in the place it had (the first match wins, so an edit keeps the order), or last when it is new. */
+    fun put(rules: List<ShowRule>, rule: ShowRule): List<ShowRule> =
+        if (rules.any { it.id == rule.id }) rules.map { if (it.id == rule.id) rule else it } else rules + rule
 
     // ---- detection ----
 
@@ -105,14 +117,14 @@ object ShowFolders {
     }
 
     /** The names a show is read from: the torrent's, then its main video's when it has one. */
-    private fun names(torrentName: String, files: List<Categorizer.Entry>): List<String> =
+    internal fun names(torrentName: String, files: List<Categorizer.Entry>): List<String> =
         listOfNotNull(torrentName, mainVideos(files).singleOrNull()?.path?.substringAfterLast('/')).distinct()
 
     /** One main video with an episode in its name: a single episode, which goes to its season folder. */
-    private fun single(names: List<String>, files: List<Categorizer.Entry>): Boolean =
+    internal fun single(names: List<String>, files: List<Categorizer.Entry>): Boolean =
         mainVideos(files).size == 1 && names.any { n -> ReleaseName.parse(n)?.episodes?.isNotEmpty() == true }
 
-    private fun byRule(rule: ShowRule, names: List<String>, single: Boolean, parse: (String) -> ReleaseInfo? = ReleaseName::parse): ShowPlace? {
+    internal fun byRule(rule: ShowRule, names: List<String>, single: Boolean, parse: (String) -> ReleaseInfo? = ReleaseName::parse): ShowPlace? {
         val regex = compile(rule.pattern) ?: return null
         for (n in names) {
             val groups = match(regex, rule.pattern, n) ?: continue
@@ -259,7 +271,7 @@ object ShowFolders {
     }
 
     /** Letters and digits as they are; anything else escaped with a backslash, which ICU and the JVM read alike. */
-    private fun escape(word: String): String = buildString { word.forEach { c -> if (c.isLetterOrDigit()) append(c) else append('\\').append(c) } }
+    internal fun escape(word: String): String = buildString { word.forEach { c -> if (c.isLetterOrDigit()) append(c) else append('\\').append(c) } }
 
     /** The show title the parser finds in [name], for the Collect sheet's first guess. */
     fun guessTitle(name: String): String? = ReleaseName.parse(name)?.title

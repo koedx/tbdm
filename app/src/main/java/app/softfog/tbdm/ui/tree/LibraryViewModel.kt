@@ -497,7 +497,7 @@ class LibraryViewModel(
             val choices = torrentIds.associateWith { id ->
                 app.softfog.tbdm.data.ShowChoice.of(sf.collect(rule, repo.torrentName(id).orEmpty(), repo.categoryFiles(id), folder))
             }
-            val rules = repo.showRulesNow().filterNot { it.id == rule.id }.let { if (keep && sf.patternError(rule.pattern) == null) it + rule else it }
+            val rules = repo.showRulesNow().let { if (keep && sf.patternError(rule.pattern) == null) sf.put(it, rule) else it.filterNot { r -> r.id == rule.id } }
             ask(showAsk(choices, rules))
         }
     }
@@ -520,6 +520,26 @@ class LibraryViewModel(
         // Nothing downloaded yet: its places are decided now, so the choice has a row to be kept in.
         if (remote == null) repo.freezeCategory(torrentId, destination.value)
         return showAsk(mapOf(torrentId to app.softfog.tbdm.data.ShowChoice.Restore), null, tidy = true)
+    }
+
+    /** The rule tester's report on [rule] (spec 17-auto-sorting.md, Rule tester), over the whole library; [picked] torrents are listed first. */
+    suspend fun testShowRule(rule: app.softfog.tbdm.data.ShowRule, picked: Set<Long>): app.softfog.tbdm.data.RuleTest.Report = withContext(Dispatchers.Default) {
+        val files = repo.filesNow().groupBy { it.torrentId }
+        val torrents = repo.torrentNames().map { (id, name) -> app.softfog.tbdm.data.RuleTest.Torrent(id, name, files[id].orEmpty().map { Categorizer.Entry(it.path, it.size) }) }
+        app.softfog.tbdm.data.RuleTest.run(rule, repo.showRulesNow(), torrents, picked)
+    }
+
+    /** Every torrent's name, for the rule builder. */
+    suspend fun torrentNamesNow(): List<String> = repo.torrentNames().values.distinct().sortedBy { it.lowercase() }
+
+    /** Saves a show rule in its place, or last when it is new. Torrents already placed stay. */
+    fun saveShowRule(rule: app.softfog.tbdm.data.ShowRule) {
+        viewModelScope.launch { ask(showAsk(emptyMap(), app.softfog.tbdm.data.ShowFolders.put(repo.showRulesNow(), rule))) }
+    }
+
+    /** The order show rules are tried in, by id. */
+    fun orderShowRules(ids: List<Long>) {
+        viewModelScope.launch { ask(showAsk(emptyMap(), repo.showRulesNow().sortedBy { r -> ids.indexOf(r.id).let { if (it < 0) Int.MAX_VALUE else it } })) }
     }
 
     /** Removes a smart show folder; torrents it placed keep their folder (D-137). */
@@ -627,7 +647,7 @@ class LibraryViewModel(
             }
         }
         val label = given ?: when (shows.size) {
-            0 -> "Smart show folders"
+            0 -> "Show rules"
             1 -> repo.torrentName(shows.keys.first()).orEmpty()
             else -> "${shows.size} torrents"
         }
@@ -1731,7 +1751,7 @@ class LibraryViewModel(
                 reconcileJobs(File(destination.value))
                 _messages.send(
                     when {
-                        ask.shows != null && ask.shows.isEmpty() -> "Smart show folders saved"
+                        ask.shows != null && ask.shows.isEmpty() -> "Show rules saved"
                         ask.shows != null && ask.moves.isEmpty() -> "${ask.label}: ${ask.target}"
                         ask.category != null && ask.moves.isEmpty() -> "${ask.label}: sorted into ${ask.target}"
                         ask.moves.isEmpty() -> if (ask.newDestination == null) "${ask.label}: destination reset to inherited" else "${ask.label}: files go to ${ask.newDestination}"

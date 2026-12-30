@@ -73,7 +73,7 @@ object SelfCheckCatalog {
         CheckDef("sd-grants", STORAGE, "SD card grants (Android 10)", listOf("D-031", "D-038", "D-067")),
         CheckDef("backups", DATA, "Queue backup and archive file", listOf("D-032", "D-039", "D-071", "D-099", "20261230T1009Z-backup-folder")),
         CheckDef("leftovers", DATA, "Leftover temporary files", listOf("D-003", "D-079", "20261230T1009Z-backup-folder")),
-        CheckDef("show-folders", DATA, "Show folders", listOf("D-137", "D-139", "D-142", "D-143", "20261230T0801Z-tidy-names-lose-nothing")),
+        CheckDef("show-folders", DATA, "Show folders", listOf("D-137", "D-139", "D-142", "D-143", "20261230T0801Z-tidy-names-lose-nothing", "20261230T1024Z-show-rule-tester")),
         CheckDef("api-key", NETWORK, "API key", listOf("D-007")),
         CheckDef("network", NETWORK, "Connection and TorBox", listOf("D-009", "D-104")),
         CheckDef("queue-health", QUEUE, "Queue health", listOf("D-033", "D-064", "D-104", "D-118")),

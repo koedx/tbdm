@@ -65,6 +65,9 @@ import kotlinx.coroutines.launch
 @Composable
 fun RemoteSettingsScreen(
     client: RemoteClient,
+    /** The host's show rules, from the mirror. */
+    showRules: Int,
+    onOpenShowRules: () -> Unit,
     onBack: () -> Unit,
     onOpenAccounts: () -> Unit,
     onOpenRemoteAccess: () -> Unit,
@@ -147,7 +150,10 @@ fun RemoteSettingsScreen(
                     item(key = def.id) {
                         val value = values?.get(def.id)
                         val stale = if (!connected) receivedAt?.let { " · as of ${LocalTime.dateTime(it)}" } ?: "" else ""
+                        val rules = def.id == "showRules"
                         val (summary, enabled) = when {
+                            // Read from the mirror, changed through setShows; only an Owner changes how the host sorts.
+                            rules && role == app.softfog.tbdm.remote.Role.Owner -> app.softfog.tbdm.ui.settings.showRulesSummary(showRules) + stale to connected
                             !def.remote -> "Change this on $host" to false
                             info == null -> "Not received from $host yet" to false
                             // Roles (D-120): a Guest isn't sent the host's settings; a Viewer sees them read only.
@@ -166,7 +172,7 @@ fun RemoteSettingsScreen(
                                 { Switch(checked = SettingValues.parseOnOff(value) == true, onCheckedChange = null, enabled = enabled) }
                             } else null,
                             modifier = Modifier.clickable(enabled = enabled) {
-                                if (switch) send(def.id, SettingValues.onOff(SettingValues.parseOnOff(value) != true)) else dialog = def.id
+                                if (rules) onOpenShowRules() else if (switch) send(def.id, SettingValues.onOff(SettingValues.parseOnOff(value) != true)) else dialog = def.id
                             },
                         )
                     }
