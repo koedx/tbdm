@@ -51,6 +51,14 @@ class PatternBuilderTest {
         assertEquals("05", groups(build("Taskmaster 3x05 720p HDTV"), "Taskmaster - 4x05")!!["episode"])
     }
 
+    /** The parser leaves a site's name out, but a show rule sees the whole name. */
+    @Test
+    fun aSiteNameInFrontIsAllowedButNotRequired() {
+        val b = build("www.UIndex.org - Slow Horses S04E02 1080p WEB-DL")
+        assertEquals("Slow Horses", b.template)
+        assertEquals("04", groups(b, "Slow.Horses.S04E03.720p")!!["season"])
+    }
+
     @Test
     fun anythingAsTitleTakesTheNameFromTheTorrent() {
         val b = build("[Grp] Some Show - 07 (1080p)") { p ->
