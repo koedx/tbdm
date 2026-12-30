@@ -172,4 +172,27 @@ class TidyShowsTest {
         assertEquals("www UIndex org - Slow Horses/Season 04", again("www UIndex org - Slow Horses", "user"))
         assertEquals("My Spies/Season 04", again("My Spies", "auto"))
     }
+
+    /** A torrent whose display name isn't its folder: the Library's rows start with the display name, disk paths must not. */
+    @Test fun theDisplayNameNeverBecomesAFolder() = runBlocking {
+        val display = "[Grp] Harbor Lights - S02 (720p) {Tags;A=ja,en;S=ja,en,ar;}"
+        val raws = (1..2).map { "Harbor.Lights.S02.720p-Grp/Harbor.Lights.S02E0$it.720p-Grp.mkv" }
+        val row = TreePaths.of(display, raws[0])
+        assertEquals("$display/${raws[0]}", row)
+        assertEquals(raws[0], TreePaths.real(row, raws[0]))
+        assertEquals("film.mkv", TreePaths.real("Some Film/film.mkv", "film.mkv"))
+        assertEquals("other/file.mkv", TreePaths.real("other/file.mkv", raws[0]))
+        assertEquals(row, TreePaths.real(row, null))
+        val p = Placement(RuleIndex(emptyList()), mapOf(1L to display), mapOf(1L to "k"), emptyMap(), true, true, emptyList(), { Category.Shows }, { raws.map { Categorizer.Entry(it, 1) } }, { false })
+        suspend fun at(path: String) = p.resolve(QueueItemEntity(1, 1, 0, path, 1), "/d").file(path).path
+        assertEquals("/d/Shows/Harbor Lights/Season 02 [720p-Grp]/Harbor.Lights.S02E01.mkv", at(TreePaths.real(row, raws[0])))
+        // What older versions queued: found where it was written until Tidy existing files… moves it.
+        assertEquals("/d/Shows/Harbor Lights/$row", at(row))
+    }
+
+    @Test fun pathsOnlyTidiesATorrentThatIsNoShow() {
+        val row = TorrentCategoryEntity("k", Category.Movies.name, "auto", "t0", tidy = false)
+        assertEquals(row.copy(tidy = true, tidyRules = TidyPaths.CURRENT), ShowChoice.PathsOnly.applyTo(row, "k", "t1"))
+        assertNull(ShowChoice.PathsOnly.applyTo(null, "k", "t1"))
+    }
 }

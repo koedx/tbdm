@@ -527,6 +527,13 @@ interface LibraryDao {
     @Query("UPDATE queue_item SET state = :state, reason = :reason, bytesOnDisk = COALESCE(:bytes, bytesOnDisk), changedAt = :at WHERE torrentId = :torrentId AND fileId = :fileId")
     suspend fun setJobRow(torrentId: Long, fileId: Long, state: String, reason: String?, bytes: Long?, at: String)
 
+    /** TorBox's own path for a job or saved record that held a display name's folder too ([TreePaths.real]); the file on disk isn't touched. */
+    @Query("UPDATE queue_item SET path = :path WHERE torrentId = :torrentId AND fileId = :fileId AND owner IS NULL")
+    suspend fun setQueuePath(torrentId: Long, fileId: Long, path: String)
+
+    @Query("UPDATE saved_file SET path = :path WHERE torrentId = :torrentId AND fileId = :fileId AND path = :old")
+    suspend fun setSavedPath(torrentId: Long, fileId: Long, old: String, path: String)
+
     /** Another device's job: its link, key and blob details (D-122). */
     @Query("UPDATE queue_item SET guest = :guest WHERE torrentId = :torrentId AND fileId = :fileId")
     suspend fun setGuestRow(torrentId: Long, fileId: Long, guest: String?)
