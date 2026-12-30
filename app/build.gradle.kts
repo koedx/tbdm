@@ -1,7 +1,7 @@
 import org.gradle.api.DefaultTask
 import org.gradle.api.file.DirectoryProperty
-import org.gradle.api.file.RegularFileProperty
-import org.gradle.api.tasks.InputFile
+import org.gradle.api.provider.ListProperty
+import org.gradle.api.tasks.InputFiles
 import org.gradle.api.tasks.OutputDirectory
 import org.gradle.api.tasks.PathSensitive
 import org.gradle.api.tasks.PathSensitivity
@@ -16,10 +16,16 @@ plugins {
     alias(libs.plugins.aboutlibraries.android)
 }
 
-// Version constants. APP_VERSION is semantic; REVISION_DATE is the ISO date of the
-// revision. They are separate on purpose and are shown together in the HUD, with the CI run (D-078).
-val appVersion = "0.7.45"
-val revisionDate = "2026-12-30"
+// One notes file per release, changelog/X.Y.Z.md, starting "# X.Y.Z - YYYY-MM-DD" (softfog spec 04-changelog.md).
+val releaseNotes: List<File> = rootProject.file("changelog").listFiles { f -> f.name.matches(Regex("\\d+\\.\\d+\\.\\d+\\.md")) }.orEmpty()
+    .sortedByDescending { f -> f.name.removeSuffix(".md").split(".").map(String::toInt).let { (ma, mi, pa) -> ma * 10000 + mi * 100 + pa } }
+
+// The newest notes file sets APP_VERSION (semantic) and REVISION_DATE (ISO date, UTC). They are
+// separate on purpose and are shown together in the HUD, with the CI run (D-078).
+val (appVersion, revisionDate) = releaseNotes.first().useLines { it.first() }.let { title ->
+    Regex("# (\\d+\\.\\d+\\.\\d+) - (\\d{4}-\\d{2}-\\d{2})").matchEntire(title)?.destructured
+        ?: error("${releaseNotes.first()} must start with \"# X.Y.Z - YYYY-MM-DD\", not \"$title\"")
+}
 
 // CI's run number and commit: the in-app updater (softfog spec 02-updates.md) orders dev builds by
 // the run, and About shows both. 0 and empty for local builds.
@@ -97,19 +103,26 @@ android {
     }
 }
 
-// CHANGELOG.md from the repository root, bundled into assets for About's What's new and full
-// changelog (softfog spec 04-changelog.md).
+// The notes files, joined newest first into the changelog that About shows (softfog spec 04-changelog.md;
+// the same text as softfog's tools/release_notes.py join).
 abstract class DocAssets : DefaultTask() {
-    @get:InputFile @get:PathSensitive(PathSensitivity.NONE) abstract val changelog: RegularFileProperty
+    /** Newest first. */
+    @get:InputFiles @get:PathSensitive(PathSensitivity.NAME_ONLY) abstract val notes: ListProperty<File>
     @get:OutputDirectory abstract val outputDir: DirectoryProperty
 
-    @TaskAction fun copy() {
-        changelog.get().asFile.copyTo(outputDir.get().asFile.resolve("changelog/CHANGELOG.md").apply { parentFile.mkdirs() }, overwrite = true)
+    @TaskAction fun join() {
+        val sections = notes.get().map { f ->
+            val lines = f.readLines()
+            val (version, date) = lines.first().removePrefix("# ").split(" - ")
+            "## [$version] - $date\n\n" + lines.drop(1).joinToString("\n").trim()
+        }
+        outputDir.get().asFile.resolve("changelog/CHANGELOG.md").apply { parentFile.mkdirs() }
+            .writeText((listOf("# Changelog") + sections).joinToString("\n\n") + "\n")
     }
 }
 
 val docAssets = tasks.register<DocAssets>("docAssets") {
-    changelog.set(rootProject.layout.projectDirectory.file("CHANGELOG.md"))
+    notes.set(releaseNotes)
 }
 
 androidComponents {

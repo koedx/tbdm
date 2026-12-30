@@ -17,6 +17,7 @@ The user's global workflow is canonical in koedx/dotfiles `docs/workflow/` and a
 - The app preflights free space before downloading, states any need of 1 GiB or more up front, and leaves no temporary files behind.
 - Secrets: the TorBox API key lives only in Android Keystore-backed storage. Never log it, never write it in plaintext to files, exclude it from backups. Request URLs that carry the key are redacted before they reach any log, error or crash report.
 - The tablet (Keefe Score 7T, armeabi-v7a, low RAM, API 29) is the primary target. The app must also work on Android 11 (API 30) and later.
+- Every version is one notes file, `changelog/X.Y.Z.md`, which also sets the app's version and date (`spec/12-updates.md`, Releases); there is no `CHANGELOG.md` and no version in `app/build.gradle.kts`.
 - Application id and package: `app.softfog.tbdm`. Never change it, or choose a new namespace, without asking the user.
 - Signing uses tbdm's own keystore only. Never commit keys or passwords.
 - Build constraint: no Gradle toolchain on the tablet, so APKs build in GitHub Actions only; install them with `apd upgrade tbdm` (koedx/apkdelta's `apd` replaced the `apkdelta` command; never hand out `apkdelta` commands). APKs live only in apd's central cache, `~/dev/apkdelta/apks/tbdm/`; files outside git (captures, test data) live in `~/dev/tbdm/` beside `repo/`.
