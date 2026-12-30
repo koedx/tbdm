@@ -72,6 +72,7 @@ object SessionParity {
         "RemoteAccess" to here("pairing and hosting need this device's own prompts"),
         "UpdateHost" to Entry(Parity.Adapted, Kind.Action, Op.UPDATE, "started from here; Android's confirmation needs a tap on the host (D-116) unless Shizuku installs it silently there"),
         "Drawer" to Entry(Parity.Adapted, Kind.View, why = "Storage, Diagnostics and Settings open the host's; TorBox account, Remote access and the version footer stay this device's (D-115, D-119)"),
+        "BarStyle" to Entry(Parity.Same, Kind.View, why = "the viewing device's own choice, like its gestures"),
         "Gestures" to Entry(Parity.Adapted, Kind.View, why = "the viewing device's own edge swipe and swipe actions, like other view preferences (D-115)"),
     )
 
