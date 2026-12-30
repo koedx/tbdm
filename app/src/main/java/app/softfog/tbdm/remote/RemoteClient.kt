@@ -367,8 +367,8 @@ class RemoteClient(
         return withTimeoutOrNull(timeoutMs) { d.await() } ?: Reply(id, false, "${_peer.value.display} didn't answer").also { pending.remove(id) }
     }
 
-    suspend fun op(op: String, keys: List<JobKey>? = null, position: Int? = null, value: Long? = null, text: String? = null, torrent: Long? = null, files: List<Long>? = null, confirm: Boolean = false, timeoutMs: Long = 30_000) =
-        request({ Req(it, op, keys, torrent, files, position, value, text, confirm) }, timeoutMs)
+    suspend fun op(op: String, keys: List<JobKey>? = null, position: Int? = null, value: Long? = null, text: String? = null, torrent: Long? = null, files: List<Long>? = null, confirm: Boolean = false, setting: String? = null, timeoutMs: Long = 30_000) =
+        request({ Req(it, op, keys, torrent, files, position, value, text, confirm, setting) }, timeoutMs)
 
     /**
      * Runs [a] in the host's session controller (D-114). Hosts before 0.7.1 don't know it: the

@@ -34,7 +34,8 @@ object TidyManifest {
     /** Adds [entry] at the end of [file]; what is there is never rewritten. */
     @Throws(IOException::class)
     fun append(storage: Backend, file: File, entry: Entry) {
-        val end = if (file.isFile) file.length() else 0L
+        // Read to the end rather than asked for its size, which Android can report late after a write.
+        val end = if (file.isFile) file.readBytes().size.toLong() else 0L
         val bytes = ((if (end == 0L) HEADER else "") + entry.line()).toByteArray()
         file.parentFile?.let(storage::mkdirs)
         storage.open(file).use { h ->

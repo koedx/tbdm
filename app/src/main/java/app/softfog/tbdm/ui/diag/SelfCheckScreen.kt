@@ -14,12 +14,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -40,6 +42,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -53,6 +56,7 @@ import app.softfog.tbdm.R
 import app.softfog.tbdm.diag.CheckResult
 import app.softfog.tbdm.diag.CheckStatus
 import app.softfog.tbdm.diag.FixKind
+import app.softfog.tbdm.diag.SelfCheckCatalog
 import app.softfog.tbdm.diag.SelfCheckReport
 import app.softfog.tbdm.diag.SelfChecks
 import app.softfog.tbdm.download.StorageAccess
@@ -73,14 +77,15 @@ fun SelfCheckScreen(graph: AppGraph, onBackupNow: () -> Unit, onBack: () -> Unit
     val checks = remember { SelfChecks(context.applicationContext, graph) }
     val scope = rememberCoroutineScope()
     val snack = remember { SnackbarHostState() }
-    var results by remember { mutableStateOf<List<CheckResult>>(emptyList()) }
-    var running by remember { mutableStateOf(false) }
+    val run = remember { SelfCheckRun() }
     var runs by remember { mutableIntStateOf(0) }
     var rerunOnResume by remember { mutableStateOf(false) }
-    LaunchedEffect(runs) {
-        running = true
-        results = checks.run()
-        running = false
+    LaunchedEffect(Unit) {
+        // One run at a time: a run asked for meanwhile starts when this one ends.
+        snapshotFlow { runs }.collect {
+            run.start()
+            try { checks.run(onStart = run::checking, onStep = run::step, onResult = run::found) } finally { run.stop() }
+        }
     }
     LifecycleResumeEffect(Unit) {
         if (rerunOnResume) { rerunOnResume = false; runs++ }
@@ -112,7 +117,7 @@ fun SelfCheckScreen(graph: AppGraph, onBackupNow: () -> Unit, onBack: () -> Unit
                 title = { Text("Self-check") },
                 navigationIcon = { BackAction(onBack) },
                 actions = {
-                    TextButton(onClick = { copyReport(context, graph.peers.deviceName.value, results) }, enabled = results.isNotEmpty()) { Text("Copy report") }
+                    TextButton(onClick = { copyReport(context, graph.peers.deviceName.value, run.report) }, enabled = run.complete) { Text("Copy report") }
                 },
             )
         },
@@ -120,11 +125,11 @@ fun SelfCheckScreen(graph: AppGraph, onBackupNow: () -> Unit, onBack: () -> Unit
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
             Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedButton(onClick = { runs++ }, enabled = !running) { Text("Run again") }
-                Text(summary(results, running), style = MaterialTheme.typography.bodyMedium)
+                OutlinedButton(onClick = { runs++ }, enabled = !run.running) { Text("Run again") }
+                Text(run.summary, style = MaterialTheme.typography.bodyMedium)
             }
-            if (running) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
-            SelfCheckList(results, canFix = { true }, onFix = onFix, modifier = Modifier.weight(1f))
+            if (run.running) LinearProgressIndicator(progress = { run.fraction }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+            SelfCheckList(run, canFix = { true }, onFix = onFix, modifier = Modifier.weight(1f))
         }
     }
 }
@@ -141,16 +146,25 @@ fun HostSelfCheckScreen(remote: app.softfog.tbdm.remote.RemoteClient, onBack: ()
     val scope = rememberCoroutineScope()
     val snack = remember { SnackbarHostState() }
     val name = remote.hostName()
-    var results by remember { mutableStateOf<List<CheckResult>>(emptyList()) }
-    var running by remember { mutableStateOf(false) }
+    val state = remember { SelfCheckRun() }
     val say: (String) -> Unit = { scope.launch { snack.showSnackbar(it) } }
     val run: (String?) -> Unit = { fix ->
         scope.launch {
-            running = true
-            val r = remote.op(app.softfog.tbdm.remote.Op.SELF_CHECK, text = fix, timeoutMs = 120_000)
-            running = false
-            if (r.ok) results = r.checks.orEmpty()
-            if (!r.ok || fix != null) r.message?.let(say)
+            if (state.running) return@launch
+            state.start()
+            try {
+                // One request per check, so each result shows as it is found. The fix goes with the first.
+                for ((i, id) in SelfCheckCatalog.ids.withIndex()) {
+                    state.checking(id)
+                    val r = remote.op(app.softfog.tbdm.remote.Op.SELF_CHECK, text = fix.takeIf { i == 0 }, setting = id, timeoutMs = 120_000)
+                    if (!r.ok || (i == 0 && fix != null)) r.message?.let(say)
+                    if (!r.ok) break
+                    val got = r.checks.orEmpty()
+                    if (got.isEmpty()) state.found(SelfCheckCatalog.def(id).let { CheckResult(id, it.section, it.title, CheckStatus.Skipped, "TBxDM on $name doesn't have this check", covers = it.covers) })
+                    got.forEach(state::found)
+                    if (got.size > 1) break   // A host before 0.7.40 runs them all at once.
+                }
+            } finally { state.stop() }
         }
     }
     LaunchedEffect(remote) { run(null) }
@@ -160,7 +174,7 @@ fun HostSelfCheckScreen(remote: app.softfog.tbdm.remote.RemoteClient, onBack: ()
                 title = { Text("Self-check on $name") },
                 navigationIcon = { BackAction(onBack) },
                 actions = {
-                    TextButton(onClick = { copyReport(context, name, results) }, enabled = results.isNotEmpty()) { Text("Copy report") }
+                    TextButton(onClick = { copyReport(context, name, state.report) }, enabled = state.complete) { Text("Copy report") }
                 },
             )
         },
@@ -168,12 +182,12 @@ fun HostSelfCheckScreen(remote: app.softfog.tbdm.remote.RemoteClient, onBack: ()
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
             Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedButton(onClick = { run(null) }, enabled = !running) { Text("Run again") }
-                Text(summary(results, running), style = MaterialTheme.typography.bodyMedium)
+                OutlinedButton(onClick = { run(null) }, enabled = !state.running) { Text("Run again") }
+                Text(state.summary, style = MaterialTheme.typography.bodyMedium)
             }
-            if (running) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
+            if (state.running) LinearProgressIndicator(progress = { state.fraction }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
             SelfCheckList(
-                results,
+                state,
                 canFix = { it.headless },
                 onFix = { kind -> if (kind.headless) run(kind.name) else say("Fix this on $name") },
                 modifier = Modifier.weight(1f),
@@ -182,22 +196,37 @@ fun HostSelfCheckScreen(remote: app.softfog.tbdm.remote.RemoteClient, onBack: ()
     }
 }
 
-/** "11 OK, 1 Check, 1 Info" or "Checking…". */
-fun summary(results: List<CheckResult>, running: Boolean): String =
-    if (running && results.isEmpty()) "Checking…"
-    else CheckStatus.entries.mapNotNull { s -> results.count { it.status == s }.takeIf { it > 0 }?.let { "$it ${s.word}" } }.joinToString(", ")
-
-/** The results by section, each with its status icon, its details and its Fix. */
+/** The results by section, in the catalog's order. Every check has its row from the start: waiting, being checked, or its result. */
 @Composable
-fun SelfCheckList(results: List<CheckResult>, canFix: (FixKind) -> Boolean, onFix: (FixKind) -> Unit, modifier: Modifier = Modifier) {
-    val sections = results.groupBy { it.section }
+fun SelfCheckList(run: SelfCheckRun, canFix: (FixKind) -> Boolean, onFix: (FixKind) -> Unit, modifier: Modifier = Modifier) {
     LazyColumn(modifier, contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        sections.forEach { (section, list) ->
+        SelfCheckCatalog.all.groupBy { it.section }.forEach { (section, list) ->
             item(key = "s-$section") {
                 Text(section, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 8.dp))
             }
-            items(list, key = { it.id }) { r -> CheckRow(r, canFix, onFix) }
+            items(list, key = { it.id }) { def ->
+                val r = run.results[def.id]
+                when {
+                    run.running && run.current == def.id -> WaitingRow(def.title, run.step ?: "Checking…", busy = true)
+                    r != null -> CheckRow(r, canFix, onFix)
+                    else -> WaitingRow(def.title, if (run.running) "Waiting" else "Not checked", busy = false)
+                }
+            }
         }
+    }
+}
+
+/** A check without a result yet: a spinner while it runs. */
+@Composable
+private fun WaitingRow(title: String, detail: String, busy: Boolean) {
+    val grey = MaterialTheme.colorScheme.onSurfaceVariant
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) else Spacer(Modifier.size(20.dp))
+            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, color = if (busy) Color.Unspecified else grey, modifier = Modifier.weight(1f))
+        }
+        Text(detail, style = MaterialTheme.typography.bodySmall, color = grey, modifier = Modifier.padding(start = 28.dp))
+        HorizontalDivider(Modifier.padding(top = 4.dp))
     }
 }
 

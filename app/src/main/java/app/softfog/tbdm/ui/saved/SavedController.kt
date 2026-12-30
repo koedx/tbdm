@@ -158,7 +158,7 @@ class SavedController(
             if (r.fingerprint != null || _states.value[SavedPaths.recordKey(r)] != SavedState.Here) continue
             val root = eps[r.endpointId]?.volumeId?.let { roots[it] } ?: continue
             currentCoroutineContext().ensureActive()
-            found[r] = runCatching { Fingerprint.of(File(root, r.relPath)) }.getOrNull() ?: continue
+            found[r] = runCatching { Fingerprint.of(File(root, r.relPath), r.size) }.getOrNull() ?: continue
         }
         if (found.isEmpty()) return
         repo.setFingerprints(found)
@@ -376,7 +376,7 @@ class SavedController(
                     val dest = resolve(QueueItemEntity(f.torrentId, f.fileId, 0, raw, f.size)).file(raw)
                     val hit = dest.takeIf { it.isFile && it.length() == f.size && it.path.startsWith(root.path) } ?: SavedPaths.find(root, setOf(f.name, dest.name), f.size, Fingerprint.fromTorBox(row?.osHash))
                     val loc = hit?.let { SavedPaths.locate(it.path, app.softfog.tbdm.storage.SafBackend.primaryRoot.path) } ?: return@mapNotNull null
-                    SavedFileEntity(e.id, loc.relPath, tk, raw, f.torrentId, f.fileId, f.size, now, "marked", runCatching { Fingerprint.of(hit) }.getOrNull())
+                    SavedFileEntity(e.id, loc.relPath, tk, raw, f.torrentId, f.fileId, f.size, now, "marked", runCatching { Fingerprint.of(hit, f.size) }.getOrNull())
                 }
             }
             repo.putSaved(rows)

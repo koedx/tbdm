@@ -109,7 +109,7 @@ class DownloadRunner(
     /** A finished file TBxDM tidied or renamed is added to its folder's `tidy-names.txt`. */
     private suspend fun listOriginal(repo: LibraryRepository, item: QueueItemEntity, placed: app.softfog.tbdm.data.Resolved, target: File) = withContext(Dispatchers.IO) {
         val entry = app.softfog.tbdm.data.TidyManifest.entry(
-            placed, item.path, repo.torrentKeys()[item.torrentId] ?: "id:${item.torrentId}", item.size, runCatching { app.softfog.tbdm.data.Fingerprint.of(target) }.getOrNull(),
+            placed, item.path, repo.torrentKeys()[item.torrentId] ?: "id:${item.torrentId}", item.size, runCatching { app.softfog.tbdm.data.Fingerprint.of(target, item.size) }.getOrNull(),
             java.time.Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS).toString(),
         ) ?: return@withContext
         val list = app.softfog.tbdm.data.TidyManifest.fileFor(placed)

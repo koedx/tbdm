@@ -43,7 +43,7 @@ object ReleaseName {
     fun parse(raw: String): ReleaseInfo? = memo(raw) { doParse(withoutSite(raw), false) }
 
     /**
-     * The parts as read before 0.7.40, when a site's name in front counted as title or group. Only
+     * The parts as read before 0.7.41, when a site's name in front counted as title or group. Only
      * for paths decided then ([app.softfog.tbdm.data.TidyPaths.V1]), which must come out the same.
      */
     fun parseV1(raw: String): ReleaseInfo? = memo("\u0000$raw") { doParse(raw, true) }
@@ -126,7 +126,7 @@ object ReleaseName {
 
         // The title ends where the first fact starts; the year counts only there or after it.
         val facts = listOfNotNull(sxe, nxn, seasons, resM, sourceM, codecM, hdrM, editionM)
-        // "Kingdom Complete Series, Season 1,2,3 S01-S03": the words before the season range count too.
+        // "Show Complete Series, Seasons 1,2 S01-S02": the words before the season range count too.
         val word = if (v1 || seasons == null) null else SEASON_WORD.find(s)
         val firstFact = listOfNotNull(facts.minOfOrNull { it.range.first }, word?.range?.first).minOrNull() ?: s.length
         val yearM = YEAR.findAll(s).lastOrNull { it.range.first <= firstFact + 1 && it.range.first > 0 }

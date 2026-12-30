@@ -169,7 +169,7 @@ class LibraryRepository(
     }
 
     /**
-     * Queues [items] for the user's own add. Files saved before whose destination is on storage that
+     * Queues [items] for the user's own add. Files whose destination is on storage that
      * isn't attached follow the default folder from now on ([DownloadAgain]). Returns those files.
      */
     suspend fun enqueueToDownload(items: List<QueueItemEntity>, defaultDestination: String): List<DownloadAgain.Released> {
@@ -182,11 +182,9 @@ class LibraryRepository(
     suspend fun releaseDetached(items: List<QueueItemEntity>, defaultDestination: String): List<DownloadAgain.Released> {
         if (items.isEmpty()) return emptyList()
         val names = torrentNames()
-        val keys = torrentKeys()
-        val saved = savedNow().mapTo(HashSet()) { SavedPaths.fileKey(it.torrentKey, it.path) }
         val rules = RuleIndex(rulesNow())
         val attached = app.softfog.tbdm.download.StorageAccess::attached
-        val again = items.map { DownloadAgain.Item(it.torrentId, TreePaths.of(names[it.torrentId] ?: "", it.path), SavedPaths.fileKey(keys[it.torrentId] ?: "id:${it.torrentId}", it.path) in saved) }
+        val again = items.map { DownloadAgain.Item(it.torrentId, TreePaths.of(names[it.torrentId] ?: "", it.path)) }
         val released = DownloadAgain.release(again, rules, defaultDestination, attached)
         DownloadAgain.kept(again, released, rules, defaultDestination, attached).forEach { line -> app.softfog.tbdm.log.AppLog.i("Destination") { line } }
         released.forEach { r ->

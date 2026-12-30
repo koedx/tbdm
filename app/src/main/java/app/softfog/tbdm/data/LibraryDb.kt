@@ -313,7 +313,7 @@ data class TorrentCategoryEntity(
     val tidy: Boolean? = null,
     /**
      * Which tidy rules its paths were decided with (schema 14): [TidyPaths.V1] … [TidyPaths.CURRENT].
-     * Null on a tidied row from before 0.7.40 means [TidyPaths.V1]; its files stay found there.
+     * Null on a tidied row from before 0.7.41 means [TidyPaths.V1]; its files stay found there.
      */
     val tidyRules: Int? = null,
 ) {

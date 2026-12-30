@@ -97,29 +97,26 @@ object TreePaths {
 }
 
 /**
- * Downloading a saved file again (spec 09-storage.md): its old destination rule may still point at a
- * card that is out, often the pin a change of the default folder left on it (D-070). Such a file
- * would wait for a card the user has replaced, so it follows the default folder instead.
+ * Adding files to the queue (spec 09-storage.md): a destination rule may point at a card that is
+ * out, often the pin a change of the default folder left on finished files (D-070). A file added
+ * now would wait for a card that isn't there, so it follows the default folder instead.
  */
 object DownloadAgain {
-    /** A file being queued: its tree path (rule key), and whether a saved copy of it is on record. */
-    data class Item(val torrentId: Long, val treePath: String, val savedBefore: Boolean)
+    /** A file being queued: its tree path is the rule key. */
+    data class Item(val torrentId: Long, val treePath: String)
 
     /** A file that leaves the folder [from], whose storage isn't attached, for the default folder. */
     data class Released(val torrentId: Long, val treePath: String, val from: String)
 
     /**
-     * Which of [items] get a [FOLLOW_DEFAULT] rule. A torrent's items go together: when one of them
-     * was saved before, new files beside it don't stay behind on the missing card. A file with a
-     * rule of its own goes too, saved record or not: that is the pin of an earlier download. Other
-     * files keep a rule on their torrent or folder (the card may be put back), and nothing changes
+     * Which of [items] get a [FOLLOW_DEFAULT] rule of their own: each whose folder is on storage that
+     * isn't attached. Rules on the torrent or a folder stay for its other files, and nothing changes
      * while the default folder's own storage is out.
      */
     fun release(items: List<Item>, rules: RuleIndex, default: String, attached: (String) -> Boolean): List<Released> {
-        val again = items.filter { it.savedBefore }.mapTo(HashSet()) { it.torrentId }
         if (items.isEmpty() || !attached(default)) return emptyList()
         val seen = HashMap<String, Boolean>()
-        return items.filter { it.torrentId in again || !rules.own(it.torrentId, it.treePath).isNullOrEmpty() }.mapNotNull { i ->
+        return items.mapNotNull { i ->
             val r = rules.resolve(i.torrentId, i.treePath, default)
             if (r.followsDefault || seen.getOrPut(volumeKey(r.base)) { attached(r.base) }) null
             else Released(i.torrentId, i.treePath, r.base)
@@ -132,11 +129,7 @@ object DownloadAgain {
         return items.filter { (it.torrentId to it.treePath) !in gone }
             .map { rules.resolve(it.torrentId, it.treePath, default) }.filter { !it.followsDefault }
             .groupingBy { it.base }.eachCount().map { (base, n) ->
-                val why = when {
-                    attached(base) -> "its storage is attached"
-                    !attached(default) -> "its storage isn't attached, and neither is the default folder's"
-                    else -> "its storage isn't attached, but these files were never saved and the rule is on their torrent or folder"
-                }
+                val why = if (attached(base)) "its storage is attached" else "its storage isn't attached, and neither is the default folder's"
                 "$n file(s) keep their folder $base: $why"
             }
     }

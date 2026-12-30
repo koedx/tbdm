@@ -1668,7 +1668,7 @@ class LibraryViewModel(
                             val r = resolve(m.item)
                             val list = app.softfog.tbdm.data.TidyManifest.fileFor(r)
                             if (r.file(m.item.path).path == m.to.path) app.softfog.tbdm.data.TidyManifest.entry(
-                                r, m.item.path, keys[m.item.torrentId] ?: "id:${m.item.torrentId}", m.item.size, app.softfog.tbdm.data.Fingerprint.of(m.to),
+                                r, m.item.path, keys[m.item.torrentId] ?: "id:${m.item.torrentId}", m.item.size, runCatching { app.softfog.tbdm.data.Fingerprint.of(m.to, m.item.size) }.getOrNull(),
                                 java.time.Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS).toString(), always = list.isFile,
                             )?.let { app.softfog.tbdm.data.TidyManifest.append(storage.backendFor(list), list, it) }
                         }.onFailure { e -> AppLog.e("Move", e) { "Couldn't add ${m.to.path} to the list of original names" } }

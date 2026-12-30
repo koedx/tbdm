@@ -20,8 +20,10 @@ object Fingerprint {
     private const val SHA = "sha256:"
 
     @Throws(IOException::class)
-    fun of(file: File): String = RandomAccessFile(file, "r").use { f ->
+    fun of(file: File, expected: Long? = null): String = RandomAccessFile(file, "r").use { f ->
         val size = f.length()
+        // Right after a write Android can report an old size: no fingerprint then, rather than a wrong one.
+        if (expected != null && size != expected) throw IOException("${file.name} reads as $size bytes, not $expected")
         if (size < 2 * EDGE) {
             val all = ByteArray(size.toInt()).also(f::readFully)
             return@use SHA + MessageDigest.getInstance("SHA-256").digest(all).joinToString("") { "%02x".format(it) }

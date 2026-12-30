@@ -127,7 +127,7 @@ data class Req(
     val text: String? = null,
     /** Set when the user confirmed a question the host asked in a reply ([Reply.ask]). */
     val confirm: Boolean = false,
-    /** [Op.SETTING]: the registry id of the setting; its new value is in [text] (D-109). */
+    /** [Op.SETTING]: the registry id of the setting; its new value is in [text] (D-109). [Op.SELF_CHECK]: the one check to run; null = all. */
     val setting: String? = null,
     /** [Op.ACT]: the action the host's session controller runs for this device (D-114). */
     val act: Act? = null,

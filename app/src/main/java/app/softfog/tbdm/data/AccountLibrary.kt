@@ -236,7 +236,7 @@ class AccountLibrary(
         val row = dao.categoriesNow().firstOrNull { it.torrentKey == key }
         // Tidy paths (D-142) are decided with the category: on when nothing of the torrent has started.
         val tidy = row?.tidy ?: !hasStarted(torrentId)
-        // With the rules of today; a row tidied before 0.7.40 keeps null, read as the first ones.
+        // With the rules of today; a row tidied before 0.7.41 keeps null, read as the first ones.
         val tidyRules = if (row?.tidy == null && tidy) TidyPaths.CURRENT else row?.tidyRules
         // A pre-schema-10 "none" (D-140) is decided now when nothing of the torrent has started.
         if (row?.show != null && !(row.legacyNone && !hasStarted(torrentId))) {
@@ -397,7 +397,7 @@ class AccountLibrary(
         val loc = SavedPaths.locate(absolute.path, app.softfog.tbdm.storage.SafBackend.primaryRoot.path) ?: return null
         val (endpoint, created) = ensureVolumeEndpoint(loc.volumeId)
         val key = torrentKey ?: torrentKeys()[torrentId] ?: "id:$torrentId"
-        val fresh = SavedFileEntity(endpoint.id, loc.relPath, key, path, torrentId, fileId, size, nowUtc(), source, withContext(Dispatchers.IO) { runCatching { Fingerprint.of(absolute) }.getOrNull() })
+        val fresh = SavedFileEntity(endpoint.id, loc.relPath, key, path, torrentId, fileId, size, nowUtc(), source, withContext(Dispatchers.IO) { runCatching { Fingerprint.of(absolute, size) }.getOrNull() })
         // A download replaces a copy of the same file that can't be found on an attached storage
         // (Relink's Download again, D-130): that record is kept until now, then becomes this one.
         if (source == "download") replacedStale(key, path, size, loc)?.let { stale -> dao.moveSaved(stale, fresh); return endpoint to created }
