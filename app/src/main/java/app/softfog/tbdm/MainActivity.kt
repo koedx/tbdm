@@ -90,6 +90,7 @@ class MainActivity : ComponentActivity() {
                         // The drawer's Storage item opens Settings at its Storage section (D-115).
                         var settingsAt by rememberSaveable { mutableStateOf<app.softfog.tbdm.ui.settings.SettingSection?>(null) }
                         var showAccounts by rememberSaveable { mutableStateOf(false) }
+                        var showRules by rememberSaveable { mutableStateOf(false) }
                         val nav: (Dest) -> Unit = { dest = it }
                         // Back from any other view returns to Library (Material's top-level navigation).
                         if (dest != Dest.Library) androidx.activity.compose.BackHandler { dest = Dest.Library }
@@ -107,7 +108,7 @@ class MainActivity : ComponentActivity() {
                         androidx.compose.runtime.LaunchedEffect(incoming) {
                             if (incoming != null) {
                                 dest = Dest.Library; showStorage = false; showLog = false; about = AboutPage.None
-                                showSettings = false; showAccounts = false
+                                showSettings = false; showAccounts = false; showRules = false
                                 showRemoteAccess = false
                                 if (remote != null) graph.sessions.openLocal()
                             }
@@ -116,7 +117,7 @@ class MainActivity : ComponentActivity() {
                         // A drawer item replaces whatever secondary screen is open.
                         val closeScreens = {
                             showStorage = false; showLog = false; about = AboutPage.None
-                            showSettings = false; showAccounts = false; showRemoteAccess = false; settingsAt = null
+                            showSettings = false; showAccounts = false; showRules = false; showRemoteAccess = false; settingsAt = null
                         }
                         // The drawer's stats (D-140): read when it opens and on ⟳, never polled.
                         var drawerStats by androidx.compose.runtime.remember { mutableStateOf<app.softfog.tbdm.ui.remote.DrawerStats?>(null) }
@@ -151,8 +152,8 @@ class MainActivity : ComponentActivity() {
                             drawerContent = {
                                 app.softfog.tbdm.ui.remote.SessionsDrawerSheet(
                                     graph, remoteId,
-                                    onLocal = { graph.sessions.openLocal(); showRemoteAccess = false; showSettings = false; closeDrawer() },
-                                    onOpen = { graph.sessions.open(it); showRemoteAccess = false; showSettings = false; closeDrawer() },
+                                    onLocal = { graph.sessions.openLocal(); showRemoteAccess = false; showSettings = false; showRules = false; closeDrawer() },
+                                    onOpen = { graph.sessions.open(it); showRemoteAccess = false; showSettings = false; showRules = false; closeDrawer() },
                                     onAdd = { addSession = true; closeDrawer() },
                                     onRemoteAccess = { closeScreens(); showRemoteAccess = true; closeDrawer() },
                                     onStorage = { closeScreens(); settingsAt = app.softfog.tbdm.ui.settings.SettingSection.Storage; showSettings = true; closeDrawer() },
@@ -168,7 +169,7 @@ class MainActivity : ComponentActivity() {
                         ) {
                             val density = androidx.compose.ui.platform.LocalDensity.current
                             // Only the main views, where ☰ is; sub-screens keep their edges.
-                            val onMainView = !(showSettings || showAccounts || showStorage || showLog || about != AboutPage.None || showRemoteAccess)
+                            val onMainView = !(showSettings || showAccounts || showRules || showStorage || showLog || about != AboutPage.None || showRemoteAccess)
                             androidx.compose.foundation.layout.Box(
                                 androidx.compose.ui.Modifier.fillMaxSize().then(
                                     androidx.compose.ui.Modifier.edgeSwipeToOpen(gestures.drawerSwipe && !drawer.isOpen && onMainView, density) { drawerScope.launch { drawer.open() } },
@@ -192,9 +193,13 @@ class MainActivity : ComponentActivity() {
                                         showLog -> DiagnosticsScreen(graph, onBackupNow = vm::backupNow, onBack = { showLog = false })
                                         about == AboutPage.About -> AboutScreen(onBack = { about = AboutPage.None }, onLicenses = { about = AboutPage.Licenses })
                                         about == AboutPage.Licenses -> LicensesScreen(onBack = { about = AboutPage.About })
+                                        // Opened from either Settings; the view model is the session's.
+                                        showRules -> app.softfog.tbdm.ui.rules.ShowRulesScreen(v, onBack = { showRules = false })
                                         // An attached session's Settings: the host's session settings and this device's own (D-109).
                                         showSettings && onHost -> app.softfog.tbdm.ui.remote.RemoteSettingsScreen(
                                             remote!!,
+                                            showRules = v.showRules.collectAsStateWithLifecycle().value.size,
+                                            onOpenShowRules = { showRules = true },
                                             onBack = { showSettings = false },
                                             onOpenAccounts = { showAccounts = true },
                                             onOpenRemoteAccess = { showRemoteAccess = true },
@@ -207,6 +212,7 @@ class MainActivity : ComponentActivity() {
                                             onOpenAccounts = { showAccounts = true },
                                             // Storage volumes and their grants need the host's own system dialogs (D-114).
                                             onOpenStorage = { if (onHost) v.say("Storage volumes and their grants are checked on ${remote?.peer?.value?.display ?: "the host"} itself") else showStorage = true },
+                                            onOpenShowRules = { showRules = true },
                                             onOpenRemoteAccess = { showRemoteAccess = true },
                                             onOpenLog = { showLog = true },
                                             onOpenAbout = { about = AboutPage.About },

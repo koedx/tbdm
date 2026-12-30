@@ -349,6 +349,9 @@ class SelfChecks(private val context: Context, private val graph: AppGraph) {
                 val unknown = app.softfog.tbdm.data.ShowFolders.unknownTokens(r.template, app.softfog.tbdm.data.ShowFolders.groupNames(r.pattern))
                 when {
                     error != null -> "\"${r.pattern}\": $error"
+                    // Saved before the tester (0.7.43), or on another device's engine.
+                    app.softfog.tbdm.data.RuleTest.check(r.pattern, r.examples.filter { it.matches }.map { it.name })?.slow == true -> "\"${r.pattern}\": can hang on some names"
+                    r.examples.any { (app.softfog.tbdm.data.ShowFolders.compile(r.pattern)?.containsMatchIn(it.name) == true) != it.matches } -> "\"${r.template}\": a marked name does otherwise than marked"
                     unknown.isNotEmpty() -> "\"${r.template}\": no group named ${unknown.joinToString { "{$it}" }}"
                     else -> null
                 }
@@ -364,7 +367,7 @@ class SelfChecks(private val context: Context, private val graph: AppGraph) {
                 "\nSmart rename: ${repo.smartRenameNow()} · ${repo.fileNameCount()} file(s) renamed" +
                 "\nSaved files with a fingerprint, so Relink finds them under another name: ${repo.savedNow().let { s -> "${s.count { it.fingerprint != null }} of ${s.size}" }}" +
                 (if (outside > 0) "\n$outside Shows torrent(s) keep their own folder (Tidy existing files… in the Library's ⋮ can bring them in)" else "") +
-                if (broken.isEmpty()) "" else "\nNot usable (skipped when sorting; fix or forget them in Collect into show…):\n" + broken.joinToString("\n")
+                if (broken.isEmpty()) "" else "\nShow rules that need a look (fix or forget them in Settings → Show rules):\n" + broken.joinToString("\n")
             return Outcome(if (broken.isEmpty()) CheckStatus.Pass else CheckStatus.Warn, text)
         }
 

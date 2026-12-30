@@ -66,6 +66,7 @@ fun SettingsScreen(
     onBack: () -> Unit,
     onOpenAccounts: () -> Unit,
     onOpenStorage: () -> Unit,
+    onOpenShowRules: () -> Unit,
     onOpenRemoteAccess: () -> Unit,
     onOpenLog: () -> Unit,
     onOpenAbout: () -> Unit,
@@ -156,10 +157,10 @@ fun SettingsScreen(
                             "autoSort" -> SwitchRow(def, "New torrents go into a Shows, Movies, Audiobooks or Other folder", autoSort) { vm.setAutoSort(it) }
                             "showFolders" -> SwitchRow(
                                 def,
-                                "Episodes go into Shows › <show> › Season NN, season packs into Shows › <show>" +
-                                    if (showRules.isEmpty()) ". Collect into show… on a torrent makes show rules" else " · ${showRules.size} show rule(s)",
+                                "Episodes go into Shows › <show> › Season NN, season packs into Shows › <show>",
                                 showFolders,
                             ) { vm.setShowFolders(it) }
+                            "showRules" -> SettingRow(def, showRulesSummary(showRules.size), onClick = onOpenShowRules)
                             "smartRename" -> SettingRow(def, smartRenameLabel(smartRename), onClick = { dialog = def.id })
                             "batterySaver" -> SwitchRow(
                                 def,
@@ -280,6 +281,13 @@ private fun SwitchRow(def: SettingDef, summary: String, checked: Boolean, onChan
         trailingContent = { Switch(checked = checked, onCheckedChange = null) },
         modifier = Modifier.clickable { onChange(!checked) },
     )
+}
+
+/** Show rules' summary line, here and on an attached session. */
+fun showRulesSummary(n: Int) = when (n) {
+    0 -> "None. For names TBxDM reads wrongly: make, test and order your own patterns"
+    1 -> "1 rule. Make, test and order your own patterns"
+    else -> "$n rules. Make, test and order your own patterns"
 }
 
 private fun smartRenameLabel(mode: String) = when (mode) {
