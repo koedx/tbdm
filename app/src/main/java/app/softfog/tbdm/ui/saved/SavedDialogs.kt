@@ -51,7 +51,7 @@ fun SavedDialogs(ctl: SavedController, defaultDestination: String, onDownloadAga
         AlertDialog(
             onDismissRequest = ctl::cancelRebase,
             title = { Text("Relink ${r.records.size} more?") },
-            text = { Text("${r.records.size} other file(s) of ${r.torrentName} are missing too. Look for them in ${r.folder.path} by name and size?") },
+            text = { Text("${r.records.size} other file(s) of ${r.torrentName} are missing too. Look for them in ${r.folder.path} by name and size, then by content?") },
             confirmButton = { TextButton(onClick = ctl::confirmRebase) { Text("Relink them") } },
             dismissButton = { TextButton(onClick = ctl::cancelRebase) { Text("Not now") } },
         )
@@ -89,7 +89,7 @@ private fun MarkSavedOnDialog(ctl: SavedController, ask: MarkSavedAsk, defaultDe
         text = {
             Column {
                 Text(
-                    "On storage this device can see, TBxDM looks for each file by name and size and records the ones it finds. " +
+                    "On storage this device can see, TBxDM looks for each file by name and size, then by content, and records the ones it finds. " +
                         "On another device or a card that is out, they are recorded as saved there.",
                     style = MaterialTheme.typography.bodySmall,
                 )
@@ -118,7 +118,7 @@ const val PLACE_ATTACHED = "attached"
 
 /**
  * Relink (D-063): a saved copy is gone from where it was recorded. "Moved to…" looks on a mounted
- * place, "Find it…" in a folder the user picks; either looks by name and size. Forget drops the
+ * place, "Find it…" in a folder the user picks; either looks by name and size, then by content. Forget drops the
  * record (never a file).
  */
 @OptIn(ExperimentalMaterial3Api::class)

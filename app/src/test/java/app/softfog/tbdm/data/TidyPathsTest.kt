@@ -4,7 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class TidyPathsTest {
-    private fun plan(paths: List<String>, category: Category, show: ShowPlace?, name: String) = TidyPaths.plan(paths, category, show, name)
+    private fun plan(paths: List<String>, category: Category, show: ShowPlace?, name: String, rules: Int = TidyPaths.CURRENT) = TidyPaths.plan(paths, category, show, name, rules)
 
     @Test fun aSingleEpisodesInnerFolderGoes() {
         // The user's log (Dec 18): the torrent folder, then a folder named like the file.
@@ -13,24 +13,24 @@ class TidyPathsTest {
         assertEquals("Cyberpunk.Edgerunners.S02E01.720p.HEVC.x265-MeGusta[EZTVx.to].mkv", p[raw])
     }
 
-    @Test fun aPackFolderWithFactsTheNamesLackStays() {
+    @Test fun aPackFoldersFactsMoveToTheSeasonFolder() {
         val files = listOf("ATLA S02 (2022, 720p)/1.mp4", "ATLA S02 (2022, 720p)/2.mp4", "ATLA S02 (2022, 720p)/srt/1.srt")
         val p = plan(files, Category.Shows, ShowPlace("ATLA (2022)", flat = false), "ATLA S02 (2022, 720p)")
-        assertEquals("ATLA S02 (2022, 720p)/1.mp4", p[files[0]])
+        assertEquals("Season 02 [720p]/1.mp4", p[files[0]])
         // Subtitles sit beside their video.
-        assertEquals("ATLA S02 (2022, 720p)/1.srt", p[files[2]])
+        assertEquals("Season 02 [720p]/1.srt", p[files[2]])
     }
 
     @Test fun aPackFolderThatOnlyRestatesGoesIntoItsSeason() {
         val files = listOf("Show.S01.1080p.WEB-DL-GRP/Show.S01E01.1080p.WEB-DL-GRP.mkv", "Show.S01.1080p.WEB-DL-GRP/Show.S01E02.1080p.WEB-DL-GRP.mkv")
         val p = plan(files, Category.Shows, ShowPlace("Show", flat = false), "Show.S01.1080p.WEB-DL-GRP")
-        assertEquals("Season 01/Show.S01E01.1080p.WEB-DL-GRP.mkv", p[files[0]])
-        assertEquals("Season 01/Show.S01E02.1080p.WEB-DL-GRP.mkv", p[files[1]])
+        assertEquals("Season 01 [1080p WEB-DL-GRP]/Show.S01E01.mkv", p[files[0]])
+        assertEquals("Season 01 [1080p WEB-DL-GRP]/Show.S01E02.mkv", p[files[1]])
     }
 
-    @Test fun aMultiSeasonPackKeepsItsFolder() {
+    @Test fun aMultiSeasonPackKeptItsFolderBefore0740() {
         val files = listOf("Show.S01-S02.1080p/Show.S01E01.1080p.mkv", "Show.S01-S02.1080p/Show.S02E01.1080p.mkv")
-        val p = plan(files, Category.Shows, ShowPlace("Show", flat = false), "Show.S01-S02.1080p")
+        val p = plan(files, Category.Shows, ShowPlace("Show", flat = false), "Show.S01-S02.1080p", TidyPaths.V1)
         assertEquals(files[0], p[files[0]])
     }
 

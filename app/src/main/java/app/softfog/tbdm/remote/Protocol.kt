@@ -253,6 +253,8 @@ sealed interface Act {
         /** Organize Shows (D-139): remove the folders the moves leave empty; older peers send none. */
         val tidy: Boolean = false,
     ) : Act
+    /** Restore original names of one torrent; [move] answers "move finished files?". */
+    @Serializable @SerialName("restoreNames") data class RestoreNames(val torrent: Long, val label: String, val move: Boolean) : Act
     @Serializable @SerialName("restartFromZero") data class RestartFromZero(val torrent: Long, val file: Long) : Act
     @Serializable @SerialName("retryNow") data object RetryNow : Act
     @Serializable @SerialName("rescanQueue") data object RescanQueue : Act

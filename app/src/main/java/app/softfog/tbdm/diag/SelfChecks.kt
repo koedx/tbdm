@@ -353,9 +353,11 @@ class SelfChecks(private val context: Context, private val graph: AppGraph) {
             // Tidy paths (D-142): torrents decided tidy, and those that keep TorBox's folders.
             val tidy = rows.count { it.tidy == true }
             val kept = rows.count { it.tidy == false }
+            val older = rows.count { it.tidy == true && it.category == app.softfog.tbdm.data.Category.Shows.name && (it.tidyRules ?: app.softfog.tbdm.data.TidyPaths.V1) < app.softfog.tbdm.data.TidyPaths.CURRENT }
             val text = "Show folders ${if (on) "on" else "off"} · ${shows.size} show folder(s) in use, $singles single episode(s) in season folders · ${rules.size} show rule(s)" +
-                "\nTidy paths: $tidy torrent(s) tidied, $kept keep TorBox's folders (started before 0.7.29)" +
+                "\nTidy paths: $tidy torrent(s) tidied" + (if (older > 0) ", $older of them by the rules from before 0.7.41 (Tidy existing files… updates them)" else "") + ", $kept keep TorBox's folders (started before 0.7.29)" +
                 "\nSmart rename: ${repo.smartRenameNow()} · ${repo.fileNameCount()} file(s) renamed" +
+                "\nSaved files with a fingerprint, so Relink finds them under another name: ${repo.savedNow().let { s -> "${s.count { it.fingerprint != null }} of ${s.size}" }}" +
                 (if (outside > 0) "\n$outside Shows torrent(s) keep their own folder (Tidy existing files… in the Library's ⋮ can bring them in)" else "") +
                 if (broken.isEmpty()) "" else "\nNot usable (skipped when sorting; fix or forget them in Collect into show…):\n" + broken.joinToString("\n")
             return Outcome(if (broken.isEmpty()) CheckStatus.Pass else CheckStatus.Warn, text)
