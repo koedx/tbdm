@@ -1,5 +1,6 @@
 package app.softfog.tbdm.remote
 
+import app.softfog.core.update.ShizukuStatus
 import app.softfog.core.update.UpdateState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -26,6 +27,15 @@ class HostUpdateTest {
         val u = HostUpdate.of(UpdateState.Installing, "t", "l", "Phone")
         assertEquals("Tap Update on Phone to finish", u.status)
         assertTrue(u.needsTap)
+    }
+
+    @Test fun `silent install and why Android asks`() {
+        val off = HostUpdate.of(UpdateState.Installing, "t", "l", "Phone", false, ShizukuStatus.Ready)
+        assertEquals("Tap Update on Phone to finish (silent install is off there)", off.status)
+        assertEquals("Shizuku is ready there", off.silent)
+        assertEquals("Tap Update on Phone to finish (Shizuku isn't running there)", HostUpdate.of(UpdateState.Installing, "t", "l", "Phone", true, ShizukuStatus.NotRunning).status)
+        assertEquals("Updating Phone to l. It installs silently with Shizuku", HostUpdate.started("l", "Phone", true, ShizukuStatus.Ready))
+        assertEquals("Updating Phone to l. When Android asks, tap Update on Phone (silent install is off there)", HostUpdate.started("l", "Phone", false, ShizukuStatus.Ready))
     }
 
     @Test fun `failures pass through`() {

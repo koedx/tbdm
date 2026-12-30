@@ -48,6 +48,11 @@ class StorageTest {
     @Test fun `with All files access the card is written directly even with a grant`() {
         val saf = object : Backend by PlainBackend { override val label = "saf" }
         val router = StorageRouter(primary, { listOf(card) }, { saf }, directEverywhere = { true })
+        assertEquals(false, router.needsGrant(File("/storage/9999-9999/TV")))
+        val android10 = StorageRouter(primary, { listOf(card) }, { saf })
+        assertEquals(true, android10.needsGrant(File("/storage/9999-9999/TV")))
+        assertEquals(false, android10.needsGrant(card.root))
+        assertEquals(false, android10.needsGrant(File(primary, "Download")))
         assertSame(PlainBackend, router.backendFor(File("/storage/1234-ABCD/TV/Show/e1.mkv")))
     }
 

@@ -43,6 +43,12 @@ object Relocation {
         target != FOLLOW_DEFAULT || defaultChanges || plan.moves.isNotEmpty()
 
     /**
+     * Whether a check that got no answer in time stops the change. Not when only rules change: no
+     * file is touched, the choice is easy to change back, and Start checks the space again.
+     */
+    fun lateCheckStops(defaultChanges: Boolean, plan: Plan): Boolean = defaultChanges || plan.moves.isNotEmpty()
+
+    /**
      * Where [jobs] go.
      * - [target]: the folder chosen, or [FOLLOW_DEFAULT] for the default folder.
      * - [newDefault]: the default after the change (the current one for Move to…).

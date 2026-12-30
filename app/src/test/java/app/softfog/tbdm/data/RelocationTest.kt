@@ -84,6 +84,14 @@ class RelocationTest {
         assertEquals(true, Relocation.needsWriteTest("/storage/BBBB-2222/TV", false, none))
     }
 
+    @Test fun `a late check stops only a change that touches files or the default`() {
+        val none = Relocation.Plan(emptyList(), emptyList(), emptyMap(), emptyMap(), 2)
+        val move = none.copy(moves = listOf(Relocation.Move(Relocation.Job(QueueItemEntity(1, 1, 0, "a", 1), "a", Resolved("/x", null)), java.io.File("/x/a"), java.io.File("/y/a"))))
+        assertEquals(false, Relocation.lateCheckStops(false, none))
+        assertEquals(true, Relocation.lateCheckStops(true, none))
+        assertEquals(true, Relocation.lateCheckStops(false, move))
+    }
+
     @Test fun `a storage check that hangs ends with its message`() {
         val stuck = java.util.concurrent.CountDownLatch(1)
         kotlinx.coroutines.runBlocking {
