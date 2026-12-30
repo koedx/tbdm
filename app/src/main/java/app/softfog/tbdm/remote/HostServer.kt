@@ -680,7 +680,8 @@ class HostServer(private val context: Context, private val graph: AppGraph, priv
                     fix == null || !fix.headless -> "That fix opens on ${store.deviceName.value} itself"
                     else -> checks.fix(fix).also { changed(c, "applied the self-check fix ${fix.label}") }
                 }
-                Reply(r.id, true, said, checks = checks.run())
+                // One check at a time ([Req.setting]) lets the device show each result as it is found.
+                Reply(r.id, true, said, checks = checks.run(only = r.setting))
             }
             Op.SETTING -> setSetting(c, r, repo)
             Op.ACT -> {

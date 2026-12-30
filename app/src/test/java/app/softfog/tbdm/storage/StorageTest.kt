@@ -91,6 +91,19 @@ class StorageTest {
         assertFalse(File(tmp.root, VolumeCheck.DIR).exists())
     }
 
+    @Test fun `a size that comes late passes with a note`() {
+        var calls = 0
+        val steps = VolumeCheck.run(tmp.root, PlainBackend) { f -> if (calls++ < 3) 0 else f.length() }
+        assertTrue(steps.joinToString("\n"), steps.all { it.passed })
+        assertTrue(steps.first { it.name == "Write 64 KiB" }.note!!.startsWith("Android reported 0 bytes right after the write"))
+    }
+
+    @Test fun `a size that stays wrong fails and says whether the data is there`() {
+        val bad = VolumeCheck.run(tmp.root, PlainBackend, waitMs = 60) { 0 }.first { !it.passed }
+        assertEquals("Write 64 KiB", bad.name)
+        assertTrue(bad.detail, bad.detail.endsWith("The data is there, but Android reports the wrong size"))
+    }
+
     @Test fun `volume check stops at the failing step and still cleans up`() {
         val failing = object : Backend by PlainBackend {
             override fun replace(from: File, to: File) = throw IOException("rename refused")
