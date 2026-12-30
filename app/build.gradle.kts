@@ -86,6 +86,11 @@ android {
         compose = true
         buildConfig = true
     }
+    lint {
+        // CI's lintDebug runs every check on the same sources (release has none of its own), so
+        // assembleRelease doesn't lint them a second time.
+        checkReleaseBuilds = false
+    }
     dependenciesInfo {
         includeInBundle = false
         includeInApk = false

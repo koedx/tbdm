@@ -1,6 +1,7 @@
 name: Android
 
-# Builds, tests and signs the APK. Each push to main publishes a pre-release tagged
+# Tests and lint (checks) and the signed release APK (apk) run side by side; publish waits for both
+# (spec/11-build-signing.md, CI). Each push to main publishes a pre-release tagged
 # dev-<sha>-run<N> (apkdelta's "run-number" rule picks the newest; the 10 newest are kept);
 # tags named v* publish a normal release (which ObtainX can track).
 on:
@@ -12,17 +13,18 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: android-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  build:
+  checks:
     runs-on: ubuntu-latest
-    outputs:
-      dev_tag: ${{ steps.dev.outputs.tag }}
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@v5
         with:
@@ -52,6 +54,61 @@ jobs:
           fi
           exit $bad
 
+      # A merge usually puts on main exactly the files its pull request was tested with. Passing checks
+      # leave a marker artifact named after the git tree (every file, the workflow and the softfog
+      # commit included); the same tree isn't checked twice. Run the workflow by hand to force it.
+      - name: Look for checks already passed on these exact files
+        id: seen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tree=$(git rev-parse 'HEAD^{tree}')
+          echo "tree=$tree" >> "$GITHUB_OUTPUT"
+          [ "$GITHUB_EVENT_NAME" = push ] || exit 0
+          # Only markers from this repository's own branches count, not a fork's. A failed lookup runs the checks.
+          run=$(gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts?name=checks-passed-$tree" \
+            --jq '[.artifacts[] | select(.expired | not) | .workflow_run | select(.head_repository_id == .repository_id) | .id][0] // empty' || true)
+          if [[ "$run" =~ ^[0-9]+$ ]]; then
+            echo "run=$run" >> "$GITHUB_OUTPUT"
+            echo "Tests and lint already passed on these exact files in [run $run](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/$run); not repeated." | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - uses: actions/setup-java@v5
+        if: steps.seen.outputs.run == ''
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v5
+        if: steps.seen.outputs.run == ''
+
+      - name: Test and lint
+        if: steps.seen.outputs.run == ''
+        run: |
+          ./gradlew --no-daemon :app:testDebugUnitTest :app:lintDebug
+          echo "Run $GITHUB_RUN_ID, commit $GITHUB_SHA" > "$RUNNER_TEMP/checks-passed.txt"
+
+      - name: Mark these files as checked
+        if: steps.seen.outputs.run == ''
+        uses: actions/upload-artifact@v5
+        with:
+          name: checks-passed-${{ steps.seen.outputs.tree }}
+          path: ${{ runner.temp }}/checks-passed.txt
+          retention-days: 30
+          overwrite: true
+
+  apk:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.apk.outputs.version }}
+      signed: ${{ steps.apk.outputs.signed }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: true
+
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -71,12 +128,12 @@ jobs:
           echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/tbdm-release.jks"
           echo "TBDM_KEYSTORE_PATH=$RUNNER_TEMP/tbdm-release.jks" >> "$GITHUB_ENV"
 
-      - name: Test, lint and build
+      - name: Build the release APK
         env:
           SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
           SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
           SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
-        run: ./gradlew --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleRelease
+        run: ./gradlew --no-daemon :app:assembleRelease
 
       - name: Name and verify APK
         id: apk
@@ -88,7 +145,10 @@ jobs:
           apksigner=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n1)/apksigner
           if [ -n "$TBDM_KEYSTORE_PATH" ]; then
             "$apksigner" verify --print-certs "dist/$name"
+            echo "signed=true" >> "$GITHUB_OUTPUT"
           fi
+          # R8's mapping decodes obfuscated crash traces of this exact build (D-055); publish renames it.
+          cp -v app/build/outputs/mapping/release/mapping.txt dist/mapping.txt
           echo "name=$name" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
@@ -134,16 +194,56 @@ jobs:
           name: ${{ steps.apk.outputs.name }}
           path: dist/${{ steps.apk.outputs.name }}
 
+      - uses: actions/upload-artifact@v5
+        with:
+          name: mapping
+          path: dist/mapping.txt
+
+      - name: Remove signing key
+        if: always()
+        run: rm -fv "$RUNNER_TEMP/tbdm-release.jks"
+
+  publish:
+    needs: [checks, apk]
+    if: github.event_name == 'push' && needs.apk.outputs.signed == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      dev_tag: ${{ steps.dev.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: true
+
+      # The file name can't come from the apk job: GitHub drops job outputs that contain a secret's
+      # value, and the key alias is part of the name.
+      - name: Work out the APK's name
+        id: apk
+        run: |
+          echo "version=${{ needs.apk.outputs.version }}" >> "$GITHUB_OUTPUT"
+          echo "name=tbdm-${{ needs.apk.outputs.version }}-${GITHUB_SHA::7}.apk" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/download-artifact@v5
+        with:
+          name: ${{ steps.apk.outputs.name }}
+          path: dist
+
+      - uses: actions/download-artifact@v5
+        with:
+          name: mapping
+          path: dist
+
       - name: Publish dev pre-release
         id: dev
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && env.TBDM_KEYSTORE_PATH != ''
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="dev-${GITHUB_SHA::7}-run${GITHUB_RUN_NUMBER}"
-          # R8's mapping decodes obfuscated crash traces of this exact build (D-055). Its name never matches tbdm-*.apk.
+          # The mapping's name never matches tbdm-*.apk.
           map="dist/mapping-run${GITHUB_RUN_NUMBER}.txt"
-          cp app/build/outputs/mapping/release/mapping.txt "$map" 2>/dev/null || map=""
+          cp dist/mapping.txt "$map" 2>/dev/null || map=""
           # Release notes (softfog spec 04-changelog.md): Unreleased highlights from CHANGELOG.md, then the
           # commits since the previous dev build, newest first; the in-app updater shows them as What's new.
           prev=$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=30" \
@@ -186,12 +286,12 @@ jobs:
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
       - name: Publish tagged release
-        if: startsWith(github.ref, 'refs/tags/v') && env.TBDM_KEYSTORE_PATH != ''
+        if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           map="dist/mapping-${GITHUB_REF_NAME}.txt"
-          cp app/build/outputs/mapping/release/mapping.txt "$map" 2>/dev/null || map=""
+          cp dist/mapping.txt "$map" 2>/dev/null || map=""
           if [ "v${{ steps.apk.outputs.version }}" != "$GITHUB_REF_NAME" ]; then
             echo "::error::Tag $GITHUB_REF_NAME doesn't match appVersion ${{ steps.apk.outputs.version }}"; exit 1
           fi
@@ -200,19 +300,15 @@ jobs:
           gh release create "${GITHUB_REF_NAME}" "dist/${{ steps.apk.outputs.name }}" $map \
             --verify-tag --latest --title "tbdm ${{ steps.apk.outputs.version }}" --notes "$notes"
 
-      - name: Remove signing key
-        if: always()
-        run: rm -fv "$RUNNER_TEMP/tbdm-release.jks"
-
   # Update patches for apd (koedx/apkdelta docs/design.md "Release patches"): bsdiff from the older dev
   # builds to the new one, added to its release. All of the older builds kept, as there can be ten in a day.
   patches:
-    needs: build
-    if: needs.build.outputs.dev_tag != ''
+    needs: publish
+    if: needs.publish.outputs.dev_tag != ''
     permissions:
       contents: write
     uses: koedx/apkdelta/.github/workflows/release-patches.yml@main
     with:
       asset: "tbdm-*.apk"
-      to: ${{ needs.build.outputs.dev_tag }}
+      to: ${{ needs.publish.outputs.dev_tag }}
       count: 9
