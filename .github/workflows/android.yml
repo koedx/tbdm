@@ -25,6 +25,8 @@ jobs:
     permissions:
       contents: read
       actions: read
+    outputs:
+      seen_run: ${{ steps.seen.outputs.run }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -202,6 +204,31 @@ jobs:
       - name: Remove signing key
         if: always()
         run: rm -fv "$RUNNER_TEMP/tbdm-release.jks"
+
+  # Pull requests can only read a Gradle cache saved on main. When main skips the checks, this job runs
+  # their tasks once to save it under the checks job's name; nothing waits for it.
+  cache:
+    needs: checks
+    if: github.ref == 'refs/heads/main' && needs.checks.outputs.seen_run != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      GRADLE_BUILD_ACTION_CACHE_KEY_JOB: checks
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: true
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v5
+
+      - name: Fill the cache for pull requests
+        run: ./gradlew --no-daemon :app:testDebugUnitTest :app:lintDebug
 
   publish:
     needs: [checks, apk]
