@@ -1,5 +1,6 @@
 package app.softfog.tbdm.ui.saved
 
+import app.softfog.tbdm.dev.Trace
 import app.softfog.tbdm.data.EndpointEntity
 import app.softfog.tbdm.data.Fingerprint
 import app.softfog.tbdm.data.LibraryRepository
@@ -130,7 +131,7 @@ class SavedController(
     }
 
     /** Re-checks every saved copy (the Saved view's refresh, on opening it, after a run). */
-    fun recheck() { if (!act(app.softfog.tbdm.remote.Act.RecheckSaved)) scope.launch { recheckNow() } }
+    fun recheck() { Trace.tap("recheck"); if (!act(app.softfog.tbdm.remote.Act.RecheckSaved)) scope.launch { recheckNow() } }
 
     private suspend fun recheckNow() = withContext(Dispatchers.IO) {
         _checking.value = true
@@ -222,6 +223,7 @@ class SavedController(
     // ---- endpoints
 
     fun rename(e: EndpointEntity, name: String) {
+        Trace.tap("rename") { "place ${e.id}" }
         val n = name.trim()
         if (n.isEmpty()) { say("A name can't be empty"); return }
         if (act(app.softfog.tbdm.remote.Act.RenameEndpoint(e.id, n))) return
@@ -229,9 +231,10 @@ class SavedController(
     }
 
     /** "Not now" on the naming prompt keeps the suggested name; the prompt doesn't come back. */
-    fun keepSuggestedName(e: EndpointEntity) { if (act(app.softfog.tbdm.remote.Act.KeepSuggestedName(e.id))) return; scope.launch { repo.renameEndpoint(e.id, e.name) } }
+    fun keepSuggestedName(e: EndpointEntity) { Trace.tap("keepSuggestedName") { "place ${e.id}" }; if (act(app.softfog.tbdm.remote.Act.KeepSuggestedName(e.id))) return; scope.launch { repo.renameEndpoint(e.id, e.name) } }
 
     fun addDevice(name: String) {
+        Trace.tap("addDevice")
         val n = name.trim()
         if (n.isEmpty()) { say("A name can't be empty"); return }
         if (act(app.softfog.tbdm.remote.Act.AddDevice(n))) return
@@ -239,7 +242,7 @@ class SavedController(
     }
 
     /** Removes an endpoint and its records (asked first in the UI); files are never touched. */
-    fun removeEndpoint(e: EndpointEntity) { if (act(app.softfog.tbdm.remote.Act.RemoveEndpoint(e.id))) return
+    fun removeEndpoint(e: EndpointEntity) { Trace.tap("removeEndpoint") { "place ${e.id}" }; if (act(app.softfog.tbdm.remote.Act.RemoveEndpoint(e.id))) return
         scope.launch {
             val recs = repo.savedNow().filter { it.endpointId == e.id }
             repo.deleteEndpoint(e.id)
@@ -253,6 +256,7 @@ class SavedController(
 
     /** Forget: removes the records, never the files; Undo puts them back. */
     fun forget(recs: List<SavedFileEntity>) {
+        Trace.tap("forget") { "${recs.size} file(s)" }
         if (recs.isEmpty()) return
         if (act(app.softfog.tbdm.remote.Act.ForgetSaved(recs))) return
         scope.launch {
@@ -267,6 +271,7 @@ class SavedController(
 
     /** "Moved to…" an endpoint: looks on that volume by name and size, then by content (same place first). */
     fun relinkTo(r: SavedFileEntity, e: EndpointEntity) {
+        Trace.tap("relinkTo") { "torrent ${r.torrentId}, file ${r.fileId}, place ${e.id}" }
         if (host != null) { _relinking.value = null; act(app.softfog.tbdm.remote.Act.RelinkTo(r, e.id)); return }
         val root = e.volumeId?.let { _mounted.value[it]?.root }
         if (root == null) { say("${e.name} isn't mounted here, so its files can't be checked"); return }
@@ -276,6 +281,7 @@ class SavedController(
 
     /** "Find it…": looks in the folder the user picked (and below) by name and size, then by content. */
     fun relinkIn(r: SavedFileEntity, folder: File, searchRoot: File = folder) {
+        Trace.tap("relinkIn") { "torrent ${r.torrentId}, file ${r.fileId}" }
         _relinking.value = null
         if (act(app.softfog.tbdm.remote.Act.RelinkIn(r, folder.path, searchRoot.path))) return
         scope.launch {
@@ -301,6 +307,7 @@ class SavedController(
      * out. The record moves there and shows as away; nothing is checked or downloaded.
      */
     fun markElsewhere(r: SavedFileEntity, e: EndpointEntity) {
+        Trace.tap("markElsewhere") { "torrent ${r.torrentId}, file ${r.fileId}, place ${e.id}" }
         _relinking.value = null
         if (act(app.softfog.tbdm.remote.Act.MarkElsewhere(r, e.id))) return
         scope.launch {
@@ -313,6 +320,7 @@ class SavedController(
 
     /** Names a new device and marks [r] as saved there. */
     fun addDeviceAndMark(r: SavedFileEntity, name: String) {
+        Trace.tap("addDeviceAndMark") { "torrent ${r.torrentId}, file ${r.fileId}" }
         val n = name.trim()
         if (n.isEmpty()) { say("A name can't be empty"); return }
         if (host != null) { _relinking.value = null; act(app.softfog.tbdm.remote.Act.AddDeviceAndMark(r, n)); return }
@@ -320,7 +328,7 @@ class SavedController(
     }
 
     /** Rebase: looks for each sibling in the same folder, the same way. */
-    fun confirmRebase() { if (act(app.softfog.tbdm.remote.Act.ConfirmRebase)) { _rebaseAsk.value = null; return }
+    fun confirmRebase() { Trace.tap("confirmRebase"); if (act(app.softfog.tbdm.remote.Act.ConfirmRebase)) { _rebaseAsk.value = null; return }
         val ask = _rebaseAsk.value ?: return
         _rebaseAsk.value = null
         scope.launch {
@@ -335,7 +343,7 @@ class SavedController(
         }
     }
 
-    fun cancelRebase() { _rebaseAsk.value = null; act(app.softfog.tbdm.remote.Act.CancelRebase) }
+    fun cancelRebase() { Trace.tap("cancelRebase"); _rebaseAsk.value = null; act(app.softfog.tbdm.remote.Act.CancelRebase) }
 
     /** The copy of [r] in [folder]: by name and size, else by the fingerprint recorded for it or given by TorBox. */
     private suspend fun search(folder: File, r: SavedFileEntity): File? =
@@ -359,6 +367,7 @@ class SavedController(
      * unmounted card they are recorded at their TorBox path, as "away".
      */
     fun markSavedOn(e: EndpointEntity, defaultDestination: String) {
+        Trace.tap("markSavedOn") { "place ${e.id}" }
         val ask = _markAsk.value ?: return
         _markAsk.value = null
         if (act(app.softfog.tbdm.remote.Act.MarkSavedOn(ask.files.map { it.ref() }, e.id))) return
@@ -390,9 +399,9 @@ class SavedController(
     // ---- watched
 
     /** Marks [files] watched; nothing clears the mark but the user (D-063). Undo offered. */
-    fun markWatched(files: List<Node.File>) = changeWatched(files, watched = true)
+    fun markWatched(files: List<Node.File>) { Trace.tap("markWatched") { "${files.size} file(s)" }; changeWatched(files, watched = true) }
 
-    fun clearWatched(files: List<Node.File>) = changeWatched(files, watched = false)
+    fun clearWatched(files: List<Node.File>) { Trace.tap("clearWatched") { "${files.size} file(s)" }; changeWatched(files, watched = false) }
 
     private fun changeWatched(files: List<Node.File>, watched: Boolean) {
         if (files.isEmpty()) return

@@ -76,6 +76,11 @@ class TbdmApp : Application() {
                 log = { line -> AppLog.i("Update") { line } },
             ),
         )
+        // Tap traces run only on the Dev channel (Developer options in About).
+        app.softfog.tbdm.dev.Trace.init(this)
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default).launch {
+            SoftFog.updater.store.data.collect { app.softfog.tbdm.dev.Trace.devChannel = it.channel == UpdateChannel.Dev }
+        }
         retireOldUpdater()
         forgetRemovedAccounts()
         // Hosting restarts with the app if it was on (spec 18-sessions.md, Hosting); after a reboot

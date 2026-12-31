@@ -50,6 +50,7 @@ class MainActivity : ComponentActivity() {
         val start = combine(graph.profiles.onboarded, graph.profiles.activeProfile) { done, profile -> Start(done, profile) }
         setContent {
             TbdmTheme {
+                androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) {
                 // null while DataStore loads (a few milliseconds).
                 val state by start.collectAsStateWithLifecycle(initialValue = null)
                 val profile = state?.profile
@@ -253,6 +254,8 @@ class MainActivity : ComponentActivity() {
                         // A device asking to pair shows over any screen (D-075).
                         app.softfog.tbdm.ui.remote.PairRequestDialog(graph)
                     }
+                }
+                app.softfog.tbdm.dev.TraceOverlay()
                 }
             }
         }

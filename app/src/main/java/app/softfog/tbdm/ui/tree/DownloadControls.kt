@@ -42,6 +42,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.softfog.tbdm.download.DownloadService
+import app.softfog.tbdm.dev.Trace
 import app.softfog.tbdm.log.AppLog
 import app.softfog.tbdm.download.StorageAccess
 import app.softfog.tbdm.download.formatBytes
@@ -62,6 +63,7 @@ fun rememberDownloadStarter(vm: LibraryViewModel, snackbar: SnackbarHostState): 
 
     // Launched from the tap, not from an effect keyed on a flag: resetting the flag restarted the effect and cancelled the preflight (0.4.7-0.4.9).
     fun begin() = scope.launch {
+        Trace.tap("startDownloads")
         // An attached session: the host runs its own checks and preflight (D-110).
         if (vm.remote != null) { vm.startOnHost(); return@launch }
         AppLog.i("Start") { "Start/Resume requested: move=${vm.moveState.value != null}, running=${vm.run.value.running}, paused=${vm.run.value.paused}" }
@@ -172,7 +174,7 @@ fun DownloadStrip(vm: LibraryViewModel, onStart: () -> Unit, onOpenQueue: () -> 
                     if (run.waiting != null && run.waiting?.kind != app.softfog.tbdm.download.Waiting.Kind.Offline) {
                         TextButton(onClick = { vm.retryNow() }) { Text("Retry now") }
                     }
-                    OutlinedButton(onClick = { if (vm.remote != null) vm.pauseOnHost() else DownloadService.pause(context) }) { Text("Pause") }
+                    OutlinedButton(onClick = { if (vm.remote != null) vm.pauseOnHost() else { Trace.tap("pauseDownloads"); DownloadService.pause(context) } }) { Text("Pause") }
                 } else {
                     // Never disabled: a tap that can't act says why (spec 13-diagnostics.md).
                     Button(
@@ -189,7 +191,7 @@ fun DownloadStrip(vm: LibraryViewModel, onStart: () -> Unit, onOpenQueue: () -> 
                         DropdownMenuItem(text = { Text("Start anyway (skip checks)") }, onClick = {
                             menu = false
                             AppLog.i("Start") { "Start anyway chosen: preflight and move check skipped" }
-                            if (vm.remote != null) vm.startOnHost(confirm = true) else DownloadService.start(context)
+                            if (vm.remote != null) vm.startOnHost(confirm = true) else { Trace.tap("startAnyway"); DownloadService.start(context) }
                         })
                         DropdownMenuItem(text = { Text("Rescan the queue") }, onClick = { menu = false; vm.rescanQueue() })
                         // This device's own checks: not meaningful for an attached session (D-110).

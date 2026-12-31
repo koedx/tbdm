@@ -45,6 +45,8 @@ data class SettingDef(
     val remote: Boolean = false,
     /** Also offered as a quick action in an ⋮ menu (the only settings allowed there). */
     val quickAction: Boolean = false,
+    /** Developer mode: its row shows only on the Dev update channel. */
+    val devOnly: Boolean = false,
 )
 
 object SettingsRegistry {
@@ -68,6 +70,7 @@ object SettingsRegistry {
         SettingDef("notifications", SettingSection.Notifications, SettingScope.Device, "Notifications"),
         SettingDef("remoteAccess", SettingSection.Remote, SettingScope.Device, "Remote access", listOf("prefs:remote/hosting", "prefs:remote/port", "prefs:remote/name")),
         SettingDef("diagnostics", SettingSection.Troubleshooting, SettingScope.Session, "Diagnostics", listOf("prefs:diagnostics/level", "prefs:power/batch_writes", "prefs:power/calm_screen_off"), remote = true),
+        SettingDef("tapTraces", SettingSection.Troubleshooting, SettingScope.Device, "Tap traces", listOf("prefs:dev/tapTraces"), devOnly = true),
         // Kept by SoftFog Core's updater, as is the same switch in About (D-146).
         SettingDef("silentInstall", SettingSection.About, SettingScope.Session, "Install updates silently with Shizuku", remote = true),
         SettingDef("about", SettingSection.About, SettingScope.Device, "About TBxDM"),

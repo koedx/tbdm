@@ -2,6 +2,7 @@ package app.softfog.tbdm.ui.tree
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.softfog.tbdm.dev.Trace
 import app.softfog.tbdm.api.TorBoxException
 import app.softfog.tbdm.data.LibraryRepository
 import app.softfog.tbdm.data.volumeKey
@@ -293,6 +294,7 @@ class LibraryViewModel(
 
     /** Start on the attached host: its own preflight runs there; a large need comes back as [hostAsk]. */
     fun startOnHost(confirm: Boolean = false) {
+        Trace.tap("startOnHost") { "confirm=$confirm" }
         val r = remote ?: return
         _hostAsk.value = null
         viewModelScope.launch {
@@ -308,7 +310,7 @@ class LibraryViewModel(
     fun dismissHostAsk() { _hostAsk.value = null }
 
     /** Pause on the attached host. */
-    fun pauseOnHost() = send(app.softfog.tbdm.remote.Op.PAUSE)
+    fun pauseOnHost() { Trace.tap("pauseOnHost"); send(app.softfog.tbdm.remote.Op.PAUSE) }
 
     private val mover = FileMover(storage)
 
@@ -335,6 +337,7 @@ class LibraryViewModel(
     val smartRename: StateFlow<String> = repo.smartRename.stateIn(viewModelScope, SharingStarted.Eagerly, app.softfog.tbdm.data.SmartRename.ASK)
 
     fun setSmartRename(mode: String) {
+        Trace.tap("setSmartRename")
         viewModelScope.launch {
             repo.setSmartRename(mode)
             _messages.send(when (mode) {
@@ -373,6 +376,7 @@ class LibraryViewModel(
 
     /** Rename the ticked files ([paths]); the torrent isn't asked again. */
     fun applyRenames(paths: Set<String>) {
+        Trace.tap("applyRenames")
         val ask = _renameAsk.value ?: return
         viewModelScope.launch {
             val picked = ask.suggestions.filter { it.path in paths && it.new != null }
@@ -384,10 +388,10 @@ class LibraryViewModel(
     }
 
     /** Keep TorBox's names for this torrent; it isn't asked again. */
-    fun keepNames() = applyRenames(emptySet())
+    fun keepNames() { Trace.tap("keepNames"); applyRenames(emptySet()) }
 
     /** Not now: asked again next time its files are queued. */
-    fun dismissRename() { viewModelScope.launch { nextRename() } }
+    fun dismissRename() { Trace.tap("dismissRename"); viewModelScope.launch { nextRename() } }
 
     private suspend fun nextRename() {
         _renameAsk.value = null
@@ -396,6 +400,7 @@ class LibraryViewModel(
     }
 
     fun setAutoSort(on: Boolean) {
+        Trace.tap("setAutoSort") { "on=$on" }
         if (act(app.softfog.tbdm.remote.Act.SetAutoSort(on))) return
         viewModelScope.launch {
             repo.setAutoSort(on)
@@ -419,6 +424,7 @@ class LibraryViewModel(
         repo.showRules.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     fun setShowFolders(on: Boolean) {
+        Trace.tap("setShowFolders") { "on=$on" }
         if (act(app.softfog.tbdm.remote.Act.SetShowFolders(on))) return
         viewModelScope.launch {
             repo.setShowFolders(on)
@@ -500,6 +506,7 @@ class LibraryViewModel(
      * matches join on their own. Started files get the usual Move them / Leave them question.
      */
     fun collectIntoShow(torrentIds: List<Long>, rule: app.softfog.tbdm.data.ShowRule, folder: String, keep: Boolean) {
+        Trace.tap("collectIntoShow") { "${torrentIds.size} torrent(s), keep=$keep" }
         viewModelScope.launch {
             val sf = app.softfog.tbdm.data.ShowFolders
             val choices = torrentIds.associateWith { id ->
@@ -512,6 +519,7 @@ class LibraryViewModel(
 
     /** Not part of a show ([app.softfog.tbdm.data.ShowChoice.NoShow]) or Automatic for the torrents (D-137). */
     fun chooseShow(torrentIds: Collection<Long>, choice: app.softfog.tbdm.data.ShowChoice) {
+        Trace.tap("chooseShow") { "${torrentIds.size} torrent(s)" }
         viewModelScope.launch { ask(showAsk(torrentIds.associateWith { choice }, null)) }
     }
 
@@ -519,7 +527,7 @@ class LibraryViewModel(
      * Restore original names: the torrent keeps its sorting and show folder, and its files get
      * TorBox's folders and names back below it. Finished and started files ask Move them / Leave them.
      */
-    fun restoreNames(torrentId: Long) { viewModelScope.launch { ask(restoreAsk(torrentId)) } }
+    fun restoreNames(torrentId: Long) { Trace.tap("restoreNames") { "torrent $torrentId" }; viewModelScope.launch { ask(restoreAsk(torrentId)) } }
 
     /** The host's session controller: an attached device's Restore original names, answered there. */
     fun restoreFromSession(a: app.softfog.tbdm.remote.Act.RestoreNames) { viewModelScope.launch { applyDestination(restoreAsk(a.torrent), a.move) } }
@@ -542,16 +550,19 @@ class LibraryViewModel(
 
     /** Saves a show rule in its place, or last when it is new. Torrents already placed stay. */
     fun saveShowRule(rule: app.softfog.tbdm.data.ShowRule) {
+        Trace.tap("saveShowRule")
         viewModelScope.launch { ask(showAsk(emptyMap(), app.softfog.tbdm.data.ShowFolders.put(repo.showRulesNow(), rule))) }
     }
 
     /** The order show rules are tried in, by id. */
     fun orderShowRules(ids: List<Long>) {
+        Trace.tap("orderShowRules") { "${ids.size} id(s)" }
         viewModelScope.launch { ask(showAsk(emptyMap(), repo.showRulesNow().sortedBy { r -> ids.indexOf(r.id).let { if (it < 0) Int.MAX_VALUE else it } })) }
     }
 
     /** Removes a smart show folder; torrents it placed keep their folder (D-137). */
     fun forgetShowRule(id: Long) {
+        Trace.tap("forgetShowRule")
         viewModelScope.launch { ask(showAsk(emptyMap(), repo.showRulesNow().filterNot { it.id == id })) }
     }
 
@@ -625,6 +636,7 @@ class LibraryViewModel(
 
     /** Organize Shows (D-139): moves the chosen torrents into their show folders, then removes the folders left empty. */
     fun organize(torrents: List<OrganizeTorrent>) {
+        Trace.tap("organize") { "${torrents.size} torrent(s)" }
         val choices = torrents.mapNotNull { t ->
             (t.place?.let { app.softfog.tbdm.data.ShowChoice.of(it).copy(tidy = true) } ?: app.softfog.tbdm.data.ShowChoice.PathsOnly.takeIf { t.sorted != null })?.let { t.torrentId to it }
         }.toMap()
@@ -758,6 +770,7 @@ class LibraryViewModel(
 
     /** Remove from TorBox… for one torrent (the info panel) or the selected torrents. */
     fun askRemoveTorrents(ids: Collection<Long>) {
+        Trace.tap("askRemoveTorrents") { "${ids.size} id(s)" }
         val list = torrents.value.orEmpty().filter { it.id in ids }
         manage.askRemove(list, list.sumOf { it.fileCount })
     }
@@ -812,7 +825,7 @@ class LibraryViewModel(
      */
     suspend fun preflight(): Preflight = computePreflight(repo, destination.value)
 
-    fun restartFromZero(o: ItemOutcome) { if (!act(app.softfog.tbdm.remote.Act.RestartFromZero(o.torrentId, o.fileId))) downloads.restartFromZero(o.torrentId, o.fileId) }
+    fun restartFromZero(o: ItemOutcome) { Trace.tap("restartFromZero") { "torrent ${o.torrentId}, file ${o.fileId}" }; if (!act(app.softfog.tbdm.remote.Act.RestartFromZero(o.torrentId, o.fileId))) downloads.restartFromZero(o.torrentId, o.fileId) }
 
     fun clearProblems() { if (remote == null) downloads.clearProblems() }
 
@@ -837,6 +850,7 @@ class LibraryViewModel(
 
     /** Switches the Library to another account; jobs, History and Saved stay as they are, a run goes on. */
     fun switchAccount(id: String) {
+        Trace.tap("switchAccount")
         if (id == shownAccount.value) return
         viewModelScope.launch {
             val r = remote
@@ -933,6 +947,7 @@ class LibraryViewModel(
      * stay on disk and their journal entries (History) stay. [jobs] null means every completed job.
      */
     fun clearCompleted(jobs: List<QueueItemEntity>? = null) {
+        Trace.tap("clearCompleted")
         if (remote != null) {
             if (jobs == null) send(app.softfog.tbdm.remote.Op.CLEAR_COMPLETED)
             else jobs.filter { it.job == JobState.Completed }.map { it.torrentId to it.fileId }.takeIf { it.isNotEmpty() }?.let { send(app.softfog.tbdm.remote.Op.REMOVE, it) }
@@ -1055,6 +1070,7 @@ class LibraryViewModel(
 
     /** Adds the selected files that aren't queued yet, in tree order; then clears the selection. */
     fun queueSelection() {
+        Trace.tap("queueSelection") { "${selection.value.size} file(s)" }
         val files = selection.value
         if (files.isEmpty()) return
         if (remote != null) {
@@ -1082,6 +1098,7 @@ class LibraryViewModel(
 
     /** Asks once, then removes the selected files' jobs; their files stay on disk. */
     fun dequeueSelection() {
+        Trace.tap("dequeueSelection") { "${selection.value.size} file(s)" }
         val keys = selection.value.mapTo(HashSet()) { it.torrentId to it.fileId }
         if (queue.value.none { (it.torrentId to it.fileId) in keys }) { say("None of the selected files are queued"); return }
         askRemove(keys, "selected")
@@ -1089,6 +1106,7 @@ class LibraryViewModel(
 
     /** Marks the selected queued jobs Skipped: they stay listed, and runs pass over them. */
     fun skipSelection() {
+        Trace.tap("skipSelection") { "${selection.value.size} file(s)" }
         val keys = selectedJobs().mapTo(HashSet()) { it.torrentId to it.fileId }
         if (remote != null) { if (keys.isNotEmpty()) send(app.softfog.tbdm.remote.Op.SKIP, keys); _selected.value = emptySet(); return }
         viewModelScope.launch {
@@ -1119,6 +1137,7 @@ class LibraryViewModel(
 
     /** Moves the selected jobs to the top, keeping their order among themselves; Undo puts them back. */
     fun moveSelectedToTop() {
+        Trace.tap("moveSelectedToTop")
         val jobs = selectedJobs()
         if (jobs.isEmpty()) return
         if (remote != null) { send(app.softfog.tbdm.remote.Op.MOVE, jobs.map { it.torrentId to it.fileId }, position = 1); _selected.value = emptySet(); return }
@@ -1139,6 +1158,7 @@ class LibraryViewModel(
 
     /** Skipped jobs go back to Queued; the reconcile scan then sets their real state from disk. */
     fun unskipSelection() {
+        Trace.tap("unskipSelection") { "${selection.value.size} file(s)" }
         val jobs = selectedJobs().filter { it.job == JobState.Skipped }
         if (jobs.isEmpty()) { say("None of the selected jobs are skipped"); return }
         if (remote != null) { send(app.softfog.tbdm.remote.Op.UNSKIP, jobs.map { it.torrentId to it.fileId }); _selected.value = emptySet(); return }
@@ -1152,19 +1172,21 @@ class LibraryViewModel(
 
     /** Remove from the Queue view: works for jobs whose file is no longer in the library, too. */
     fun dequeueSelectedJobs() {
+        Trace.tap("dequeueSelectedJobs")
         val keys = selectedJobs().mapTo(HashSet()) { it.torrentId to it.fileId }
         if (keys.isEmpty()) return
         askRemove(keys, "selected")
     }
 
     /** Skip from the Queue view (same as the library's Skip, on jobs). */
-    fun skipSelectedJobs() = skipSelection()
+    fun skipSelectedJobs() { Trace.tap("skipSelectedJobs"); skipSelection() }
 
     /**
      * Swipe left on a job, or ⊖ on a file: removed at once with Undo (D-054), unless the file is
      * partly downloaded (or downloading now), which asks first (D-057).
      */
     fun removeJobNow(item: QueueItemEntity, undo: Boolean = true) {
+        Trace.tap("removeJobNow") { "torrent ${item.torrentId}, file ${item.fileId}, undo=$undo" }
         if (item.job != JobState.Completed && (item.bytesOnDisk > 0 || isDownloading(item))) {
             askRemove(setOf(item.torrentId to item.fileId), item.path.substringAfterLast('/'))
             return
@@ -1185,6 +1207,7 @@ class LibraryViewModel(
 
     /** Swipe right on a job: Skip, or Download again when it is skipped. */
     fun toggleSkip(item: QueueItemEntity) {
+        Trace.tap("toggleSkip") { "torrent ${item.torrentId}, file ${item.fileId}" }
         if (remote != null) {
             when (item.job) {
                 JobState.Skipped -> send(app.softfog.tbdm.remote.Op.UNSKIP, listOf(item.torrentId to item.fileId))
@@ -1207,6 +1230,7 @@ class LibraryViewModel(
 
     /** Drag to reorder: puts [item] at queue [position] (1-based). */
     fun moveJobTo(item: QueueItemEntity, position: Int) {
+        Trace.tap("moveJobTo") { "torrent ${item.torrentId}, file ${item.fileId}, to $position" }
         if (position == item.position) return
         if (remote != null) { send(app.softfog.tbdm.remote.Op.MOVE, listOf(item.torrentId to item.fileId), position = position.coerceIn(1, queue.value.count { it.job.pending }.coerceAtLeast(1))); return }
         viewModelScope.launch {
@@ -1252,6 +1276,7 @@ class LibraryViewModel(
      * the user choosing it, and one saved here never at all. Files already queued keep their places.
      */
     fun quickToggle(row: TreeRow) {
+        Trace.tap("quickToggle") { "${row.node.traceId}" }
         val node = row.node
         val byKey = queue.value.associateBy { "f${it.torrentId}:${it.fileId}" }
         val marks = saved.marks.value
@@ -1290,6 +1315,7 @@ class LibraryViewModel(
 
     /** The add dialog's choice (D-123): the new files, plus the ones saved elsewhere when [alsoAgain]. */
     fun confirmQueueAdd(alsoAgain: Boolean = false) {
+        Trace.tap("confirmQueueAdd") { "alsoAgain=$alsoAgain" }
         val ask = _queueAsk.value ?: return
         _queueAsk.value = null
         val add = ask.fresh + if (alsoAgain || ask.fresh.isEmpty()) ask.again else emptyList()
@@ -1304,6 +1330,7 @@ class LibraryViewModel(
      * record without the user's Forget.
      */
     fun downloadAgain(r: app.softfog.tbdm.data.SavedFileEntity) {
+        Trace.tap("downloadAgain") { "torrent ${r.torrentId}, file ${r.fileId}" }
         if (act(app.softfog.tbdm.remote.Act.DownloadAgain(r))) return
         viewModelScope.launch {
             val f = repo.file(r.torrentId, r.fileId)?.takeIf { it.path == r.path } ?: repo.fileByPath(r.path)
@@ -1320,6 +1347,7 @@ class LibraryViewModel(
 
     /** The reorder dialog's Top / Bottom for a folder: its queued jobs move together, in their order. */
     fun moveGroup(node: Node, top: Boolean) {
+        Trace.tap("moveGroup") { "${node.traceId}, top=$top" }
         val keys = TreeBuilder.filesUnder(node).mapTo(HashSet()) { it.torrentId to it.fileId }
         if (remote != null) {
             val jobs = queue.value.filter { (it.torrentId to it.fileId) in keys }.map { it.torrentId to it.fileId }
@@ -1342,11 +1370,13 @@ class LibraryViewModel(
 
 
     /** Asks before removing [item] from the queue (D-033). */
-    fun removeFromQueue(item: QueueItemEntity) = askRemove(setOf(item.torrentId to item.fileId), item.path.substringAfterLast('/'))
+    fun removeFromQueue(item: QueueItemEntity) { Trace.tap("removeFromQueue") { "torrent ${item.torrentId}, file ${item.fileId}" }; askRemove(setOf(item.torrentId to item.fileId), item.path.substringAfterLast('/')) }
 
     /** Asks before removing every completed job; their files stay on disk. */
-    fun removeCompleted() =
+    fun removeCompleted() {
+        Trace.tap("removeCompleted")
         askRemove(queue.value.filter { it.job == JobState.Completed }.mapTo(HashSet()) { it.torrentId to it.fileId }, "completed jobs")
+    }
 
     private val _removeAsk = MutableStateFlow<RemoveAsk?>(null)
     val removeAsk: StateFlow<RemoveAsk?> = _removeAsk.asStateFlow()
@@ -1363,6 +1393,7 @@ class LibraryViewModel(
     }
 
     fun confirmRemove() {
+        Trace.tap("confirmRemove")
         val ask = _removeAsk.value ?: return
         _removeAsk.value = null
         if (remote != null) {
@@ -1394,6 +1425,7 @@ class LibraryViewModel(
      * nearest legal position (spec 07-queue.md). Returns the message to show, if any.
      */
     fun moveInQueue(item: QueueItemEntity, input: String): String? {
+        Trace.tap("moveInQueue") { "torrent ${item.torrentId}, file ${item.fileId}" }
         val n = queue.value.count { it.job.pending }.coerceAtLeast(1)
         val wanted = input.trim().toIntOrNull()
         val (target, warning) = when {
@@ -1415,6 +1447,7 @@ class LibraryViewModel(
      * are already started or finished somewhere else, asks first whether to move them.
      */
     fun chooseDestination(node: Node, newDestination: String?, bringInside: Boolean = false) {
+        Trace.tap("chooseDestination") { "${node.traceId}, bringInside=$bringInside" }
         viewModelScope.launch { ask(destAsk(node.owningTorrentId, node.ruleKey, node.name, newDestination, null, bringInside)) }
     }
 
@@ -1426,6 +1459,7 @@ class LibraryViewModel(
      * torrent are already started or finished elsewhere, asks first whether to move them.
      */
     fun chooseCategory(torrentId: Long, label: String, category: app.softfog.tbdm.data.Category) {
+        Trace.tap("chooseCategory") { "torrent $torrentId" }
         viewModelScope.launch { ask(destAsk(torrentId, "", label, null, category)) }
     }
 
@@ -1517,6 +1551,7 @@ class LibraryViewModel(
      * there too (D-070): active ones (ticked; also those with a folder of their own) and completed ones.
      */
     fun chooseDefaultDestination(newDefault: String) {
+        Trace.tap("chooseDefaultDestination")
         if (File(newDefault).path == File(destination.value).path) return
         viewModelScope.launch {
             _relocate.value = RelocateAsk(app.softfog.tbdm.data.FOLLOW_DEFAULT, newDefault, relocationJobs())
@@ -1547,6 +1582,7 @@ class LibraryViewModel(
 
     /** Transfers → Move to… (D-070): the selected jobs go to [target], or back to the default folder with [FOLLOW_DEFAULT]. */
     fun moveSelectedJobsTo(target: String) {
+        Trace.tap("moveSelectedJobsTo")
         // Finished files that aren't on attached storage can't move (D-131); they keep their place.
         val keys = movableJobs().mapTo(HashSet()) { it.torrentId to it.fileId }
         if (keys.isEmpty()) return
@@ -1572,6 +1608,7 @@ class LibraryViewModel(
      * files. On an attached session the host checks its own storage and does it (D-114).
      */
     fun confirmRelocate(keepFiles: Boolean = false) {
+        Trace.tap("confirmRelocate") { "keepFiles=$keepFiles" }
         val ask = (_relocate.value ?: return).copy(keepFiles = keepFiles)
         if (ask.checking) return
         _relocate.value = ask.copy(checking = true, problem = null)
@@ -1729,6 +1766,7 @@ class LibraryViewModel(
     private fun inside(rel: String, treePath: String) = rel.isEmpty() || treePath == rel || treePath.startsWith("$rel/")
 
     fun confirmDestination(move: Boolean) {
+        Trace.tap("confirmDestination") { "move=$move" }
         val ask = _destAsk.value ?: return
         _destAsk.value = null
         applyDestination(ask, move)
@@ -1736,7 +1774,7 @@ class LibraryViewModel(
 
     fun cancelDestination() { _destAsk.value = null }
 
-    fun cancelMove() { if (!act(app.softfog.tbdm.remote.Act.CancelMove)) moveJob?.cancel() }
+    fun cancelMove() { Trace.tap("cancelMove"); if (!act(app.softfog.tbdm.remote.Act.CancelMove)) moveJob?.cancel() }
 
     private fun applyDestination(ask: DestAsk, move: Boolean) {
         if (ask.restores) { if (act(app.softfog.tbdm.remote.Act.RestoreNames(ask.torrentId, ask.label, move))) return }
@@ -1852,6 +1890,7 @@ class LibraryViewModel(
 
     /** The key was replaced or tested fine in Settings (D-108): the banner goes and the library refreshes. */
     fun keyReplaced() {
+        Trace.tap("keyReplaced")
         _keyRejected.value = false
         refresh(bypassCache = true)
     }
@@ -1867,7 +1906,7 @@ class LibraryViewModel(
     val refreshNote: StateFlow<String?> = _refreshNote.asStateFlow()
 
     /** After adding or deleting a torrent through TBxDM. */
-    fun refreshAfterChange() = refresh(bypassCache = true)
+    fun refreshAfterChange() { Trace.tap("refreshAfterChange"); refresh(bypassCache = true) }
 
     /**
      * Starts a refresh unless one is running. [bypassCache] forces TorBox to rebuild its list.
@@ -1875,6 +1914,7 @@ class LibraryViewModel(
      * (a rejected key, an error other than being offline) are announced.
      */
     fun refresh(bypassCache: Boolean, launch: Boolean = false) {
+        Trace.tap("refresh") { "bypassCache=$bypassCache, launch=$launch" }
         if (job?.isActive == true) return
         // An attached session: the host refreshes its own library; the mirror follows (D-110).
         if (remote != null) {
@@ -1946,7 +1986,7 @@ class LibraryViewModel(
     }
 
     /** Retry now (D-104): ends the run's current wait. */
-    fun retryNow() { if (!act(app.softfog.tbdm.remote.Act.RetryNow)) downloads.retryNow() }
+    fun retryNow() { Trace.tap("retryNow"); if (!act(app.softfog.tbdm.remote.Act.RetryNow)) downloads.retryNow() }
 
     /**
      * Interrupted downloads (spec 08-downloads.md, Interrupted-download scan): `*.tbdm`
@@ -2012,7 +2052,7 @@ class LibraryViewModel(
 
     /** Writes the queue backup again now, unchanged queue or not (self-check's fix, D-105). */
     private val backupKick = MutableStateFlow(0)
-    fun backupNow() { backupKick.update { it + 1 } }
+    fun backupNow() { Trace.tap("backupNow"); backupKick.update { it + 1 } }
 
     /** Backup errors already shown this session (D-079). */
     private val reportedBackupErrors = HashSet<String>()
@@ -2068,6 +2108,7 @@ class LibraryViewModel(
 
     /** Puts the backed-up jobs back in their order and states; the reconcile scan then checks them on disk. */
     fun restoreJobs() {
+        Trace.tap("restoreJobs")
         if (onHostOnly("Restoring the queue backup")) return
         val backup = _restore.value ?: return
         _restore.value = null
@@ -2229,6 +2270,7 @@ class LibraryViewModel(
 
     /** Appends every interrupted file to the end of the queue. */
     fun queueInterrupted() {
+        Trace.tap("queueInterrupted")
         if (onHostOnly("Queueing interrupted downloads")) return
         val items = _interrupted.value.items
         if (items.isEmpty()) return
@@ -2247,6 +2289,7 @@ class LibraryViewModel(
 
     /** The long-press menu's "Rescan the queue": states and bytes are re-read from disk. */
     fun rescanQueue() {
+        Trace.tap("rescanQueue")
         if (act(app.softfog.tbdm.remote.Act.RescanQueue)) return
         viewModelScope.launch {
             if (run.value.running) { _messages.send("A download is running; pause it before rescanning."); return@launch }
@@ -2258,6 +2301,7 @@ class LibraryViewModel(
 
     /** Everything the Start button decides on, as text for the "What does the app see?" dialog; also logged. */
     suspend fun diagnosticReport(context: android.content.Context): String {
+        Trace.tap("diagnosticReport")
         val items = withContext(Dispatchers.IO) { repo.queueNow() }
         val r = run.value
         val p = runCatching { preflight() }.getOrNull()
