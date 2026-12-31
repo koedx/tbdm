@@ -33,6 +33,7 @@ Kept equal to `SettingsRegistry` (`ui/settings/SettingsRegistry.kt`) by `Setting
 | `notifications` | Notifications | Device | Notifications | Android settings | no |
 | `remoteAccess` | Remote access | Device | Remote access | prefs `remote/hosting`, `port`, `name` | no |
 | `diagnostics` | Troubleshooting | Session | Diagnostics | prefs `diagnostics/level`, `power/batch_writes`, `power/calm_screen_off` | yes |
+| `tapTraces` | Troubleshooting | Device | Tap traces | prefs `dev/tapTraces` | no |
 | `silentInstall` | About | Session | Install updates silently with Shizuku | SoftFog Core's update store | yes |
 | `about` | About | Device | About TBxDM | (screen) | no |
 
@@ -44,6 +45,7 @@ Kept equal to `SettingsRegistry` (`ui/settings/SettingsRegistry.kt`) by `Setting
 ## Keeping Settings in step (D-108)
 - Each setting is declared once in `SettingsRegistry`: id, section, scope, title, where its value is stored, remote flag, quick-action flag. Stored values that are not settings (first-run state, cache state, view preferences, update handshake) are listed in `SettingsRegistry.internal` with the reason.
 - `SettingsSyncTest` fails when: the code stores a shared-preferences, DataStore or library-meta value that is neither a setting nor listed as internal; the registry names a store the code no longer uses; a setting has no row on the Settings screen; a setting that isn't a quick action, or Settings itself, appears as an ⋮ menu item; or this file's table differs from the registry.
+- A setting marked `devOnly` (Tap traces) belongs to Developer mode: its row shows only while the Dev update channel is chosen, and not in an attached session's Settings.
 - A new setting therefore changes the registry, the screen, this table and, if it moves, the old menu, in the same commit.
 
 ## Attached sessions (D-109)

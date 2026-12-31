@@ -182,7 +182,7 @@ fun RemoteSettingsScreen(
                 }
             }
             item(key = "h-device") { Header("This device") }
-            SettingsRegistry.all.filter { it.scope == SettingScope.Device }.forEach { def ->
+            SettingsRegistry.all.filter { it.scope == SettingScope.Device && !it.devOnly }.forEach { def ->
                 item(key = def.id) {
                     val (summary, open) = when (def.id) {
                         "accounts" -> "This device's own TorBox keys" to onOpenAccounts

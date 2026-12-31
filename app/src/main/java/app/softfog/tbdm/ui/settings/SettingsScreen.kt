@@ -91,6 +91,7 @@ fun SettingsScreen(
     val cleanNames by graph.viewPrefs.cleanNames.collectAsStateWithLifecycle()
     val nameTemplates by graph.viewPrefs.templates.collectAsStateWithLifecycle()
     val bars by graph.viewPrefs.bars.collectAsStateWithLifecycle()
+    val tapTraces by app.softfog.tbdm.dev.Trace.wanted.collectAsStateWithLifecycle()
     val libraryTorrents by vm.allTorrents.collectAsStateWithLifecycle()
 
     // Storage access is re-read whenever the user comes back from Android's settings screen.
@@ -121,12 +122,14 @@ fun SettingsScreen(
 
     Scaffold(topBar = { TopAppBar(title = { Text("Settings") }, navigationIcon = { BackAction(onBack) }) }) { padding ->
         val list = rememberLazyListState()
+        val dev = silentInstall.channel == app.softfog.core.update.UpdateChannel.Dev
+        val rows = remember(dev) { SettingsRegistry.all.filter { dev || !it.devOnly } }
         LaunchedEffect(startAt) {
             if (startAt == null) return@LaunchedEffect
             // Each shown section is a header item followed by its rows.
             var index = 0
             for (section in SettingSection.entries) {
-                val n = SettingsRegistry.all.count { it.section == section }
+                val n = rows.count { it.section == section }
                 if (n == 0) continue
                 if (section == startAt) { list.scrollToItem(index); break }
                 index += 1 + n
@@ -134,7 +137,7 @@ fun SettingsScreen(
         }
         LazyColumn(Modifier.fillMaxSize().padding(padding), state = list) {
             SettingSection.entries.forEach { section ->
-                val defs = SettingsRegistry.all.filter { it.section == section }
+                val defs = rows.filter { it.section == section }
                 if (defs.isEmpty()) return@forEach
                 item(key = "h-${section.name}") {
                     if (section != SettingSection.entries.first()) HorizontalDivider()
@@ -206,6 +209,11 @@ fun SettingsScreen(
                             })
                             "remoteAccess" -> SettingRow(def, if (hosting) "Hosting · ${attached.size} attached" else "Not hosting", onClick = onOpenRemoteAccess)
                             "diagnostics" -> SettingRow(def, "Log, log detail and power records", onClick = onOpenLog)
+                            "tapTraces" -> SwitchRow(
+                                def,
+                                "Developer mode: each action shows its name at the top of the screen and in the log (filter “Tap”). Only on the Dev update channel",
+                                tapTraces,
+                            ) { app.softfog.tbdm.dev.Trace.setWanted(it) }
                             "silentInstall" -> SwitchRow(
                                 def,
                                 when {

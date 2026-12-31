@@ -35,6 +35,13 @@ sealed class Node {
     abstract val size: Long
     abstract val fileCount: Int
 
+    /** For tap traces: ids only, never the name. */
+    val traceId: String get() = when (this) {
+        is Torrent -> "torrent $id"
+        is File -> "torrent $torrentId, file $fileId"
+        is Folder -> "a folder, $fileCount file(s)"
+    }
+
     class Torrent(
         val id: Long,
         override val name: String,

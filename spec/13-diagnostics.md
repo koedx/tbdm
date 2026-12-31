@@ -10,6 +10,14 @@ The app keeps its own log so a problem can be found without adb (D-049).
 - An uncaught exception is written (with its stack trace) before Android's crash handling continues.
 - What is logged: app start; Start/Resume taps and every check they pass or fail; the preflight numbers; the download service's start, end and errors; each file's source, target and result; update checks and installs; moves; reconcile changes (Debug).
 
+## Tap traces (Developer mode)
+- On the Dev update channel (Developer options in About), each action shows its function's name and ids or counts at the top of the screen, for 4 seconds, up to 3 at once: `queueSelection · 3 file(s)`. The same line goes to the log with the tag `Tap`. It shows whether a tap reached the right action, also when that action does nothing visible.
+- One APK for both channels: on Stable nothing is shown, logged or offered. On Dev it is on until switched off in Settings → Troubleshooting → Tap traces.
+- `Trace.tap("<function>")` is the first line of every action; `TraceTest` checks that against `SessionParity`'s actions. View state (selection, sort, dialogs) has none. Actions the app runs itself, such as the refresh at start, show too when they share the function.
+- A control built before its function calls `Trace.stub`: `add_to_queue · torrent 123: stub, not wired yet`. None exist now. A larger unfinished feature gets a switch shown only on Dev, added with the first such feature.
+- Details hold ids and counts, never names, paths or keys, because logs are shared. Dialogs and sheets are windows above the strip and can cover it; the log has every line.
+- `dev/Trace.kt`, `dev/TraceOverlay.kt`.
+
 ## Diagnostics screen (Settings → Diagnostics)
 - **Self-check** at the top right runs the checks of `21-self-check.md` and offers fixes.
 - **Power** at the top right opens battery saver, the test switches and the per-run power records (`20-power.md`).

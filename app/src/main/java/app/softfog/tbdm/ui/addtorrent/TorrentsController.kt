@@ -1,5 +1,6 @@
 package app.softfog.tbdm.ui.addtorrent
 
+import app.softfog.tbdm.dev.Trace
 import app.softfog.tbdm.api.TorBoxException
 import app.softfog.tbdm.data.ArchiveFileDoc
 import app.softfog.tbdm.data.JobState
@@ -92,6 +93,7 @@ class TorrentsController(
 
     /** A magnet link or `.torrent` opened from another app: the sheet opens with it filled in. */
     fun openFromIntent(text: String?, file: PickedFile?) {
+        Trace.tap("openFromIntent")
         if (text.isNullOrBlank() && file == null) return
         val current = _sheet.value
         if (current != null && _run.value?.running != true) {
@@ -108,6 +110,7 @@ class TorrentsController(
      * failed stays, so a retry sends only those.
      */
     fun add(name: String?, seed: Int?) {
+        Trace.tap("add")
         val sheet = _sheet.value ?: return
         if (_run.value?.running == true) return
         val apply: (app.softfog.tbdm.remote.AddLeft) -> Unit = { left ->
@@ -174,6 +177,7 @@ class TorrentsController(
     val removing: StateFlow<Boolean> = _removing.asStateFlow()
 
     fun askRemove(torrents: List<TorrentEntity>, files: Int) {
+        Trace.tap("askRemove") { "${torrents.size} torrent(s)" }
         if (torrents.isEmpty()) return
         val ids = torrents.map { it.id }.toSet()
         val current = run.value.current?.takeIf { run.value.running }
@@ -190,6 +194,7 @@ class TorrentsController(
 
     /** Removes the asked torrents from TorBox, one by one; [archive] keeps each in the Archive. */
     fun confirmRemove(archive: Boolean) {
+        Trace.tap("confirmRemove") { "archive=$archive" }
         val ask = _remove.value ?: return
         if (ask.downloadingNow != null || _removing.value) return
         _removing.value = true
@@ -284,6 +289,7 @@ class TorrentsController(
 
     /** Adds an archived torrent back through the add flow; on success it leaves the Archive. */
     fun confirmRestore() {
+        Trace.tap("confirmRestore")
         val r = _restoreAsk.value ?: return
         _restoreAsk.value = null
         if (_restoring.value != null) return
@@ -319,6 +325,7 @@ class TorrentsController(
     fun cancelForget() { _forgetAsk.value = null }
 
     fun confirmForget() {
+        Trace.tap("confirmForget")
         val r = _forgetAsk.value ?: return
         _forgetAsk.value = null
         val h = host
@@ -337,7 +344,7 @@ class TorrentsController(
     /** Looks for an archive file to offer when the Archive is empty (start, and when the tab opens). */
     fun checkImport() { if (host != null) return; scope.launch { _importOffer.value = runCatching { repo.archiveFileOffer() }.getOrNull() } }
 
-    fun importArchive() { host?.let { it.onHost(say, "Importing the archive file"); return }
+    fun importArchive() { Trace.tap("importArchive"); host?.let { it.onHost(say, "Importing the archive file"); return }
         val doc = _importOffer.value ?: return
         _importOffer.value = null
         scope.launch {
