@@ -26,14 +26,14 @@ data class HostUpdate(
         const val INSTALL = "install:"
         const val CANCEL = "cancel"
 
-        /** Pure, unit-tested: the host's updater state in words for the attached device. */
-        fun of(state: UpdateState, offeredTag: String?, offeredLabel: String?, host: String, silentOn: Boolean = false, shizuku: ShizukuStatus? = null): HostUpdate {
+        /** Pure, unit-tested: the host's updater state in words for the attached device. [problem] is why a ready Shizuku wasn't used after all. */
+        fun of(state: UpdateState, offeredTag: String?, offeredLabel: String?, host: String, silentOn: Boolean = false, shizuku: ShizukuStatus? = null, problem: String? = null): HostUpdate {
             val status = when (state) {
                 UpdateState.Idle -> null
                 UpdateState.Checking -> "Checking for updates"
                 UpdateState.Preparing -> "Getting ready to update"
                 is UpdateState.Downloading -> "Downloading the update" + if (state.total > 0) " · ${state.done * 100 / state.total}%" else ""
-                UpdateState.Installing -> "Tap Update on $host to finish" + (whyTap(silentOn, shizuku)?.let { " ($it)" } ?: "")
+                UpdateState.Installing -> "Tap Update on $host to finish" + ((problem ?: whyTap(silentOn, shizuku))?.let { " ($it)" } ?: "")
                 UpdateState.InstallingSilently -> "Installing silently on $host (Shizuku); it restarts in a moment"
                 UpdateState.NeedsInstallPermission -> "Allow TBxDM to install apps on $host first (Install unknown apps)"
                 is UpdateState.Failed -> state.message
