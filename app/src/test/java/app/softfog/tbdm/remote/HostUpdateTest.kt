@@ -38,6 +38,12 @@ class HostUpdateTest {
         assertEquals("Updating Phone to l. When Android asks, tap Update on Phone (silent install is off there)", HostUpdate.started("l", "Phone", false, ShizukuStatus.Ready))
     }
 
+    @Test fun `a ready Shizuku that didn't answer is named`() {
+        val u = HostUpdate.of(UpdateState.Installing, "t", "l", "Phone", true, ShizukuStatus.Ready, "Shizuku's install helper didn't start within 30 s")
+        assertEquals("Tap Update on Phone to finish (Shizuku's install helper didn't start within 30 s)", u.status)
+        assertTrue(u.needsTap)
+    }
+
     @Test fun `failures pass through`() {
         assertEquals("no space", HostUpdate.of(UpdateState.Failed("no space"), null, null, "Phone").status)
         assertTrue(HostUpdate.of(UpdateState.Checking, null, null, "Phone").busy)

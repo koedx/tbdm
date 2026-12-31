@@ -68,7 +68,7 @@ object SelfCheckCatalog {
         CheckDef("storage-permission", PERMISSIONS, "Storage access", listOf("D-031", "D-040")),
         CheckDef("notifications", PERMISSIONS, "Notifications", listOf("D-028", "D-048")),
         CheckDef("battery", PERMISSIONS, "Battery and background", listOf("D-002", "D-093", "D-095", "D-096")),
-        CheckDef("install-updates", PERMISSIONS, "Installing updates", listOf("D-043", "D-056", "D-116", "D-117", "D-146", "20261230T0732Z-card-mounted-and-host-shizuku")),
+        CheckDef("install-updates", PERMISSIONS, "Installing updates", listOf("D-043", "D-056", "D-116", "D-117", "D-146", "20261230T0732Z-card-mounted-and-host-shizuku", "20261231T0730Z-shizuku-timeout-is-no-cancel")),
         CheckDef("write-test", STORAGE, "Download folders: write, rename, free space", listOf("D-040", "D-069", "D-079", "D-138", "20261230T0630Z-download-again-detached-card", "20261230T0732Z-card-mounted-and-host-shizuku", "20261230T0742Z-added-files-write-test-self-check")),
         CheckDef("sd-grants", STORAGE, "SD card grants (Android 10)", listOf("D-031", "D-038", "D-067")),
         CheckDef("backups", DATA, "Queue backup and archive file", listOf("D-032", "D-039", "D-071", "D-099", "20261230T1009Z-backup-folder")),

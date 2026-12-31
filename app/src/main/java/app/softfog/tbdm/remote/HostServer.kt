@@ -152,8 +152,9 @@ class HostServer(private val context: Context, private val graph: AppGraph, priv
     /** The host's updater for attached devices (D-116), sent in `info`. */
     private fun updateFlow(): Flow<HostUpdate> {
         val updater = app.softfog.core.SoftFog.updater
-        return combine(updater.state, updater.offer, store.deviceName, updater.store.data, shizukuFlow()) { st, offer, name, data, shizuku ->
-            HostUpdate.of(st, offer.available?.tag, offer.available?.label, name, data.shizuku, shizuku)
+        val state = combine(updater.state, updater.silentProblem) { st, problem -> st to problem }
+        return combine(state, updater.offer, store.deviceName, updater.store.data, shizukuFlow()) { (st, problem), offer, name, data, shizuku ->
+            HostUpdate.of(st, offer.available?.tag, offer.available?.label, name, data.shizuku, shizuku, problem)
         }.distinctUntilChanged()
     }
 
